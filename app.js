@@ -76,6 +76,11 @@
   const route = () => location.hash.replace(/^#/, '') || '/';
   const needsDetails = () => !!user && (!user.profile || user.profile.termsVersion !== cfg.termsVersion);
   const displayName = () => (user.profile && user.profile.name) || user.name || shortName(user.email);
+  // A released version nobody confirms is deleted this long after its release.
+  function unconfirmedDeleteOn(j) {
+    if (j.status !== 'ready' || !j.releasedOn) return null;
+    return new Date(new Date(j.releasedOn).getTime() + cfg.unconfirmedDeleteDays * 86400000).toISOString();
+  }
 
   function say(text) {
     announcer.textContent = '';
@@ -92,7 +97,10 @@
 
   const STATUS_TONE = { received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed' };
   function statusText(j) {
-    if (j.status === 'ready') return t('st_ready', { n: j.versions.length });
+    if (j.status === 'ready') {
+      const by = unconfirmedDeleteOn(j);
+      return by ? t('st_ready_by', { n: j.versions.length, date: fmtShort(by) }) : t('st_ready', { n: j.versions.length });
+    }
     if (j.status === 'confirmed') return t('st_confirmed', { date: fmtShort(j.deleteOn) });
     return t('st_' + j.status);
   }
@@ -241,6 +249,8 @@
         gsiReady = true;
       }
       google.accounts.id.renderButton(slot, { theme: currentTheme() === 'dark' ? 'filled_black' : 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 280, locale: L.lang });
+      // Someone already signed in to Google with a company account gets back in with one tap.
+      google.accounts.id.prompt();
     }).catch(() => msg.append(errorBox(new Error(t('gsi_failed')))));
   }
 
@@ -400,6 +410,7 @@
   function renderHome() {
     setTitle(user ? t('nav_about') : '');
     const days = L.days(cfg.deleteAfterDays);
+    const days30 = L.days(cfg.unconfirmedDeleteDays);
     const sheet = planSheet();
     root.replaceChildren(shell('about',
       el('section', { class: 'hero', 'aria-labelledby': 'h-title' },
@@ -424,7 +435,7 @@
         el('ol', { class: 'steps' }, L.get('h_steps').map(([title, text], i) => el('li', null,
           el('span', { class: 'step-no', 'aria-hidden': 'true', text: String(i + 1) }),
           el('h3', { text: title }),
-          el('p', { text: L.fill(text, { days }) }))))),
+          el('p', { text: L.fill(text, { days, days30 }) }))))),
 
       el('section', { class: 'home-block', 'aria-labelledby': 'sys-h' },
         el('h2', { id: 'sys-h', text: t('h_sys_title') }),
@@ -438,7 +449,7 @@
 
       el('section', { class: 'home-block home-files', 'aria-labelledby': 'files-h' },
         el('h2', { id: 'files-h', text: t('h_files_title') }),
-        el('p', { text: t('h_files_body', { days }) }),
+        el('p', { text: t('h_files_body', { days, days30 }) }),
         el('p', null, el('a', { href: '#/terms', text: t('h_terms_link') })))));
     sheet.play(!homePlayed);
     homePlayed = true;
@@ -448,7 +459,7 @@
 
   function renderTerms() {
     setTitle(t('terms_title'));
-    const params = { app: cfg.appName, company: cfg.company, d: DOMAIN, days: L.days(cfg.deleteAfterDays) };
+    const params = { app: cfg.appName, company: cfg.company, d: DOMAIN, days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays) };
     root.replaceChildren(shell('terms', el('article', { class: 'terms', 'aria-labelledby': 'terms-h' },
       el('h1', { id: 'terms-h', text: t('terms_title') }),
       el('p', { class: 'terms-date', text: t('terms_updated', { date: fmtDate(cfg.termsVersion) }) }),
@@ -502,7 +513,8 @@
       const profile = {
         name: name.value.trim(), title: title.value.trim(), dept: dept.value, mobile: phone, office: office.value.trim(),
         termsVersion: mustAccept ? cfg.termsVersion : p.termsVersion,
-        acceptedOn: mustAccept ? new Date().toISOString() : p.acceptedOn
+        acceptedOn: mustAccept ? new Date().toISOString() : p.acceptedOn,
+        lang: L.lang
       };
       saveBtn.disabled = true;
       try {
@@ -535,7 +547,7 @@
         field('pf-office', t('pf_office'), office, t('pf_office_hint'))),
       el('section', { class: 'rules', 'aria-labelledby': 'rules-h' },
         el('h2', { id: 'rules-h', text: t('pf_rules_title') }),
-        el('ol', null, L.get('rules').map((r) => el('li', { text: L.fill(r, { days: L.days(cfg.deleteAfterDays) }) }))),
+        el('ol', null, L.get('rules').map((r) => el('li', { text: L.fill(r, { days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays) }) }))),
         mustAccept
           ? el('div', { class: 'accept' }, accept,
               el('label', { for: 'pf-accept' }, tn('pf_accept', { terms: el('a', { href: '#/terms', target: '_blank', rel: 'noopener', text: t('pf_terms_link') }) })))
@@ -780,17 +792,25 @@
             el('td', { class: 'rev-cell', 'data-label': t('v_col') }, revMark(v.v)),
             el('td', { 'data-label': t('v_issued'), text: fmtDate(v.issuedOn) }),
             el('td', { 'data-label': t('v_files') }, el('ul', { class: 'dl' }, v.files.map((f) => el('li', null,
-              el('button', { type: 'button', class: 'link', dir: 'ltr', text: f.name, onclick: () => download(j.id, f.name) }),
+              el('button', { type: 'button', class: 'link', dir: 'ltr', text: f.name, onclick: () => download(j.id, v.v, f.name) }),
               el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))))),
             el('td', { 'data-label': t('v_note') }, v.note ? el('bdi', { text: v.note }) : '')))))
       : el('p', { class: 'empty', text: j.status === 'checking' ? t('v_checking') : t('v_none') });
     return el('section', { class: 'block', 'aria-labelledby': 'v-h' }, el('h2', { id: 'v-h', text: t('versions') }), body);
   }
 
-  async function download(jobId, name) {
+  async function download(jobId, v, name) {
     try {
-      const blob = await api.download(jobId, name);
-      const url = URL.createObjectURL(blob);
+      const res = await api.download(jobId, v, name);
+      // Live mode returns a Drive link; demo mode returns a small text file.
+      if (res && res.url) {
+        const link = el('a', { href: res.url, target: '_blank', rel: 'noopener' });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        return;
+      }
+      const url = URL.createObjectURL(res);
       const a = el('a', { href: url, download: isDemo() ? name + ' (demo).txt' : name });
       document.body.append(a);
       a.click();
@@ -839,9 +859,13 @@
       btn.disabled = true;
       try { redraw(await api.confirmReceipt(j.id)); say(t('r_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } });
+    const by = unconfirmedDeleteOn(j);
+    const left = by ? Math.max(1, daysUntil(by)) : 0;
     return el('section', { class: 'block block-receipt', 'aria-labelledby': 'r-h' },
       el('h2', { id: 'r-h', text: t('r_title') }),
       el('p', null, tn('r_body', { n, days })),
+      by ? el('p', { class: left <= 7 ? 'clock clock-near' : 'clock' },
+        tn('r_clock', { date: fmtDate(by), days: L.days(cfg.unconfirmedDeleteDays), n, left: L.days(left) })) : null,
       btn, msg);
   }
 
@@ -956,7 +980,7 @@
           el('td', { class: 'proj', 'data-label': t('col_project') }, el('bdi', { text: r.project })),
           el('td', { 'data-label': t('col_sent_by') }, ltr(shortName(r.sentBy))),
           el('td', { 'data-label': t('col_sent'), text: fmtShort(r.sentOn) }),
-          el('td', { 'data-label': t('col_confirmed'), text: fmtShort(r.confirmedOn) }),
+          el('td', { 'data-label': t('col_confirmed'), text: r.confirmedOn ? fmtShort(r.confirmedOn) : t('rec_unconfirmed') }),
           el('td', { 'data-label': t('col_deleted'), text: fmtShort(r.deletedOn) }),
           el('td', { 'data-label': t('col_summary') }, el('details', { class: 'summary' }, el('summary', { text: t('rec_read') }), el('pre', { dir: 'auto', text: r.summary }))))))) : el('p', { class: 'empty', text: t('rec_none') }));
     } catch (err) { slot.replaceChildren(errorBox(err)); }
@@ -983,6 +1007,10 @@
   }
 
   window.addEventListener('hashchange', render);
+  window.addEventListener('takeoff:signedout', () => {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
+    if (user) showSignInError(new Error(t('e_signed_out')));
+  });
 
   const saved = loadSession();
   if (saved) startSession(saved, false); else render();

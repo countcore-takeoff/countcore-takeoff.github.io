@@ -3,7 +3,7 @@
 (function () {
   const cfg = window.APP_CONFIG;
   const DAY = 86400000;
-  const KEY = 'countcore-takeoff-demo-2';
+  const KEY = 'countcore-takeoff-demo-3';
 
   const clone = (v) => JSON.parse(JSON.stringify(v));
   // Errors carry a text key so the page can show them in the visitor's language.
@@ -44,23 +44,23 @@
         },
         {
           id: 'DC-0141', project: 'North depot warehouse', client: '',
-          sentBy: 'omar.example@datacore.com.sa', team: [me], sentOn: iso(now - 3 * DAY), due: iso(now + 2 * DAY),
+          sentBy: 'omar.example@datacore.com.sa', team: [me], sentOn: iso(now - 27 * DAY), due: iso(now - 24 * DAY),
           scope: ['CCTV', 'Access control'], specs: { recordDays: 30 },
           notes: '',
-          status: 'ready', files: [file('Depot CCTV layouts.pdf', 24800000), file('Depot ACS layouts.pdf', 19100000)],
+          status: 'ready', releasedOn: iso(now - 25 * DAY), files: [file('Depot CCTV layouts.pdf', 24800000), file('Depot ACS layouts.pdf', 19100000)],
           versions: [
             {
-              v: 1, issuedOn: iso(now - 1 * DAY), note: 'First issue. 3 calls made, listed in the takeoff notes.',
+              v: 1, issuedOn: iso(now - 25 * DAY), note: 'First issue. 3 calls made, listed in the takeoff notes.',
               files: [file('North depot BOQ v1.xlsx', 86000), file('North depot completed drawings v1.zip', 41200000), file('North depot takeoff notes v1.pdf', 210000)]
             }
           ],
           questions: [],
           issues: [],
           activity: [
-            { at: iso(now - 3 * DAY), kind: 'sent', by: 'omar.example@datacore.com.sa' },
-            { at: iso(now - 2 * DAY), kind: 'counting' },
-            { at: iso(now - 1.2 * DAY), kind: 'ready', v: 1 },
-            { at: iso(now - 1 * DAY), kind: 'released', v: 1 }
+            { at: iso(now - 27 * DAY), kind: 'sent', by: 'omar.example@datacore.com.sa' },
+            { at: iso(now - 26.5 * DAY), kind: 'counting' },
+            { at: iso(now - 25.2 * DAY), kind: 'ready', v: 1 },
+            { at: iso(now - 25 * DAY), kind: 'released', v: 1 }
           ]
         },
         {
@@ -107,7 +107,7 @@
       records: [
         {
           id: 'DC-0131', project: 'Garden school extension', sentBy: me, sentOn: iso(now - 30 * DAY),
-          confirmedOn: iso(now - 20 * DAY), deletedOn: iso(now - 13 * DAY), lastVersion: 1,
+          confirmedOn: iso(now - 20 * DAY), deletedOn: iso(now - 13 * DAY), lastVersion: 1, reason: 'confirmed',
           summary: 'Garden school extension, job DC-0131.\nScope: data and voice, CCTV.\nV1 issued with 214 data points and 38 cameras.\nTwo calls made: dual outlets counted as 2 points; the external poles counted from the site plan only.\nDrawings and files deleted 7 days after confirmation.'
         }
       ]
@@ -136,12 +136,16 @@
 
     function purge() {
       const t = Date.now();
-      const gone = db.jobs.filter((j) => j.status === 'confirmed' && new Date(j.deleteOn).getTime() <= t);
+      const due = (j) => (j.status === 'confirmed' && new Date(j.deleteOn).getTime() <= t)
+        || (j.status === 'ready' && j.releasedOn && new Date(j.releasedOn).getTime() + cfg.unconfirmedDeleteDays * DAY <= t);
+      const gone = db.jobs.filter(due);
       for (const j of gone) {
+        const confirmed = j.status === 'confirmed';
         db.records.unshift({
-          id: j.id, project: j.project, sentBy: j.sentBy, sentOn: j.sentOn, confirmedOn: j.confirmedOn,
-          deletedOn: now(), lastVersion: j.versions.length,
+          id: j.id, project: j.project, sentBy: j.sentBy, sentOn: j.sentOn, confirmedOn: confirmed ? j.confirmedOn : '',
+          deletedOn: now(), lastVersion: j.versions.length, reason: confirmed ? 'confirmed' : 'unconfirmed',
           summary: j.project + ', job ' + j.id + '.\nScope: ' + j.scope.join(', ') + '.\nLast version V' + j.versions.length + '.'
+            + (confirmed ? '' : '\nNobody confirmed receipt, so the files were deleted ' + cfg.unconfirmedDeleteDays + ' days after the release.')
         });
       }
       if (gone.length) { db.jobs = db.jobs.filter((j) => !gone.includes(j)); commit(); }
@@ -213,6 +217,7 @@
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         j.status = 'ready';
+        j.releasedOn = now();
         const v = j.versions[j.versions.length - 1];
         if (v) v.note = v.note === 'Waiting for a check before release.' ? 'First issue.' : v.note;
         log(j, { kind: 'released', v: j.versions.length });
@@ -238,7 +243,7 @@
         return wait(j);
       },
 
-      async download(jobId, fileName) {
+      async download(jobId, v, fileName) {
         const text = 'Demo file for ' + fileName + '.\nReal files arrive once the site is connected to the company Google account.\n';
         return new Blob([text], { type: 'text/plain' });
       },
@@ -251,7 +256,13 @@
   // Remote mode. Each call posts {action, token, ...} to the backend, which checks the
   // Google sign-in token and the company domain before it does anything.
   function remoteApi(user) {
+    // A Google sign-in lasts an hour. Once it runs out the page asks the person to sign in again.
+    function signedOut() {
+      window.dispatchEvent(new Event('takeoff:signedout'));
+      return fail('e_signed_out');
+    }
     async function call(action, body) {
+      if (user.exp && user.exp * 1000 < Date.now() + 30000) throw signedOut();
       const res = await fetch(cfg.backendUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -259,7 +270,11 @@
       });
       if (!res.ok) throw fail('e_server', { s: res.status });
       const out = await res.json();
-      if (!out.ok) { if (out.error) throw new Error(out.error); throw fail('e_refused'); }
+      if (!out.ok) {
+        if (out.key === 'e_signed_out') throw signedOut();
+        if (out.key) throw fail(out.key, out.params);
+        throw fail('e_refused');
+      }
       return out.data;
     }
 
@@ -310,18 +325,15 @@
           const { uploadUrl } = await call('startUpload', { id, issue: issue.issueId, name: f.name, size: f.size, type: f.type });
           await putFile(uploadUrl, f, () => {});
         }
-        return call('getJob', { id });
+        // The issue reaches the takeoff only once its attachments are all stored.
+        return call('submitIssue', { id, issueId: issue.issueId });
       },
       confirmReceipt: (id) => call('confirmReceipt', { id }),
       releaseVersion: (id) => call('releaseVersion', { id }),
       sendBack: (id, note) => call('sendBack', { id, note }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
-      async download(jobId, fileName) {
-        const { url } = await call('downloadLink', { id: jobId, name: fileName });
-        const res = await fetch(url);
-        if (!res.ok) throw fail('e_download', { s: res.status });
-        return res.blob();
-      },
+      // Output files open from the company Drive, so large zips never pass through the backend.
+      download: (jobId, v, fileName) => call('downloadLink', { id: jobId, v, name: fileName }),
       reset() {}
     };
   }

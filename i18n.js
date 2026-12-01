@@ -38,14 +38,14 @@
         ['Count', 'The drawings are counted. If a sheet leaves something open, such as a symbol missing from the legend, the question comes to the job page for your team.'],
         ['Check', 'A reviewer checks V1 before the team sees it.'],
         ['Download', 'The team downloads V1. Issues raised on the job page come back fixed in the next version.'],
-        ['Confirm', 'Once the output is right, confirm receipt. The drawings and every job file are deleted {days} later. The project name and the takeoff summary stay on record.']
+        ['Confirm', 'Once the output is right, confirm receipt. The drawings and every job file are deleted {days} later. If nobody confirms, they are deleted {days30} after the latest version is released. The project name and the takeoff summary stay on record.']
       ],
       h_sys_title: 'Systems covered', h_sys_note: 'Tick one or more when you send a job.',
       h_next_title: 'Next: solutions', h_next_tag: 'Planned',
       h_next_body: 'Counting is the first part. The plan is to build a first-pass solution from the same counts: UTP and fibre cabling, patch panels, switch ports and camera recording storage, sized from the client specs on the job and the company product list.',
       h_next_body2: 'That is why the send form already asks for the cable run, cable box length, patch panel size and recording time.',
       h_files_title: 'Your files',
-      h_files_body: 'Uploads are stored in the company\'s Google Workspace. A job can be opened only by the person who sent it, the team members they add and the reviewers. The drawings and every file for the job are deleted {days} after receipt is confirmed.',
+      h_files_body: 'Uploads are stored in the company\'s Google Workspace. A job can be opened only by the person who sent it, the team members they add and the reviewers. The drawings and every file for the job are deleted {days} after receipt is confirmed. If nobody confirms, they are deleted {days30} after the latest version is released.',
       h_terms_link: 'Read the terms and rules',
 
       for_company: 'for',
@@ -67,7 +67,7 @@
         'Check the output against the drawings before pricing it or sending it to a client.',
         'Send only company project files that you are allowed to share inside the company.',
         'Answer questions and report issues on the job page, so they stay on record.',
-        'The drawings and job files are deleted {days} after you confirm receipt. Download what you need first.',
+        'The drawings and job files are deleted {days} after you confirm receipt, or {days30} after the latest version is released if nobody confirms. Download what you need first.',
         'Use your own account and do not share it.'
       ],
       pf_accept: 'I have read and accept the {terms}.', pf_terms_link: 'terms and rules',
@@ -110,6 +110,7 @@
           'Uploads and output are stored in the company\'s Google Workspace and on the computer that runs the counts.',
           'A job can be opened only by the person who sent it, the team members they add and the reviewers.',
           'When you confirm receipt, the drawings and every file for the job are deleted from both places {days} later.',
+          'If nobody confirms receipt, the drawings and every file for the job are deleted {days30} after the latest version was released. Reporting an issue pauses this until the next version is released. The job page shows the date, and the sender and the team get an email 7 days and 1 day before.',
           'After deletion the record keeps the job number, the project name, who sent it, the dates and the takeoff summary.',
           'A reviewer can mark a job to keep its drawings for testing the counting. The job page shows when this is done, and kept drawings are used only inside the company for that purpose.'
         ] },
@@ -158,7 +159,7 @@
       sent_say: 'Sent for takeoff',
 
       st_received: 'Received', st_counting: 'Counting', st_questions: 'Questions for you', st_checking: 'Being checked',
-      st_ready: 'V{n} ready', st_confirmed: 'Confirmed, files go {date}',
+      st_ready: 'V{n} ready', st_ready_by: 'V{n} ready, confirm by {date}', st_confirmed: 'Confirmed, files go {date}',
       tr_received: 'Received', tr_counting: 'Counting', tr_checking: 'Checking', tr_ready: 'Ready', tr_confirmed: 'Confirmed', tr_deleted: 'Files deleted',
       tr_flag: 'waiting on your answers', tr_label: 'Progress',
 
@@ -181,6 +182,7 @@
       r_btn: 'Received, all good',
       r_confirm: 'Confirm that V{n} is received and correct?\n\nAll files for this job, drawings included, will be deleted for good in {days}. Download what you need first.',
       r_say: 'Confirmed',
+      r_clock: 'If nobody confirms, the drawings and every file for this job are deleted on {date}, {days} after V{n} was released ({left} left). Reporting an issue stops the clock until the next version.',
       d_title: 'Confirmed',
       d_body: 'Confirmed on {a}. The files are deleted on {b}, {when}. Download anything you still need before then.',
       d_tomorrow: 'tomorrow', d_in: 'in {days}',
@@ -208,8 +210,8 @@
       check_title: 'To check', check_hint: 'Versions wait here until a reviewer releases them to the team.',
       check_none: 'Nothing waiting for a check.',
       rec_title: 'Records',
-      rec_hint: 'Jobs whose files have been deleted. Only the project name, the dates and the takeoff summary are kept.',
-      rec_read: 'Read', rec_none: 'No records yet.',
+      rec_hint: 'Jobs whose files have been deleted, either after confirmation or because nobody confirmed. Only the project name, the dates and the takeoff summary are kept.',
+      rec_read: 'Read', rec_none: 'No records yet.', rec_unconfirmed: 'Not confirmed',
 
       e_not_found: 'This job does not exist or you are not on its team.',
       e_reviewer: 'Only reviewers can do this.',
@@ -217,6 +219,13 @@
       e_refused: 'The request was refused.',
       e_upload: 'Upload of {name} stopped ({s}).',
       e_download: 'Download failed ({s}).',
+      e_signed_out: 'Your sign-in has run out. Sign in again to carry on.',
+      e_bad_request: 'The request was missing something. Reload the page and try again.',
+      e_busy: 'The site is busy. Try again in a minute.',
+      e_state: 'This job has moved on since you opened it. Reload the page.',
+      e_upload_missing: 'Some files did not finish uploading: {names}. Send the job again.',
+      e_details: 'Fill in your details first.',
+      e_failed: 'Something went wrong on the server. Try again, and tell the site admin if it keeps happening.',
 
       scope: {
         'Data and voice': 'Data and voice', 'Wi-Fi': 'Wi-Fi', 'CCTV': 'CCTV', 'Access control': 'Access control',
@@ -270,14 +279,14 @@
         ['الحصر', 'تُحصر المخططات. وإن بقي في إحدى اللوحات أمر غير واضح، كرمز غير موجود في مفتاح الرموز، يصل السؤال إلى صفحة الطلب ليجيب عنه فريقك.'],
         ['المراجعة', 'يراجع أحد المراجعين الإصدار V1 قبل أن يراه الفريق.'],
         ['التنزيل', 'ينزّل الفريق الإصدار V1، وتعود الملاحظات المرسلة من صفحة الطلب مصححة في الإصدار التالي.'],
-        ['التأكيد', 'عندما يصبح الناتج سليماً أكّد الاستلام. تُحذف المخططات وكل ملفات الطلب بعد {days}، ويبقى اسم المشروع وملخص الحصر في السجلات.']
+        ['التأكيد', 'عندما يصبح الناتج سليماً أكّد الاستلام. تُحذف المخططات وكل ملفات الطلب بعد {days}، وإن لم يؤكد أحد الاستلام تُحذف بعد {days30} من اعتماد آخر إصدار. ويبقى اسم المشروع وملخص الحصر في السجلات.']
       ],
       h_sys_title: 'الأنظمة المشمولة', h_sys_note: 'اختر نظاماً أو أكثر عند إرسال الطلب.',
       h_next_title: 'المرحلة التالية: الحلول', h_next_tag: 'مخطط لها',
       h_next_body: 'الحصر هو الجزء الأول. والخطة أن يُبنى حل أولي من الكميات نفسها: كابلات UTP والألياف الضوئية، ولوحات التوصيل، ومنافذ المبدّلات، وسعة تخزين تسجيل الكاميرات، بحسب مواصفات العميل في الطلب وقائمة منتجات الشركة.',
       h_next_body2: 'ولهذا يطلب نموذج الإرسال من الآن متوسط طول الكابل وطول صندوق الكابل وسعة لوحة التوصيل ومدة التسجيل.',
       h_files_title: 'ملفاتك',
-      h_files_body: 'تُحفظ الملفات المرفوعة في حساب Google Workspace الخاص بالشركة. ولا يفتح الطلب إلا من أرسله وأعضاء الفريق الذين يضيفهم والمراجعون. وتُحذف المخططات وكل ملفات الطلب بعد {days} من تأكيد الاستلام.',
+      h_files_body: 'تُحفظ الملفات المرفوعة في حساب Google Workspace الخاص بالشركة. ولا يفتح الطلب إلا من أرسله وأعضاء الفريق الذين يضيفهم والمراجعون. وتُحذف المخططات وكل ملفات الطلب بعد {days} من تأكيد الاستلام، وإن لم يؤكد أحد الاستلام تُحذف بعد {days30} من اعتماد آخر إصدار.',
       h_terms_link: 'اقرأ الشروط والقواعد',
 
       for_company: 'لصالح',
@@ -298,7 +307,7 @@
         'راجع الناتج مقابل المخططات قبل تسعيره أو إرساله إلى العميل.',
         'لا ترسل إلا ملفات مشاريع الشركة التي يحق لك مشاركتها داخل الشركة.',
         'أجب عن الأسئلة وأبلغ عن الملاحظات في صفحة الطلب لتبقى موثقة.',
-        'تُحذف المخططات وملفات الطلب بعد {days} من تأكيد الاستلام، فنزّل ما تحتاجه قبل ذلك.',
+        'تُحذف المخططات وملفات الطلب بعد {days} من تأكيد الاستلام، أو بعد {days30} من اعتماد آخر إصدار إن لم يؤكد أحد. نزّل ما تحتاجه قبل ذلك.',
         'استخدم حسابك الخاص ولا تشاركه مع أحد.'
       ],
       pf_accept: 'قرأت {terms} وأوافق عليها.', pf_terms_link: 'الشروط والقواعد',
@@ -340,6 +349,7 @@
           'تُحفظ الملفات المرفوعة والناتج في حساب Google Workspace الخاص بالشركة وعلى الجهاز الذي يجري الحصر.',
           'لا يفتح الطلب إلا من أرسله وأعضاء الفريق الذين يضيفهم والمراجعون.',
           'عند تأكيد الاستلام تُحذف المخططات وكل ملفات الطلب من الموضعين بعد {days}.',
+          'إن لم يؤكد أحد الاستلام تُحذف المخططات وكل ملفات الطلب بعد {days30} من اعتماد آخر إصدار، والإبلاغ عن ملاحظة يوقف ذلك حتى اعتماد الإصدار التالي. وتُظهر صفحة الطلب التاريخ، ويصل المرسِل والفريق بريد إلكتروني قبل الحذف بسبعة أيام وبيوم واحد.',
           'بعد الحذف يحتفظ السجل برقم الطلب واسم المشروع والمرسِل والتواريخ وملخص الحصر.',
           'يمكن للمراجع تحديد طلب للاحتفاظ بمخططاته لاختبار الحصر. وتُظهر صفحة الطلب ذلك عند حدوثه، ولا تُستخدم المخططات المحتفظ بها إلا داخل الشركة ولهذا الغرض فقط.'
         ] },
@@ -388,7 +398,7 @@
       sent_say: 'أُرسل للحصر',
 
       st_received: 'مستلم', st_counting: 'قيد الحصر', st_questions: 'أسئلة بانتظارك', st_checking: 'قيد المراجعة',
-      st_ready: 'V{n} جاهز', st_confirmed: 'مؤكَّد، تُحذف الملفات {date}',
+      st_ready: 'V{n} جاهز', st_ready_by: 'V{n} جاهز، أكّد قبل {date}', st_confirmed: 'مؤكَّد، تُحذف الملفات {date}',
       tr_received: 'الاستلام', tr_counting: 'الحصر', tr_checking: 'المراجعة', tr_ready: 'الجاهزية', tr_confirmed: 'التأكيد', tr_deleted: 'حذف الملفات',
       tr_flag: 'بانتظار إجاباتك', tr_label: 'مراحل الطلب',
 
@@ -411,6 +421,7 @@
       r_btn: 'تم الاستلام، كل شيء سليم',
       r_confirm: 'هل تؤكد استلام V{n} وصحته؟\n\nستُحذف كل ملفات الطلب، ومنها المخططات، نهائياً بعد {days}. نزّل ما تحتاجه أولاً.',
       r_say: 'تم التأكيد',
+      r_clock: 'إن لم يؤكد أحد الاستلام فستُحذف المخططات وكل ملفات الطلب في {date}، بعد {days} من اعتماد V{n} (المتبقي {left}). الإبلاغ عن ملاحظة يوقف العدّ حتى صدور الإصدار التالي.',
       d_title: 'تم التأكيد',
       d_body: 'تم التأكيد في {a}. تُحذف الملفات في {b}، {when}. نزّل ما تحتاجه قبل ذلك.',
       d_tomorrow: 'أي غداً', d_in: 'أي بعد {days}',
@@ -438,8 +449,8 @@
       check_title: 'للمراجعة', check_hint: 'تنتظر الإصدارات هنا حتى يعتمدها أحد المراجعين ويرسلها للفريق.',
       check_none: 'لا يوجد ما ينتظر المراجعة.',
       rec_title: 'السجلات',
-      rec_hint: 'طلبات حُذفت ملفاتها. لا يبقى منها إلا اسم المشروع والتواريخ وملخص الحصر.',
-      rec_read: 'عرض', rec_none: 'لا توجد سجلات بعد.',
+      rec_hint: 'طلبات حُذفت ملفاتها بعد تأكيد الاستلام أو لعدم تأكيده. لا يبقى منها إلا اسم المشروع والتواريخ وملخص الحصر.',
+      rec_read: 'عرض', rec_none: 'لا توجد سجلات بعد.', rec_unconfirmed: 'لم يؤكَّد',
 
       e_not_found: 'هذا الطلب غير موجود أو لست ضمن فريقه.',
       e_reviewer: 'هذا الإجراء متاح للمراجعين فقط.',
@@ -447,6 +458,13 @@
       e_refused: 'رُفض الطلب.',
       e_upload: 'توقف رفع {name} ({s}).',
       e_download: 'تعذّر التنزيل ({s}).',
+      e_signed_out: 'انتهت صلاحية تسجيل الدخول. سجّل الدخول مرة أخرى للمتابعة.',
+      e_bad_request: 'الطلب ناقص. أعد تحميل الصفحة وحاول مرة أخرى.',
+      e_busy: 'الموقع مشغول. حاول مرة أخرى بعد دقيقة.',
+      e_state: 'تغيّرت حالة هذا الطلب منذ فتحته. أعد تحميل الصفحة.',
+      e_upload_missing: 'لم يكتمل رفع بعض الملفات: {names}. أرسل الطلب مرة أخرى.',
+      e_details: 'أكمل بياناتك أولاً.',
+      e_failed: 'حدث خطأ في الخادم. حاول مرة أخرى، وأبلغ مسؤول الموقع إن تكرر ذلك.',
 
       scope: {
         'Data and voice': 'البيانات والصوت', 'Wi-Fi': 'الشبكة اللاسلكية (Wi-Fi)', 'CCTV': 'كاميرات المراقبة (CCTV)',

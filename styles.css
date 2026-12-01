@@ -464,6 +464,8 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .q-answer { margin-top: -2px; }
 
 .block-receipt p { max-width: 70ch; margin-bottom: 14px; }
+.clock { color: var(--ink-2); }
+.clock-near { color: var(--amber); background: var(--amber-wash); border-inline-start: 3px solid var(--amber-line); padding: 10px 14px; font-weight: 500; }
 .block-review { border-inline-start: 3px solid var(--ink); padding-inline-start: 18px; }
 .block-review > h2 { border-bottom: 0; padding-bottom: 0; margin-bottom: 10px; }
 .block-review p { margin-bottom: 4px; }
