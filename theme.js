@@ -1,0 +1,15 @@
+// Runs before the page paints, so it opens in the right theme and language with no flash.
+(function () {
+  var theme = null, lang = null;
+  try { theme = localStorage.getItem('cc-theme'); lang = localStorage.getItem('cc-lang'); } catch (e) { /* storage blocked */ }
+  if (theme !== 'light' && theme !== 'dark') {
+    theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  if (lang !== 'en' && lang !== 'ar') {
+    lang = (navigator.language || '').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en';
+  }
+  var html = document.documentElement;
+  html.setAttribute('data-theme', theme);
+  html.lang = lang;
+  html.dir = lang === 'ar' ? 'rtl' : 'ltr';
+})();

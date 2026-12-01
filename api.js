@@ -3,9 +3,16 @@
 (function () {
   const cfg = window.APP_CONFIG;
   const DAY = 86400000;
-  const KEY = 'takeoff-desk-demo-1';
+  const KEY = 'countcore-takeoff-demo-2';
 
   const clone = (v) => JSON.parse(JSON.stringify(v));
+  // Errors carry a text key so the page can show them in the visitor's language.
+  function fail(key, params) {
+    const e = new Error(key);
+    e.key = key;
+    e.params = params || {};
+    return e;
+  }
   const wait = (v, ms) => new Promise((r) => setTimeout(() => r(clone(v)), ms || 150));
   const iso = (t) => new Date(t).toISOString();
 
@@ -15,6 +22,7 @@
     const file = (name, size) => ({ name, size });
     return {
       seq: 143,
+      profiles: {},
       jobs: [
         {
           id: 'DC-0142', project: 'Riverside clinic', client: 'Example consultant',
@@ -29,9 +37,9 @@
           ],
           issues: [],
           activity: [
-            { at: iso(now - 1 * DAY), text: 'Sent for takeoff by demo.user@datacore.com.sa' },
-            { at: iso(now - 0.9 * DAY), text: 'Counting started' },
-            { at: iso(now - 0.5 * DAY), text: '2 questions for the team' }
+            { at: iso(now - 1 * DAY), kind: 'sent', by: me },
+            { at: iso(now - 0.9 * DAY), kind: 'counting' },
+            { at: iso(now - 0.5 * DAY), kind: 'questions', n: 2 }
           ]
         },
         {
@@ -49,10 +57,10 @@
           questions: [],
           issues: [],
           activity: [
-            { at: iso(now - 3 * DAY), text: 'Sent for takeoff by omar.example@datacore.com.sa' },
-            { at: iso(now - 2 * DAY), text: 'Counting started' },
-            { at: iso(now - 1.2 * DAY), text: 'V1 ready for checking' },
-            { at: iso(now - 1 * DAY), text: 'V1 released to the team' }
+            { at: iso(now - 3 * DAY), kind: 'sent', by: 'omar.example@datacore.com.sa' },
+            { at: iso(now - 2 * DAY), kind: 'counting' },
+            { at: iso(now - 1.2 * DAY), kind: 'ready', v: 1 },
+            { at: iso(now - 1 * DAY), kind: 'released', v: 1 }
           ]
         },
         {
@@ -69,9 +77,9 @@
           ],
           questions: [], issues: [],
           activity: [
-            { at: iso(now - 2 * DAY), text: 'Sent for takeoff by demo.user@datacore.com.sa' },
-            { at: iso(now - 1.8 * DAY), text: 'Counting started' },
-            { at: iso(now - 0.2 * DAY), text: 'V1 ready for checking' }
+            { at: iso(now - 2 * DAY), kind: 'sent', by: me },
+            { at: iso(now - 1.8 * DAY), kind: 'counting' },
+            { at: iso(now - 0.2 * DAY), kind: 'ready', v: 1 }
           ]
         },
         {
@@ -88,11 +96,11 @@
           questions: [],
           issues: [{ at: iso(now - 5 * DAY), by: me, text: 'Level 4 riser shows 2 racks on the drawing but the BOQ has 1.', files: [] }],
           activity: [
-            { at: iso(now - 9 * DAY), text: 'Sent for takeoff by demo.user@datacore.com.sa' },
-            { at: iso(now - 6 * DAY), text: 'V1 released to the team' },
-            { at: iso(now - 5 * DAY), text: 'Issue reported by demo.user@datacore.com.sa' },
-            { at: iso(now - 3 * DAY), text: 'V2 released to the team' },
-            { at: iso(now - 2 * DAY), text: 'Confirmed by demo.user@datacore.com.sa' }
+            { at: iso(now - 9 * DAY), kind: 'sent', by: me },
+            { at: iso(now - 6 * DAY), kind: 'released', v: 1 },
+            { at: iso(now - 5 * DAY), kind: 'issue', by: me },
+            { at: iso(now - 3 * DAY), kind: 'released', v: 2 },
+            { at: iso(now - 2 * DAY), kind: 'confirmed', by: me }
           ]
         }
       ],
@@ -121,10 +129,10 @@
     const canSee = (j) => user.reviewer || j.sentBy === user.email || j.team.includes(user.email);
     const find = (id) => {
       const j = db.jobs.find((x) => x.id === id);
-      if (!j || !canSee(j)) throw new Error('This job does not exist or you are not on its team.');
+      if (!j || !canSee(j)) throw fail('e_not_found');
       return j;
     };
-    const log = (j, text) => j.activity.push({ at: now(), text });
+    const log = (j, entry) => j.activity.push(Object.assign({ at: now() }, entry));
 
     function purge() {
       const t = Date.now();
@@ -141,7 +149,13 @@
 
     return {
       mode: 'demo',
-      async me() { return clone(user); },
+      async me() { return wait(Object.assign({}, user, { profile: (db.profiles || {})[user.email] || null })); },
+      async saveProfile(profile) {
+        db.profiles = db.profiles || {};
+        db.profiles[user.email] = Object.assign({}, profile, { savedOn: now() });
+        commit();
+        return wait(db.profiles[user.email]);
+      },
       async listJobs() { purge(); return wait(db.jobs.filter(canSee)); },
       async getJob(id) { purge(); return wait(find(id)); },
       async listRecords() { purge(); return wait(db.records); },
@@ -160,7 +174,7 @@
           sentOn: now(), due: meta.due ? new Date(meta.due).toISOString() : '', scope: meta.scope, specs: meta.specs,
           notes: meta.notes, status: 'received', files: files.map((f) => ({ name: f.name, size: f.size })),
           versions: [], questions: [], issues: [], keepForTesting: false,
-          activity: [{ at: now(), text: 'Sent for takeoff by ' + user.email }]
+          activity: [{ at: now(), kind: 'sent', by: user.email }]
         };
         db.jobs.unshift(job);
         commit();
@@ -170,7 +184,7 @@
       async answerQuestions(id, answers) {
         const j = find(id);
         for (const q of j.questions) if (answers[q.id] != null && answers[q.id].trim()) q.answer = answers[q.id].trim();
-        log(j, 'Answers sent by ' + user.email);
+        log(j, { kind: 'answers', by: user.email });
         if (j.questions.every((q) => q.answer)) j.status = 'counting';
         commit();
         return wait(j);
@@ -179,7 +193,7 @@
       async reportIssue(id, text, files) {
         const j = find(id);
         j.issues.push({ at: now(), by: user.email, text, files: files.map((f) => ({ name: f.name, size: f.size })) });
-        log(j, 'Issue reported by ' + user.email);
+        log(j, { kind: 'issue', by: user.email });
         j.status = 'counting';
         commit();
         return wait(j);
@@ -190,36 +204,36 @@
         j.status = 'confirmed';
         j.confirmedOn = now();
         j.deleteOn = new Date(Date.now() + cfg.deleteAfterDays * DAY).toISOString();
-        log(j, 'Confirmed by ' + user.email);
+        log(j, { kind: 'confirmed', by: user.email });
         commit();
         return wait(j);
       },
 
       async releaseVersion(id) {
-        if (!user.reviewer) throw new Error('Only reviewers can release a version.');
+        if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         j.status = 'ready';
         const v = j.versions[j.versions.length - 1];
         if (v) v.note = v.note === 'Waiting for a check before release.' ? 'First issue.' : v.note;
-        log(j, 'V' + j.versions.length + ' released to the team');
+        log(j, { kind: 'released', v: j.versions.length });
         commit();
         return wait(j);
       },
 
       async sendBack(id, note) {
-        if (!user.reviewer) throw new Error('Only reviewers can send a version back.');
+        if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         j.status = 'counting';
-        log(j, 'Sent back for changes: ' + note);
+        log(j, { kind: 'sentback', note });
         commit();
         return wait(j);
       },
 
       async setKeepForTesting(id, keep) {
-        if (!user.reviewer) throw new Error('Only reviewers can change this.');
+        if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         j.keepForTesting = !!keep;
-        log(j, keep ? 'Marked to keep for testing' : 'No longer kept for testing');
+        log(j, { kind: keep ? 'keep' : 'unkeep' });
         commit();
         return wait(j);
       },
@@ -229,7 +243,8 @@
         return new Blob([text], { type: 'text/plain' });
       },
 
-      reset() { db = seed(); commit(); }
+      // Resets the example jobs. The details you entered stay.
+      reset() { const profiles = db.profiles; db = seed(); db.profiles = profiles || {}; commit(); }
     };
   }
 
@@ -242,9 +257,9 @@
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(Object.assign({ action, token: user.idToken }, body || {}))
       });
-      if (!res.ok) throw new Error('The server did not answer (' + res.status + '). Try again in a minute.');
+      if (!res.ok) throw fail('e_server', { s: res.status });
       const out = await res.json();
-      if (!out.ok) throw new Error(out.error || 'The request was refused.');
+      if (!out.ok) { if (out.error) throw new Error(out.error); throw fail('e_refused'); }
       return out.data;
     }
 
@@ -263,7 +278,7 @@
           headers: { 'Content-Range': 'bytes ' + start + '-' + (end - 1) + '/' + file.size },
           body: file.slice(start, end)
         });
-        if (!(res.ok || res.status === 308)) throw new Error('Upload of ' + file.name + ' stopped (' + res.status + ').');
+        if (!(res.ok || res.status === 308)) throw fail('e_upload', { name: file.name, s: res.status });
         start = end;
         onChunk(end);
       }
@@ -272,6 +287,7 @@
     return {
       mode: 'remote',
       me: () => call('me'),
+      saveProfile: (profile) => call('saveProfile', { profile }),
       listJobs: () => call('listJobs'),
       getJob: (id) => call('getJob', { id }),
       listRecords: () => call('listRecords'),
@@ -303,7 +319,7 @@
       async download(jobId, fileName) {
         const { url } = await call('downloadLink', { id: jobId, name: fileName });
         const res = await fetch(url);
-        if (!res.ok) throw new Error('Download failed (' + res.status + ').');
+        if (!res.ok) throw fail('e_download', { s: res.status });
         return res.blob();
       },
       reset() {}
