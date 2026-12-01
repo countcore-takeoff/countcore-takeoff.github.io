@@ -1,0 +1,36 @@
+# Takeoff Desk
+
+Datacore staff send drawings here for a takeoff and get the results back: the BOQ, the completed drawings and the takeoff notes. They can answer questions about the drawings, report an issue and confirm when the output is right.
+
+The site is plain HTML, CSS and JavaScript with no build step. Open `index.html` through any static web server.
+
+## Demo mode
+
+While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The demo jobs live only in the visitor's browser, and nothing anyone adds is uploaded. "Reset the demo" puts the example jobs back.
+
+## How a job moves
+
+1. Someone signs in with their @datacore.com.sa Google account, drops the drawings, names the project, ticks the scope and adds their team.
+2. The takeoff runs. Questions about the drawings appear on the job page, and anyone on the team can answer them.
+3. V1 goes to a reviewer, who releases it to the team or sends it back.
+4. The team downloads V1. If something is wrong they report it on the job page, and the fix comes back as V2.
+5. When the output is right, someone presses "Received, all good". Seven days later every file for the job is deleted for good. The project name, the dates and the takeoff summary stay under Records.
+
+A reviewer can tick "Keep the drawings for testing" on a job to keep its drawings after that date.
+
+## Settings
+
+Everything that changes per company is in `config.js`: the app name, the allowed email domain, the Google sign-in client ID, the backend address, the number of days before deletion, the scope list and the company defaults for client specs.
+
+## Connecting it
+
+The live version needs two things in the company Google Workspace:
+
+- a Google sign-in client ID for this site's address, limited to datacore.com.sa;
+- a backend that stores jobs and files in a shared drive that belongs to the site.
+
+The site posts `{action, token, ...}` to `backendUrl`. The backend must check the Google sign-in token, its audience and the datacore.com.sa domain on every call, and must only return jobs the caller sent or is on the team for. Actions: `me`, `listJobs`, `getJob`, `listRecords`, `createJob`, `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `downloadLink`. Replies are `{ok: true, data}` or `{ok: false, error}`.
+
+Uploads go straight to storage in 8 MB pieces through a resumable upload link from `startUpload`, so large zips do not pass through the backend. This path has not been tested yet, since the backend does not exist yet.
+
+No drawings, client names or job data belong in this repository.

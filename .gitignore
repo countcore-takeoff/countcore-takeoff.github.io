@@ -1,0 +1,10 @@
+*.zip
+*.pdf
+*.dwg
+*.dxf
+*.xls
+*.xlsx
+*.txt
+!robots.txt
+.DS_Store
+Thumbs.db
