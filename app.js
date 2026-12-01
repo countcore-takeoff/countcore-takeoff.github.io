@@ -228,6 +228,7 @@
     document.documentElement.setAttribute('data-theme', theme);
     if (remember) { try { localStorage.setItem('cc-theme', theme); } catch (e) { /* storage blocked */ } }
     document.querySelectorAll('.theme-btn').forEach(paintThemeButton);
+    repaintGsi();
   }
   function paintThemeButton(b) {
     const dark = currentTheme() === 'dark';
@@ -356,7 +357,10 @@
   // ---------- Google sign-in ----------
 
   let gsiPromise = null;
-  let gsiReady = false;
+  // The set-up last given to Google's library: 'staff' on the home page, 'guest' on the page for people outside.
+  let gsiFor = '';
+  // Google's buttons on the page, drawn again when the theme changes.
+  const gsiSlots = new Set();
   function loadGsi() {
     if (!gsiPromise) {
       gsiPromise = new Promise((resolve, reject) => {
@@ -370,34 +374,77 @@
     }
     return gsiPromise;
   }
-  function mountGsi(slot, msg) {
+  // One answer for both buttons. A company account goes the staff route. Any other Google account is
+  // signed in as someone outside the company, and the backend refuses it unless something is shared with it.
+  async function onGoogleSignIn(resp) {
+    const onShared = route() === '/shared';
+    let claims;
+    try { claims = decodeJwt(resp.credential); } catch (e) { showSignInError(new Error(t('gsi_unreadable')), onShared); return; }
+    const staff = claims.hd === cfg.allowedDomain || A.companyEmail(claims.email);
+    try {
+      const s = staff ? await A.signIn(resp.credential, keepChoice) : await A.guestGoogle(resp.credential, keepChoice);
+      startSession(Object.assign(s, { remember: keepChoice }), true);
+    } catch (err) {
+      showSignInError(err, onShared);
+    }
+  }
+  function setUpGsi(kind) {
+    if (gsiFor === kind) return;
+    if (gsiFor) google.accounts.id.cancel();
+    const opts = { client_id: cfg.googleClientId, callback: onGoogleSignIn };
+    // Staff see only their company accounts in Google's list, and someone already signed in with one
+    // gets back in with one tap. People outside the company pick any account and press the button.
+    if (kind === 'staff') Object.assign(opts, { hd: cfg.allowedDomain, auto_select: true });
+    google.accounts.id.initialize(opts);
+    gsiFor = kind;
+  }
+  // Google draws its own button in the site's theme and language: outline on light pages, filled black on
+  // dark ones, and Google's Arabic text on the Arabic site.
+  function paintGsi(slot) {
+    slot.replaceChildren();
+    google.accounts.id.renderButton(slot, {
+      type: 'standard', theme: currentTheme() === 'dark' ? 'filled_black' : 'outline', size: 'large',
+      text: 'signin_with', shape: 'rectangular', width: 280, locale: L.lang === 'ar' ? 'ar' : 'en'
+    });
+  }
+  function repaintGsi() {
+    for (const slot of gsiSlots) {
+      if (slot.isConnected && window.google && google.accounts && google.accounts.id) paintGsi(slot);
+      else gsiSlots.delete(slot);
+    }
+  }
+  function mountGsi(slot, msg, kind) {
     loadGsi().then(() => {
-      if (!gsiReady) {
-        google.accounts.id.initialize({
-          client_id: cfg.googleClientId,
-          hd: cfg.allowedDomain,
-          auto_select: true,
-          callback: async (resp) => {
-            let claims;
-            try { claims = decodeJwt(resp.credential); } catch (e) { showSignInError(new Error(t('gsi_unreadable'))); return; }
-            if (claims.hd !== cfg.allowedDomain) {
-              showSignInError(new Error(t('not_company', { email: claims.email, d: DOMAIN })));
-              return;
-            }
-            try {
-              const s = await A.signIn(resp.credential, keepChoice);
-              startSession(Object.assign(s, { remember: keepChoice }), true);
-            } catch (err) {
-              showSignInError(err);
-            }
-          }
-        });
-        gsiReady = true;
-      }
-      google.accounts.id.renderButton(slot, { theme: currentTheme() === 'dark' ? 'filled_black' : 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', width: 280, locale: L.lang });
-      // Someone already signed in to Google with a company account gets back in with one tap.
-      google.accounts.id.prompt();
+      if (!slot.isConnected) return;
+      setUpGsi(kind);
+      gsiSlots.add(slot);
+      paintGsi(slot);
+      if (kind === 'staff') google.accounts.id.prompt();
     }).catch(() => msg.append(errorBox(new Error(t('gsi_failed')))));
+  }
+
+  // Demo mode has no Google client. This stands in for Google's button, drawn to Google's published
+  // sign-in branding: the four-colour G, Google's own words, white with a grey edge on light pages and
+  // near-black on dark ones. It never contacts Google.
+  function googleMark() {
+    return svgEl('svg', { class: 'gbtn-mark', viewBox: '0 0 48 48', width: '20', height: '20', 'aria-hidden': 'true', focusable: 'false' },
+      svgEl('path', { fill: '#EA4335', d: 'M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z' }),
+      svgEl('path', { fill: '#4285F4', d: 'M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z' }),
+      svgEl('path', { fill: '#FBBC05', d: 'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z' }),
+      svgEl('path', { fill: '#34A853', d: 'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z' }));
+  }
+  function googleLookAlike(onclick) {
+    return el('button', { type: 'button', class: 'gbtn', onclick },
+      el('span', { class: 'gbtn-state', 'aria-hidden': 'true' }),
+      el('span', { class: 'gbtn-in' }, googleMark(), el('span', { class: 'gbtn-text', text: t('google_sign_in') })));
+  }
+  // Google's button in live mode, the stand-in in the demo. kind is 'staff' or 'guest'.
+  function googleButton(kind, onDemo) {
+    if (isDemo()) return el('div', { class: 'gsi' }, googleLookAlike(onDemo));
+    const slot = el('div', { class: 'gsi' });
+    const msg = el('div');
+    mountGsi(slot, msg, kind);
+    return el('div', null, slot, msg);
   }
 
   function keepBox(days) {
@@ -424,16 +471,8 @@
   function signInBlock() {
     const box = el('div', { class: 'signin', id: 'signin' });
     if (signInError) { box.append(errorBox(signInError)); signInError = null; }
-    if (isDemo()) {
-      box.append(
-        el('button', { class: 'btn btn-big', type: 'button', text: t('open_demo'), onclick: startDemo }),
-        el('p', { class: 'fine', text: t('demo_note') }));
-    } else {
-      const slot = el('div', { class: 'gsi' });
-      const msg = el('div');
-      box.append(slot, msg);
-      mountGsi(slot, msg);
-    }
+    box.append(googleButton('staff', startDemo));
+    if (isDemo()) box.append(el('p', { class: 'fine', text: t('demo_note') }));
     box.append(keepBox(cfg.rememberDays),
       el('p', { class: 'fine' }, tn('only_domain', { d: DOMAIN })),
       el('p', { class: 'fine' }, tn('outsider_link', { company: cfg.company, link: el('a', { href: '#/shared', text: t('outsider_link_text') }) })));
@@ -2014,17 +2053,32 @@
 
   // ---------- people outside the company ----------
 
+  // The demo's Google button on this page signs in as the example partner.
+  async function startDemoGuest() {
+    const s = await A.guestGoogle(null, keepChoice);
+    startSession(Object.assign(s, { remember: keepChoice, demo: true }), true);
+  }
+
   function renderGuestSignIn() {
     setTitle(t('g_title'));
-    const box = el('div', { class: 'guest-box' });
+    // A Google sign-in that came back refused shows above both ways in.
+    const top = el('div');
+    if (signInError) { top.append(errorBox(signInError)); signInError = null; }
+    const box = el('div', { class: 'code-step' });
     root.replaceChildren(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
       el('h1', { id: 'g-h', text: t('g_title') }),
       el('p', { class: 'lede' }, tn('g_intro', { company: cfg.company })),
-      box,
+      el('div', { class: 'guest-box' },
+        top,
+        el('div', { class: 'guest-google' }, googleButton('guest', startDemoGuest)),
+        keepBox(cfg.guestRememberDays),
+        el('p', { class: 'guest-or', text: t('g_or') }),
+        box,
+        isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null),
       el('p', { class: 'fine' }, tn('g_staff', { company: cfg.company }), ' ', el('a', { href: '#/', text: t('sign_in') })))));
     let email = '';
+    let first = true;
     const msg = el('div');
-    if (signInError) { msg.append(errorBox(signInError)); signInError = null; }
 
     function askEmail() {
       const input = el('input', { id: 'g-email', type: 'email', dir: 'ltr', autocomplete: 'email', required: true, value: email });
@@ -2043,9 +2097,10 @@
           msg.replaceChildren(errorBox(err));
           btn.disabled = false;
         }
-      } }, field('g-email', t('g_email'), input), el('div', { class: 'send-row' }, btn), msg),
-      isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null);
-      input.focus();
+      } }, field('g-email', t('g_email'), input), el('div', { class: 'send-row' }, btn), msg));
+      // On arrival the Google button comes first, so the email box takes the focus only on the way back.
+      if (!first) input.focus();
+      first = false;
     }
 
     function askCode() {
@@ -2068,7 +2123,6 @@
           }
         } },
         field('g-code', t('g_code'), input),
-        keepBox(cfg.guestRememberDays),
         el('div', { class: 'send-row' }, btn, el('button', { type: 'button', class: 'link', text: t('g_other_email'), onclick: askEmail })),
         msg));
       input.focus();

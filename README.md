@@ -11,7 +11,7 @@ For anyone:
 - the home page, which says what comes back, how a project runs, that the counts are a working draft with no guarantee, and how accuracy will be recorded;
 - How to use it, the step-by-step guide;
 - Terms and rules;
-- Files shared with you, where people outside the company sign in with a code sent to their email. Before the first view or download of each share they tick "I will keep these files confidential and use them only for this project".
+- Files shared with you, where people outside the company sign in with Google, when the address the share went to is a Google account, or with a code sent to their email. Before the first view or download of each share they tick "I will keep these files confidential and use them only for this project".
 
 For staff, after Google sign-in with a company account and the details form:
 
@@ -49,9 +49,13 @@ Every page works in English and Arabic, light and dark, and at phone, tablet and
 
 The font is Archivo, served from `fonts/` with its licence.
 
+## Google sign-in
+
+With `googleClientId` set, Google draws the "Sign in with Google" button itself, in the site's theme (outline on light pages, filled black on dark ones, drawn again when the theme changes) and in the site's language, so the Arabic site shows Google's Arabic text. The home page button lists company accounts only and offers one-tap sign-in to someone already signed in with one. The button on Files shared with you takes any Google account. Whichever page it comes from, a company account goes the staff route and any other account the outside route, where the backend checks for an active share.
+
 ## Demo mode
 
-While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The outside-person sign-in works in the demo with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`. The demo user is an approver, and example colleagues show each stage of a position: approved, waiting, a change waiting, none chosen yet and blocked. The demo user's own request stays waiting, since another approver would decide it.
+While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The sign-in buttons look like Google's, drawn to Google's branding rules in a light and a dark version, but they never contact Google: on the home page the button opens the demo as an example member of staff, and on Files shared with you it signs in as partner@example.com. The code sign-in works with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`. The demo user is an approver, and example colleagues show each stage of a position: approved, waiting, a change waiting, none chosen yet and blocked. The demo user's own request stays waiting, since another approver would decide it.
 
 ## Settings
 
@@ -63,8 +67,7 @@ When the terms change, edit them in `i18n.js` and set `termsVersion` to the new 
 
 The site posts JSON as `text/plain` to `backendUrl`: `{action, session, ...}`. Replies are `{ok: true, data}` or `{ok: false, key, params}`, where `key` names a message in `i18n.js`.
 
-- Sign-in: `signIn` takes a Google ID token and returns a session signed by the backend. `codeStart` and `codeVerify` do the same for people outside the company with a 6-digit emailed code.
-- Staff: `me` (with `approver` and `level`; `signIn` returns both too), `saveProfile` (with `position`, the id of a position from the list), `signOutAll`, `listJobs`, `getJob` (with `queue`: place, how many wait, days per project and the expected date; `people`: the name and approved position of the starter and each collaborator; and `access`: `own`, or `position` when reached through a manager or director position), `listRecords`, `accuracy`, `jobAccess`, `createJob` (with `legend` and `rfp` in the project details), `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `submitIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `setTeam`, `createShare`, `revokeShare`, `viewVersion`, `readFile`, `listProducts`, `saveProduct`, `deleteProducts`, `importProducts` (its reply lists `warnings` for names that are one word repeated), `serviceStatus` (when the takeoff PC was last seen), `staffDirectory` (names and approved positions, for picking collaborators).
+- Sign-in: `signIn` takes a Google ID token of a company account and returns a session signed by the backend. `guestGoogle` takes a Google ID token of any other account and returns a guest session when something is shared with its address, or refuses with `e_no_share`; given a company account it signs in as `signIn` does. `codeStart` and `codeVerify` give the same guest session with a 6-digit emailed code.- Staff: `me` (with `approver` and `level`; `signIn` returns both too), `saveProfile` (with `position`, the id of a position from the list), `signOutAll`, `listJobs`, `getJob` (with `queue`: place, how many wait, days per project and the expected date; `people`: the name and approved position of the starter and each collaborator; and `access`: `own`, or `position` when reached through a manager or director position), `listRecords`, `accuracy`, `jobAccess`, `createJob` (with `legend` and `rfp` in the project details), `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `submitIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `setTeam`, `createShare`, `revokeShare`, `viewVersion`, `readFile`, `listProducts`, `saveProduct`, `deleteProducts`, `importProducts` (its reply lists `warnings` for names that are one word repeated), `serviceStatus` (when the takeoff PC was last seen), `staffDirectory` (names and approved positions, for picking collaborators).
 - Approvers: `listPeople`, `approvePosition` (with an optional `position` to set a different one), `rejectPosition` (with a `reason`, sent to the person), `blockPerson`. Each refuses with `e_approver` for anyone not on the Approvers tab, and with `e_own_position` for the approver's own row.
 - Outside people: `me`, `signOutAll`, `listShared`, `acceptShare`, `viewVersion` and `readFile`, each limited to their own shares. `viewVersion` and `readFile` refuse with `e_accept_first` until `acceptShare` has been called for that share.
 - Anyone signed in: `clientError`, for errors in the browser.

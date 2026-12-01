@@ -270,6 +270,27 @@ html[lang=ar] .hero-lede { font-size: 18px; }
 .signin { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--rule); max-width: 440px; }
 .signin .error { margin: 0 0 16px; }
 .gsi { min-height: 44px; }
+
+/* The demo's stand-in for Google's sign-in button, to Google's branding rules: white with a #747775 edge
+   and #1f1f1f text on light pages, #131314 with a #8e918f edge and #e3e3e3 text on dark ones, 40px high
+   with 4px corners, the G at 20px with 12px of space each side. Same width as Google's own button here. */
+.gbtn {
+  position: relative; display: inline-flex; align-items: center;
+  width: 280px; max-width: 100%; height: 40px; margin: 0; padding: 0 12px;
+  background: #fff; color: #1f1f1f; border: 1px solid #747775; border-radius: 4px;
+  font: 500 14px/20px Roboto, Arial, sans-serif; letter-spacing: .25px; text-align: center;
+  white-space: nowrap; overflow: hidden; cursor: pointer; vertical-align: middle;
+  transition: background-color .218s, border-color .218s;
+}
+.gbtn-state { position: absolute; inset: 0; background: #303030; opacity: 0; transition: opacity .218s; }
+.gbtn:hover .gbtn-state { opacity: .08; }
+.gbtn:active .gbtn-state, .gbtn:focus .gbtn-state { opacity: .12; }
+.gbtn-in { position: relative; display: flex; align-items: center; width: 100%; height: 100%; }
+.gbtn-mark { flex: none; width: 20px; height: 20px; margin-inline-end: 12px; }
+.gbtn-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme=dark] .gbtn { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+html[data-theme=dark] .gbtn-state { background: #fff; }
+html[lang=ar] .gbtn { letter-spacing: 0; }
 .hero-go { margin-top: 30px; }
 
 .sheet { margin: 0; background: var(--sheet); border: 2px solid var(--frame); }
@@ -771,8 +792,11 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 
 .guest-page { max-width: 840px; }
 .guest-box { background: var(--sheet); border: 2px solid var(--frame); padding: 6px 22px 22px; max-width: 520px; }
-.guest-box > .ok { margin-top: 16px; }
-.guest-form .field:first-child { margin-top: 16px; }
+.guest-box > div:first-child > .error { margin: 16px 0 0; }
+.guest-google { margin-top: 16px; }
+.guest-or { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; }
+.code-step > .ok { margin-top: 12px; }
+.guest-form .field:first-child { margin-top: 10px; }
 .code-input { max-width: 200px; font-size: 22px !important; letter-spacing: .3em; font-variant-numeric: tabular-nums; }
 .guest-share { margin-top: 26px; padding-top: 16px; border-top: 2px solid var(--frame); }
 .guest-share > h2 { font-size: 21px; overflow-wrap: anywhere; }

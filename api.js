@@ -1112,6 +1112,14 @@
     },
     // Staff: swaps the Google sign-in for a session signed by the backend.
     signIn(googleToken, remember) { return post({ action: 'signIn', googleToken, remember: !!remember }); },
+    // People outside the company whose address is a Google account. The backend gives a guest session
+    // only when something is shared with that address. The demo signs in as its example partner.
+    async guestGoogle(googleToken, remember) {
+      if (this.isDemo()) {
+        return wait({ session: 'demo', exp: Math.floor(Date.now() / 1000) + 12 * 3600, email: 'partner@example.com', name: '', reviewer: false, guest: true, profile: null, demo: true }, 300);
+      }
+      return post({ action: 'guestGoogle', googleToken, remember: !!remember });
+    },
     // People outside the company: a 6-digit code by email.
     async codeStart(email, lang) {
       if (this.isDemo()) {

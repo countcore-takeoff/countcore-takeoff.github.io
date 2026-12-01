@@ -19,8 +19,8 @@
       // home page
       h_title: 'Counts and BOQs from ELV drawings',
       h_lede: 'Start a project, add the people working on it and send the drawings. Every device on the sheets is counted, circled and numbered, and the BOQ, the completed drawings and the takeoff notes come back as V1. You can read them on the site or download them all in one zip.',
-      open_demo: 'Open the demo',
-      demo_note: 'Google sign-in is not connected yet, so the site runs as a demo. Nothing is uploaded.',
+      google_sign_in: 'Sign in with Google',
+      demo_note: 'Google sign-in is not connected yet, so this button opens a demo as an example member of staff and does not contact Google. Nothing is uploaded.',
       only_domain: 'Staff sign in with their {d} Google account.',
       outsider_link: 'Not at {company}? If someone shared files with you, {link}.',
       outsider_link_text: 'sign in here',
@@ -62,12 +62,12 @@
       h_guide_link: 'Read how to use the site',
 
       gsi_unreadable: 'Google sign-in returned something unreadable. Try again.',
-      not_company: '{email} is not a company account. Sign in with your {d} account.',
       gsi_failed: 'Google sign-in could not load. Check the connection and reload the page.',
 
       // people outside the company
       g_title: 'Files shared with you',
-      g_intro: 'Someone at {company} shared part of a project with you. Sign in with the email address their invitation went to, and we will email you a 6-digit code.',
+      g_intro: 'Someone at {company} shared part of a project with you. Sign in with the email address their invitation went to: with Google if that address is a Google account, or with a 6-digit code we email to it.',
+      g_or: 'Or get a 6-digit code by email',
       g_email: 'Your email address', g_send_code: 'Email me a code',
       g_code_sent: 'If anything is shared with {email}, a code is on its way. It works for 10 minutes. Check the spam folder if it does not arrive.',
       g_code: 'Code from the email', g_verify: 'Sign in', g_other_email: 'Use another address',
@@ -76,7 +76,7 @@
       g_until: 'Shared by {by} until {date}', g_note: 'Note from {by}:',
       g_follow: 'The latest released version', g_version: 'V{n}', g_waiting: 'No version released yet. Come back when you get word from {by}.',
       g_drawings_in: 'Original drawings', g_view: 'Open', g_bad_email: 'Enter a full email address.', g_bad_code: 'The code has 6 digits.',
-      g_demo_hint: 'Demo: use partner@example.com and the code 123456.',
+      g_demo_hint: 'Demo: the Google button signs you in as partner@example.com. For a code, use partner@example.com and 123456.',
       g_caution: 'The counts are a working draft and are not guaranteed. Please do not pass the files on.',
       g_agree_h: 'Before you open the files',
       g_agree_text: 'These files belong to {company} and its client. Agree to the note below once, before your first view or download.',
@@ -155,7 +155,7 @@
         ] },
         { h: 'People outside the company', items: [
           'You can share part of a project with a freelancer or a partner company working on it with you, for up to {max}. Share only what they need.',
-          'They sign in with a code sent to their email and see only the parts you shared. They cannot see the rest of the project, other projects or anyone\'s details.',
+          'They sign in with Google or with a code sent to their email, and see only the parts you shared. They cannot see the rest of the project, other projects or anyone\'s details.',
           'You answer for what you share. End a share as soon as it is no longer needed.',
           'People at {company} are added as collaborators, never through a share.'
         ] },
@@ -217,7 +217,7 @@
         { h: 'Working with people outside the company', items: [
           'On the project page, under Shared outside the company, enter their email, tick what they may open and set an end date.',
           'Pick Always the latest released version and they get each new version as it is released, with nothing more to do.',
-          'They get an email with the link and sign in with a code. End the share any time from the same place.'
+          'They get an email with the link and sign in with Google or with a code. End the share any time from the same place.'
         ] },
         { h: 'Keeping files safe', items: [
           'Tick Keep me signed in only on your own device.',
@@ -252,7 +252,7 @@
       np_add: 'Add', np_remove: 'Remove {email}',
       np_none_team: 'Only you so far.', np_none_outside: 'Nobody outside the company yet.',
       np_outside: 'People outside the company',
-      np_outside_hint: 'A freelancer or a partner company. They never see the whole project, only what you tick, until the date you set. They sign in with a code sent to their email.',
+      np_outside_hint: 'A freelancer or a partner company. They never see the whole project, only what you tick, until the date you set. They sign in with Google or with a code sent to their email.',
       np_outside_email: 'Their email', np_outside_what: 'They may open', np_until: 'Until',
       part_input: 'The drawings you upload',
       part_boq: 'The BOQ of each released version',
@@ -364,7 +364,7 @@
       team_only_owner: 'Only {email}, a manager of their department, a director or a reviewer can change the collaborators.',
 
       sh_h: 'Shared outside the company',
-      sh_intro: 'Give a freelancer or a partner company access to part of this project. They see only what you tick, until the date you set, and sign in with a code sent to their email.',
+      sh_intro: 'Give a freelancer or a partner company access to part of this project. They see only what you tick, until the date you set, and sign in with Google or with a code sent to their email.',
       sh_email: 'Their email', sh_what: 'What they may open', sh_which: 'Which version',
       sh_follow: 'Always the latest released version', sh_only: 'V{n} only',
       sh_input: 'Original drawings', sh_boq: 'BOQ', sh_drawings: 'Completed drawings', sh_zip: 'Every file of the version (zip)',
@@ -508,6 +508,8 @@
       e_code_wrong: 'That code is wrong or has run out. Ask for a new one.',
       e_code_locked: 'Too many wrong tries. Ask for a new code.',
       e_too_many: 'Too many codes asked for. Wait an hour and try again.',
+      e_too_many_signins: 'Too many sign-ins for this address in the last hour. Wait an hour and try again.',
+      e_no_share: 'Nothing is shared with {email} right now. Check which address the invitation went to. Staff sign in with their company account.',
       e_product: 'The product was not saved: {why}.',
       e_accept_first: 'Agree to keep the files confidential before you open them.',
 
@@ -555,8 +557,8 @@
 
       h_title: 'حصر الأجهزة وجداول الكميات من مخططات التيار الخفيف',
       h_lede: 'أنشئ مشروعاً، وأضف من يعملون عليه، وأرسل المخططات. يُحصر كل جهاز على اللوحات ويُحاط بدائرة ويُرقَّم، ثم يعود إليك جدول الكميات والمخططات بعد الحصر وملاحظات الحصر في الإصدار V1. يمكنك قراءتها في الموقع أو تنزيلها كلها في ملف ZIP واحد.',
-      open_demo: 'افتح العرض التجريبي',
-      demo_note: 'تسجيل الدخول عبر Google غير مفعّل بعد، لذا يعمل الموقع كعرض تجريبي ولا يُرفع أي ملف.',
+      google_sign_in: 'تسجيل الدخول باستخدام Google',
+      demo_note: 'تسجيل الدخول عبر Google غير مفعّل بعد، لذا يفتح هذا الزر عرضاً تجريبياً باسم موظف افتراضي دون الاتصال بـ Google، ولا يُرفع أي ملف.',
       only_domain: 'يسجّل الموظفون الدخول بحساب Google الذي ينتهي بـ {d}.',
       outsider_link: 'لست من {company}؟ إن شاركك أحد ملفات، {link}.',
       outsider_link_text: 'سجّل الدخول من هنا',
@@ -598,11 +600,11 @@
       h_guide_link: 'اقرأ طريقة استخدام الموقع',
 
       gsi_unreadable: 'تعذّرت قراءة رد تسجيل الدخول من Google. حاول مرة أخرى.',
-      not_company: '{email} ليس حساب شركة. سجّل الدخول بحساب {d}.',
       gsi_failed: 'تعذّر تحميل تسجيل الدخول عبر Google. تحقق من الاتصال ثم أعد تحميل الصفحة.',
 
       g_title: 'ملفات شوركت معك',
-      g_intro: 'شاركك أحد موظفي {company} جزءاً من مشروع. سجّل الدخول بعنوان البريد الذي وصلته الدعوة، وسنرسل إليه رمزاً من 6 أرقام.',
+      g_intro: 'شاركك أحد موظفي {company} جزءاً من مشروع. سجّل الدخول بعنوان البريد الذي وصلته الدعوة: عبر Google إن كان هذا العنوان حساب Google، أو برمز من 6 أرقام نرسله إليه.',
+      g_or: 'أو اطلب رمزاً من 6 أرقام بالبريد',
       g_email: 'بريدك الإلكتروني', g_send_code: 'أرسل لي رمزاً',
       g_code_sent: 'إن كان هناك ما شورك مع {email} فالرمز في طريقه إليك، وهو صالح لمدة 10 دقائق. راجع مجلد الرسائل غير المرغوب فيها إن لم يصل.',
       g_code: 'الرمز الوارد في البريد', g_verify: 'تسجيل الدخول', g_other_email: 'استخدم عنواناً آخر',
@@ -611,7 +613,7 @@
       g_until: 'شاركه {by} حتى {date}', g_note: 'ملاحظة من {by}:',
       g_follow: 'آخر إصدار معتمد', g_version: 'V{n}', g_waiting: 'لم يُعتمد أي إصدار بعد. عد عندما يبلغك {by}.',
       g_drawings_in: 'المخططات الأصلية', g_view: 'فتح', g_bad_email: 'اكتب عنوان بريد كاملاً.', g_bad_code: 'الرمز من 6 أرقام.',
-      g_demo_hint: 'للتجربة: استخدم partner@example.com والرمز 123456.',
+      g_demo_hint: 'للتجربة: زر Google يدخلك باسم partner@example.com. وللدخول برمز استخدم partner@example.com والرمز 123456.',
       g_caution: 'الأعداد مسودة عمل وغير مضمونة. نرجو عدم تمرير الملفات لغيرك.',
       g_agree_h: 'قبل أن تفتح الملفات',
       g_agree_text: 'هذه الملفات ملك لشركة {company} وعميلها. وافق على التعهد أدناه مرة واحدة قبل أول فتح أو تنزيل.',
@@ -688,7 +690,7 @@
         ] },
         { h: 'من هم خارج الشركة', items: [
           'يمكنك مشاركة جزء من مشروع مع مستقل أو شركة شريكة تعمل معك عليه لمدة أقصاها {max}. شارك ما يحتاجونه فقط.',
-          'يسجّلون الدخول برمز يُرسل إلى بريدهم، ولا يرون إلا الأجزاء التي شاركتها، فلا يرون بقية المشروع ولا المشاريع الأخرى ولا بيانات أحد.',
+          'يسجّلون الدخول عبر Google أو برمز يُرسل إلى بريدهم، ولا يرون إلا الأجزاء التي شاركتها، فلا يرون بقية المشروع ولا المشاريع الأخرى ولا بيانات أحد.',
           'أنت مسؤول عما تشاركه. أنهِ المشاركة حين لا تعود لازمة.',
           'يُضاف موظفو {company} مشاركين في المشروع، ولا يُشارك معهم عبر المشاركة الخارجية.'
         ] },
@@ -749,7 +751,7 @@
         { h: 'العمل مع من هم خارج الشركة', items: [
           'في صفحة المشروع، تحت «المشاركة خارج الشركة»، اكتب بريدهم واختر ما يمكنهم فتحه وحدد تاريخ الانتهاء.',
           'اختر «آخر إصدار معتمد دائماً» ليصلهم كل إصدار جديد عند اعتماده دون أي خطوة أخرى.',
-          'يصلهم بريد فيه الرابط، ويسجّلون الدخول برمز. ويمكنك إنهاء المشاركة في أي وقت من المكان نفسه.'
+          'يصلهم بريد فيه الرابط، ويسجّلون الدخول عبر Google أو برمز. ويمكنك إنهاء المشاركة في أي وقت من المكان نفسه.'
         ] },
         { h: 'حماية الملفات', items: [
           'لا تختر «أبقني مسجّلاً» إلا على جهازك الخاص.',
@@ -782,7 +784,7 @@
       np_add: 'إضافة', np_remove: 'إزالة {email}',
       np_none_team: 'أنت فقط حتى الآن.', np_none_outside: 'لا أحد من خارج الشركة حتى الآن.',
       np_outside: 'من هم خارج الشركة',
-      np_outside_hint: 'مستقل أو شركة شريكة. لا يرون المشروع كاملاً أبداً، بل ما تختاره فقط، حتى التاريخ الذي تحدده. ويسجّلون الدخول برمز يُرسل إلى بريدهم.',
+      np_outside_hint: 'مستقل أو شركة شريكة. لا يرون المشروع كاملاً أبداً، بل ما تختاره فقط، حتى التاريخ الذي تحدده. ويسجّلون الدخول عبر Google أو برمز يُرسل إلى بريدهم.',
       np_outside_email: 'بريدهم', np_outside_what: 'يمكنهم فتح', np_until: 'حتى',
       part_input: 'المخططات التي ترفعها',
       part_boq: 'جدول الكميات لكل إصدار معتمد',
@@ -893,7 +895,7 @@
       team_only_owner: 'لا يعدّل المشاركين إلا {email} أو مدير قسمه أو مدير تنفيذي أو أحد المراجعين.',
 
       sh_h: 'المشاركة خارج الشركة',
-      sh_intro: 'امنح مستقلاً أو شركة شريكة وصولاً إلى جزء من هذا المشروع. لا يرون إلا ما تختاره حتى التاريخ الذي تحدده، ويسجّلون الدخول برمز يُرسل إلى بريدهم.',
+      sh_intro: 'امنح مستقلاً أو شركة شريكة وصولاً إلى جزء من هذا المشروع. لا يرون إلا ما تختاره حتى التاريخ الذي تحدده، ويسجّلون الدخول عبر Google أو برمز يُرسل إلى بريدهم.',
       sh_email: 'بريدهم', sh_what: 'ما يمكنهم فتحه', sh_which: 'أي إصدار',
       sh_follow: 'آخر إصدار معتمد دائماً', sh_only: 'V{n} فقط',
       sh_input: 'المخططات الأصلية', sh_boq: 'جدول الكميات', sh_drawings: 'المخططات بعد الحصر', sh_zip: 'كل ملفات الإصدار (ZIP)',
@@ -1035,6 +1037,8 @@
       e_code_wrong: 'الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزاً جديداً.',
       e_code_locked: 'محاولات خاطئة كثيرة. اطلب رمزاً جديداً.',
       e_too_many: 'طلبت رموزاً كثيرة. انتظر ساعة ثم حاول مرة أخرى.',
+      e_too_many_signins: 'محاولات دخول كثيرة لهذا العنوان خلال الساعة الماضية. انتظر ساعة ثم حاول مرة أخرى.',
+      e_no_share: 'لا شيء مشارك مع {email} حالياً. تحقق من العنوان الذي وصلته الدعوة. ويسجّل الموظفون الدخول بحساب الشركة.',
       e_product: 'لم يُحفظ المنتج: {why}.',
       e_accept_first: 'وافق على الحفاظ على سرية الملفات قبل فتحها.',
 
