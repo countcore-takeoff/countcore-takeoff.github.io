@@ -466,8 +466,9 @@
           links.length ? el('nav', { class: 'nav', 'aria-label': t('nav_main') },
             links.map(([href, label, key]) => el('a', { href, class: key === active ? 'on' : null, 'aria-current': key === active ? 'page' : null, text: label }))) : null,
           el('div', { class: 'who' }, right),
-          // The company logo sits at the far end of the bar, apart from the application name.
-          companyLogo('brand-co', true))),
+          // The company logo shows only while a member of staff is signed in, at the far end of the bar,
+          // apart from the application name. Signed-out pages and people outside the company see the app alone.
+          user && !user.guest ? companyLogo('brand-co', true) : null)),
       user && isDemo() ? el('div', { class: 'demo' }, el('div', { class: 'demo-in' },
         el('p', { text: t('demo_banner') }),
         bare || user.guest ? null : el('button', { class: 'link', type: 'button', text: t('demo_reset'), onclick: () => { api.reset(); productCache = null; render(); say(t('demo_was_reset')); } }))) : null,
@@ -501,7 +502,7 @@
   function footer(bare) {
     const staff = user && !user.guest && !bare;
     return el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
-      companyLogo('foot-logo'),
+      user && !user.guest ? companyLogo('foot-logo') : null,
       el('p', { class: 'foot-for' }, tn('foot_for', { company: cfg.company })),
       el('p', { class: 'foot-links' },
         el('a', { href: user && !user.guest ? '#/about' : '#/', text: t('nav_about') }),

@@ -24,6 +24,8 @@ For staff, after Google sign-in with a company account and the details form:
 - To check, for reviewers;
 - Your details, with email preferences and "Sign out everywhere".
 
+The company logo shows in the header and footer only while a member of staff is signed in. The home page, the guide, the terms, the sign-in page for people outside the company and the pages those people use show the application's own mark alone.
+
 Every date a person can enter is filled with today and may be changed. The site always keeps the real time beside it, and both show on the project page.
 
 When the takeoff PC has not been in touch with the backend for a while (2 hours by default), every staff page shows one line under the header saying so, because new projects wait until it is back. The site asks the backend at most every 5 minutes.
