@@ -14,15 +14,16 @@ window.APP_CONFIG = {
   // Google sign-in client ID. While it is empty the site runs in demo mode.
   googleClientId: '',
 
-  // Address of the Workspace backend that keeps the jobs and files. Empty means demo mode.
+  // Address of the Workspace backend that keeps the projects and files. Empty means demo mode.
   backendUrl: '',
 
-  // Days between "Received, all good" and permanent deletion of a job's files.
+  // Keep these in step with SETTINGS in the backend.
   deleteAfterDays: 7,
-
-  // Days after the latest version is released before a job nobody confirmed is deleted anyway.
-  // Reporting an issue stops this clock until the next version is released.
   unconfirmedDeleteDays: 30,
+  rememberDays: 30,
+  guestRememberDays: 7,
+  shareMaxDays: 90,
+  shareDefaultDays: 30,
 
   // Date of the current terms and rules. Change it whenever the terms change, and everyone
   // is asked to read and accept them again at their next sign-in.
@@ -31,14 +32,16 @@ window.APP_CONFIG = {
   // Choices for "Department" on the details form shown after first sign-in.
   departments: ['Sales', 'Presales', 'Projects', 'Engineering', 'Operations', 'Management', 'Other'],
 
-  // Company defaults shown under "Client specs". A value typed on a job replaces the default for that job only.
+  // Company defaults shown under "Client specs". A value typed on a project replaces the default for that project only.
   specDefaults: [
-    { key: 'cableRun', label: 'Average cable run', unit: 'm', value: 70 },
-    { key: 'cableBox', label: 'Cable box length', unit: 'm', value: 305 },
-    { key: 'panelPorts', label: 'Patch panel size', unit: 'ports', value: 24 },
-    { key: 'recordDays', label: 'Camera recording', unit: 'days', value: '' },
-    { key: 'recordHours', label: 'Recording per day', unit: 'hours', value: '' },
-    { key: 'sparePorts', label: 'Spare switch ports', unit: '%', value: '' }
+    { key: 'cableRun', unit: 'm', value: 70 },
+    { key: 'cableBox', unit: 'm', value: 305 },
+    { key: 'panelPorts', unit: 'ports', value: 24 },
+    { key: 'sparePorts', unit: '%', value: '' },
+    { key: 'recordDays', unit: 'days', value: '' },
+    { key: 'recordHours', unit: 'hours', value: '' },
+    { key: 'displaySize', unit: 'in', value: '' },
+    { key: 'speakerSpacing', unit: 'm', value: '' }
   ],
 
   scopes: [
@@ -46,5 +49,55 @@ window.APP_CONFIG = {
     'Public address', 'Nurse call', 'AV', 'Fire alarm', 'Parking guidance'
   ],
 
-  acceptedFiles: '.zip,.pdf,.dwg,.dxf,.xls,.xlsx'
+  // What a person can state a preference for, per system. Each slot lists the product list categories
+  // it draws on (matched without regard to case). An empty list means every product of that system.
+  productSlots: {
+    'Data and voice': [
+      { key: 'utp', categories: ['UTP CABLE'] },
+      { key: 'fibre', categories: ['MULTI MODE FIBER OPTIC CABLE', 'SINGLE MODE FIBER OPTIC CABLE'] },
+      { key: 'outlet', categories: ['Faceplate', 'RJ45 MODULE (JACK)'] },
+      { key: 'panel', categories: ['UTP PATCHPANEL', 'Fiber Optic Patch panel'] },
+      { key: 'cabinet', categories: ['NETWORK CABINET'] },
+      { key: 'switch', categories: ['Network Switch', 'Fiber Switch'] }
+    ],
+    'Wi-Fi': [
+      { key: 'ap', categories: ['ACCESS POINT'] },
+      { key: 'wlc', categories: ['WAP Controller'] }
+    ],
+    'CCTV': [
+      { key: 'ipcam', categories: ['IP CAMERA'] },
+      { key: 'nvr', categories: ['Network Video Recorder (NVR)'] },
+      { key: 'vms', categories: ['Video Management System (VMS)'] },
+      { key: 'disk', categories: ['HARD DISK'] }
+    ],
+    'Access control': [
+      { key: 'acs', categories: ['ACS CONTROLLER'] },
+      { key: 'reader', categories: ['CARD READER'] },
+      { key: 'lock', categories: ['Magnetic Lock', 'Electric Strike', 'Mortise Lock'] }
+    ],
+    'Intercom': [{ key: 'intercom', categories: [] }],
+    'Public address': [{ key: 'pa', categories: [] }],
+    'Nurse call': [{ key: 'nursecall', categories: [] }],
+    'AV': [
+      { key: 'av-display', categories: ['Displays', 'Video Wall', 'Monitor'] },
+      { key: 'av-projector', categories: ['Projector'] },
+      { key: 'av-switch', categories: ['AV Switcher', 'Scalers', 'Presentation System'] },
+      { key: 'av-extend', categories: ['Extenders', 'Wall Plate / Extenders'] },
+      { key: 'av-control', categories: ['Control Processor', 'Touch Panel Controllers', 'Control Keypad/Remote Panel'] },
+      { key: 'av-dsp', categories: ['DSP', 'Audio Processor'] },
+      { key: 'av-amp', categories: ['Amplifier', 'Mixer Amplifier'] },
+      { key: 'av-speaker', categories: ['Speaker', 'Subwoofer'] },
+      { key: 'av-mic', categories: ['Mic'] },
+      { key: 'av-vc', categories: ['Video Conferencing System', 'AV Camera'] },
+      { key: 'av-share', categories: ['Wireless content sharing'] },
+      { key: 'av-cubby', categories: ['Cable Cubby'] },
+      { key: 'av-booking', categories: ['Room Booking/Scheduling'] },
+      { key: 'av-signage', categories: ['Media Player', 'Digital signage'] }
+    ],
+    'Fire alarm': [{ key: 'fire', categories: [] }],
+    'Parking guidance': [{ key: 'parking', categories: [] }]
+  },
+
+  drawingFiles: '.zip,.pdf,.dwg,.dxf,.xls,.xlsx',
+  documentFiles: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.pptx'
 };

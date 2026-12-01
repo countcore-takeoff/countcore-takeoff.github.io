@@ -1,15 +1,24 @@
 (function () {
   const cfg = window.APP_CONFIG;
   const L = window.I18N;
+  const A = window.TakeoffApi;
   const t = L.t;
   const root = document.getElementById('app');
   const announcer = document.getElementById('announce');
   const SESSION_KEY = 'countcore-takeoff-session';
   const DOMAIN = '@' + cfg.allowedDomain;
+  const DAY = 86400000;
   let user = null;
   let api = null;
   let signInError = null;
   let homePlayed = false;
+  let keepChoice = false;
+  let productCache = null;
+  let draft = null;
+  let flash = null;
+  let seq = 0;
+  const listState = { q: '', f: 'all' };
+  const pageUrls = new Map();
 
   // ---------- small helpers ----------
 
@@ -39,7 +48,7 @@
     return node;
   }
 
-  // Latin runs (emails, job numbers, file names) keep their own direction inside Arabic text.
+  // Latin runs (emails, project numbers, file names) keep their own direction inside Arabic text.
   const ltr = (text) => el('span', { dir: 'ltr', text });
 
   // A sentence with values dropped in. Each value is isolated so mixed scripts read correctly.
@@ -61,25 +70,44 @@
 
   const fmtDate = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   const fmtShort = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short' }) : '');
-  const fmtTime = (s) => new Date(s).toLocaleString(L.locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const fmtTime = (s) => new Date(s).toLocaleString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const fmtDay = (ymd) => (ymd ? new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   function fmtSize(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
     if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
     if (n >= 1e3) return Math.round(n / 1e3) + ' KB';
     return n + ' B';
   }
-  const daysUntil = (s) => Math.max(0, Math.ceil((new Date(s).getTime() - Date.now()) / 86400000));
-  const shortName = (email) => email.split('@')[0];
+  const today = () => A.todayIso();
+  function addDays(ymd, n) {
+    const d = new Date(ymd + 'T12:00:00');
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  // The local calendar day of a recorded time, to compare with a date someone entered.
+  function dayOf(isoTime) {
+    const d = new Date(isoTime);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  const daysUntil = (s) => Math.max(0, Math.ceil((new Date(s).getTime() - Date.now()) / DAY));
+  const shortName = (email) => String(email || '').split('@')[0];
   const listJoin = (arr) => arr.join(L.lang === 'ar' ? '، ' : ', ');
   const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const isDemo = () => window.TakeoffApi.isDemo();
+  const isDemo = () => A.isDemo();
   const route = () => location.hash.replace(/^#/, '') || '/';
-  const needsDetails = () => !!user && (!user.profile || user.profile.termsVersion !== cfg.termsVersion);
+  const needsDetails = () => !!user && !user.guest && (!user.profile || user.profile.termsVersion !== cfg.termsVersion);
   const displayName = () => (user.profile && user.profile.name) || user.name || shortName(user.email);
+  const ext = (name) => (String(name).match(/\.([A-Za-z0-9]+)$/) || ['', ''])[1].toLowerCase();
+  const accepts = (list, name) => list.split(',').includes('.' + ext(name));
   // A released version nobody confirms is deleted this long after its release.
   function unconfirmedDeleteOn(j) {
     if (j.status !== 'ready' || !j.releasedOn) return null;
-    return new Date(new Date(j.releasedOn).getTime() + cfg.unconfirmedDeleteDays * 86400000).toISOString();
+    return new Date(new Date(j.releasedOn).getTime() + cfg.unconfirmedDeleteDays * DAY).toISOString();
+  }
+  // Pages that load data check this before drawing, so a slow reply never lands on a page the visitor left.
+  function stillHere() {
+    const mine = seq;
+    return () => mine === seq;
   }
 
   function say(text) {
@@ -87,13 +115,21 @@
     setTimeout(() => { announcer.textContent = text; }, 30);
   }
   function errText(err) {
-    if (err && err.key && L.has(err.key)) return t(err.key, err.params);
+    if (err && err.key && L.has(err.key)) {
+      const params = Object.assign({}, err.params);
+      if (err.key === 'e_product' && params.why) params.why = t(params.why);
+      return t(err.key, params);
+    }
     return err && err.message ? err.message : String(err);
   }
   function errorBox(err) {
     return el('p', { class: 'error', role: 'alert', text: errText(err) });
   }
+  function problemBox(head, items) {
+    return el('div', { class: 'error', role: 'alert' }, el('p', { text: head }), el('ul', null, items.map((p) => el('li', null, p))));
+  }
   const revMark = (n) => el('span', { class: 'rev', dir: 'ltr', text: 'V' + n });
+  const caution = (key) => el('p', { class: 'caution', text: t(key || 'v_caution') });
 
   const STATUS_TONE = { received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed' };
   function statusText(j) {
@@ -108,6 +144,68 @@
 
   function setTitle(page) {
     document.title = page ? page + ' | ' + cfg.appName : cfg.appName;
+  }
+
+  const field = (id, label, control, hint) => el('div', { class: 'field' },
+    el('label', { for: id, text: label }), control, hint ? el('p', { class: 'hint', id: id + '-hint', text: hint }) : null);
+
+  // A date box filled with today. The site keeps the real time beside whatever date is entered.
+  function dateBox(id, value) {
+    return el('input', { id, type: 'date', required: true, value: value || today(), min: addDays(today(), -365), max: addDays(today(), 365), 'aria-describedby': id + '-hint' });
+  }
+  const dateOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= addDays(today(), -365) && v <= addDays(today(), 365);
+
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  // Downloads show their progress in one bar at the foot of the window.
+  const tray = el('div', { class: 'tray', role: 'status', hidden: true });
+  document.body.append(tray);
+  let trayJobs = 0;
+  async function download(name, fetchBlob) {
+    trayJobs++;
+    const line = el('p', { class: 'tray-line' }, tn('downloading', { name, a: '0 B', b: '' }));
+    tray.append(line);
+    tray.hidden = false;
+    try {
+      const blob = await fetchBlob((a, b) => line.replaceChildren(...tn('downloading', { name, a: fmtSize(a), b: fmtSize(b) })));
+      saveBlob(blob, isDemo() ? name + ' (demo).txt' : name);
+      line.remove();
+    } catch (err) {
+      line.replaceChildren(el('span', { text: errText(err) }), ' ',
+        el('button', { type: 'button', class: 'link', text: t('remove'), onclick: () => { line.remove(); if (!tray.children.length) tray.hidden = true; } }));
+      line.classList.add('tray-error');
+    } finally {
+      trayJobs--;
+      if (!tray.children.length) tray.hidden = true;
+    }
+  }
+  const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
+
+  function progressBar() {
+    const bar = el('div', { class: 'progress-bar' });
+    const txt = el('span', { class: 'progress-text' });
+    const node = el('div', { class: 'progress', hidden: true }, el('div', { class: 'progress-track' }, bar), txt);
+    return {
+      node,
+      set(a, b, label) {
+        node.hidden = false;
+        bar.style.width = Math.round((a / Math.max(b, 1)) * 100) + '%';
+        txt.textContent = label;
+      },
+      done() { node.hidden = true; bar.style.width = '0'; }
+    };
+  }
+
+  function forgetPages() {
+    for (const url of pageUrls.values()) URL.revokeObjectURL(url);
+    pageUrls.clear();
   }
 
   // ---------- theme and language ----------
@@ -165,51 +263,79 @@
     const json = decodeURIComponent(atob(part).split('').map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join(''));
     return JSON.parse(json);
   }
+  // Kept for this tab only, or on this device when "keep me signed in" was ticked.
   function saveSession(u) {
-    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(u)); } catch (e) { /* storage blocked */ }
+    try {
+      const s = JSON.stringify(u);
+      if (u.remember) { localStorage.setItem(SESSION_KEY, s); sessionStorage.removeItem(SESSION_KEY); }
+      else { sessionStorage.setItem(SESSION_KEY, s); localStorage.removeItem(SESSION_KEY); }
+    } catch (e) { /* storage blocked */ }
+  }
+  function clearSession() {
+    try { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
   }
   function loadSession() {
-    try {
-      const u = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-      if (u && (u.demo || (u.exp && u.exp * 1000 > Date.now()))) return u;
-    } catch (e) { /* storage blocked */ }
+    for (const name of ['sessionStorage', 'localStorage']) {
+      try {
+        const u = JSON.parse(window[name].getItem(SESSION_KEY) || 'null');
+        if (u && (u.demo || (u.exp && u.exp * 1000 > Date.now()))) return u;
+      } catch (e) { /* storage blocked */ }
+    }
+    clearSession();
     return null;
   }
-  function signOut() {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
+  function endSession() {
+    clearSession();
+    forgetPages();
     if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
     user = null;
     api = null;
+    productCache = null;
+    draft = null;
+  }
+  function signOut() {
+    endSession();
     if (route() !== '/') location.hash = '#/';
     else render();
   }
-  function showSignInError(err) {
-    user = null;
-    api = null;
+  function showSignInError(err, guest) {
+    endSession();
     signInError = err;
-    if (route() !== '/') location.hash = '#/';
+    const to = guest ? '/shared' : '/';
+    if (route() !== to) location.hash = '#' + to;
     else render();
   }
   async function startSession(u, fresh) {
-    const a = window.TakeoffApi.create(u);
-    try {
-      const me = await a.me();
-      u.reviewer = !!me.reviewer;
-      u.name = me.name || u.name;
-      u.profile = me.profile || null;
-    } catch (err) {
-      showSignInError(err);
-      return;
+    const a = A.create(u);
+    if (!fresh) {
+      try {
+        const me = await a.me();
+        u.reviewer = !!me.reviewer;
+        u.name = me.name || u.name;
+        u.profile = me.profile || null;
+      } catch (err) {
+        clearSession();
+        if (err.key === 'e_signed_out') { user = null; api = null; render(); return; }
+        showSignInError(err, u.guest);
+        return;
+      }
     }
     user = u;
     api = a;
     saveSession(user);
-    // Signing in from the public pages goes straight to the work page.
-    if (fresh && (route() === '/terms' || route() === '/about')) history.replaceState(null, '', '#/');
+    if (fresh) {
+      const h = route();
+      let to = h;
+      if (user.guest) to = '/shared';
+      else if (['/terms', '/about', '/guide', '/shared'].includes(h) || h.startsWith('/shared/')) to = '/';
+      if (to !== h) location.hash = '#' + to;
+      else render();
+      return;
+    }
     render();
   }
   function startDemo() {
-    startSession({ email: 'demo.user' + DOMAIN, name: 'Demo user', reviewer: true, demo: true }, true);
+    startSession({ email: 'demo.user' + DOMAIN, name: 'Demo user', reviewer: true, demo: true, remember: keepChoice, profile: undefined }, false);
   }
 
   // ---------- Google sign-in ----------
@@ -236,14 +362,19 @@
           client_id: cfg.googleClientId,
           hd: cfg.allowedDomain,
           auto_select: true,
-          callback: (resp) => {
+          callback: async (resp) => {
             let claims;
             try { claims = decodeJwt(resp.credential); } catch (e) { showSignInError(new Error(t('gsi_unreadable'))); return; }
             if (claims.hd !== cfg.allowedDomain) {
               showSignInError(new Error(t('not_company', { email: claims.email, d: DOMAIN })));
               return;
             }
-            startSession({ email: claims.email, name: claims.name, exp: claims.exp, idToken: resp.credential, reviewer: false }, true);
+            try {
+              const s = await A.signIn(resp.credential, keepChoice);
+              startSession(Object.assign(s, { remember: keepChoice }), true);
+            } catch (err) {
+              showSignInError(err);
+            }
           }
         });
         gsiReady = true;
@@ -254,12 +385,23 @@
     }).catch(() => msg.append(errorBox(new Error(t('gsi_failed')))));
   }
 
+  function keepBox(days) {
+    const box = el('input', { type: 'checkbox', id: 'keep-signed-in', onchange: () => { keepChoice = box.checked; } });
+    box.checked = keepChoice;
+    return el('div', { class: 'keep' },
+      el('label', { class: 'check' }, box, el('span', { text: t('keep_signed_in', { days: L.days(days) }) })),
+      el('p', { class: 'hint', text: t('keep_hint') }));
+  }
+
   function signInButton() {
     return el('button', { type: 'button', class: 'btn btn-top', text: t('sign_in'), onclick: () => {
-      if (isDemo()) { startDemo(); return; }
       if (route() !== '/') { location.hash = '#/'; return; }
       const box = document.getElementById('signin');
-      if (box) box.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' });
+      if (box) {
+        box.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' });
+        const first = box.querySelector('button, input');
+        if (first) first.focus({ preventScroll: true });
+      }
       if (window.google && google.accounts && google.accounts.id) google.accounts.id.prompt();
     } });
   }
@@ -277,57 +419,68 @@
       box.append(slot, msg);
       mountGsi(slot, msg);
     }
-    box.append(el('p', { class: 'fine' }, tn('only_domain', { d: DOMAIN })));
+    box.append(keepBox(cfg.rememberDays),
+      el('p', { class: 'fine' }, tn('only_domain', { d: DOMAIN })),
+      el('p', { class: 'fine' }, tn('outsider_link', { company: cfg.company, link: el('a', { href: '#/shared', text: t('outsider_link_text') }) })));
     return box;
   }
 
   // ---------- layout ----------
 
   function shell(active, ...content) {
-    const signedIn = !!user;
     const bare = needsDetails();
     let links;
-    if (!signedIn) links = [['#/', t('nav_about'), 'about'], ['#/terms', t('nav_terms'), 'terms']];
+    if (!user) links = [['#/', t('nav_about'), 'about'], ['#/guide', t('nav_guide'), 'guide'], ['#/terms', t('nav_terms'), 'terms']];
+    else if (user.guest) links = [['#/shared', t('nav_shared'), 'shared']];
     else if (bare) links = [];
     else {
       links = [
-        ['#/', t('nav_jobs'), 'jobs'],
+        ['#/', t('nav_projects'), 'projects'],
         user.reviewer ? ['#/check', t('nav_check'), 'check'] : null,
-        ['#/records', t('nav_records'), 'records']
+        ['#/records', t('nav_records'), 'records'],
+        ['#/products', t('nav_products'), 'products'],
+        ['#/guide', t('nav_guide'), 'guide']
       ].filter(Boolean);
     }
-    const right = signedIn
-      ? [toggles(),
-          bare ? null : el('a', { class: 'who-name', href: '#/profile', dir: 'auto', 'aria-current': active === 'profile' ? 'page' : null, title: user.email, text: displayName() }),
-          el('button', { class: 'link', type: 'button', onclick: signOut, text: t('sign_out') })]
-      : [toggles(), signInButton()];
+    let right;
+    if (!user) right = [toggles(), route() === '/shared' ? null : signInButton()];
+    else {
+      right = [toggles(),
+        user.guest ? el('span', { class: 'who-name', dir: 'ltr', text: user.email })
+          : bare ? null : el('a', { class: 'who-name', href: '#/profile', dir: 'auto', 'aria-current': active === 'profile' ? 'page' : null, title: user.email, text: displayName() }),
+        el('button', { class: 'link', type: 'button', onclick: signOut, text: t('sign_out') })];
+    }
 
+    const note = flash;
+    flash = null;
     return el('div', { class: 'page' },
       el('a', { class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); const m = document.getElementById('main'); if (m) m.focus(); }, text: t('skip') }),
       el('header', { class: 'top' },
         el('div', { class: 'top-in' },
           el('div', { class: 'brand' },
-            el('a', { class: 'brand-app', href: '#/' }, el('span', { class: 'mark' }, el('img', { src: cfg.appMarkOnDark, alt: '' })), wordmark())),
+            el('a', { class: 'brand-app', href: user && user.guest ? '#/shared' : '#/' }, el('span', { class: 'mark' }, el('img', { src: cfg.appMarkOnDark, alt: '' })), wordmark())),
           links.length ? el('nav', { class: 'nav', 'aria-label': t('nav_main') },
             links.map(([href, label, key]) => el('a', { href, class: key === active ? 'on' : null, 'aria-current': key === active ? 'page' : null, text: label }))) : null,
           el('div', { class: 'who' }, right),
           // The company logo sits at the far end of the bar, apart from the application name.
           companyLogo('brand-co', true))),
-      signedIn && isDemo() ? el('div', { class: 'demo' }, el('div', { class: 'demo-in' },
+      user && isDemo() ? el('div', { class: 'demo' }, el('div', { class: 'demo-in' },
         el('p', { text: t('demo_banner') }),
-        bare ? null : el('button', { class: 'link', type: 'button', text: t('demo_reset'), onclick: () => { api.reset(); render(); say(t('demo_was_reset')); } }))) : null,
-      el('main', { id: 'main', class: 'main', tabindex: '-1' }, content),
+        bare || user.guest ? null : el('button', { class: 'link', type: 'button', text: t('demo_reset'), onclick: () => { api.reset(); productCache = null; render(); say(t('demo_was_reset')); } }))) : null,
+      el('main', { id: 'main', class: 'main', tabindex: '-1' }, note, content),
       footer(bare));
   }
 
   function footer(bare) {
+    const staff = user && !user.guest && !bare;
     return el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
       companyLogo('foot-logo'),
       el('p', { class: 'foot-for' }, tn('foot_for', { company: cfg.company })),
       el('p', { class: 'foot-links' },
-        el('a', { href: user ? '#/about' : '#/', text: t('nav_about') }),
+        el('a', { href: user && !user.guest ? '#/about' : '#/', text: t('nav_about') }),
+        user && user.guest ? null : el('a', { href: '#/guide', text: t('nav_guide') }),
         el('a', { href: '#/terms', text: t('nav_terms') }),
-        user && !bare ? el('a', { href: '#/profile', text: t('nav_profile') }) : null)));
+        staff ? el('a', { href: '#/profile', text: t('nav_profile') }) : null)));
   }
 
   // ---------- home page ----------
@@ -417,7 +570,7 @@
         el('div', { class: 'hero-copy' },
           el('h1', { id: 'h-title', class: 'hero-title', text: t('h_title') }),
           el('p', { class: 'hero-lede', text: t('h_lede') }),
-          user ? el('p', { class: 'hero-go' }, el('a', { class: 'btn btn-big', href: '#/', text: t('h_go_jobs') })) : signInBlock()),
+          user ? el('p', { class: 'hero-go' }, el('a', { class: 'btn btn-big', href: '#/', text: t('h_go_projects') })) : signInBlock()),
         sheet.node),
 
       el('section', { class: 'home-block', 'aria-labelledby': 'out-h' },
@@ -435,7 +588,13 @@
         el('ol', { class: 'steps' }, L.get('h_steps').map(([title, text], i) => el('li', null,
           el('span', { class: 'step-no', 'aria-hidden': 'true', text: String(i + 1) }),
           el('h3', { text: title }),
-          el('p', { text: L.fill(text, { days, days30 }) }))))),
+          el('p', { text: L.fill(text, { days, days30 }) })))),
+        el('p', { class: 'after' }, el('a', { href: '#/guide', text: t('h_guide_link') }))),
+
+      el('section', { class: 'home-block trust', 'aria-labelledby': 'acc-h' },
+        el('h2', { id: 'acc-h', text: t('h_acc_title') }),
+        el('p', { text: t('h_acc_body') }),
+        el('p', { text: t('h_acc_body2') })),
 
       el('section', { class: 'home-block', 'aria-labelledby': 'sys-h' },
         el('h2', { id: 'sys-h', text: t('h_sys_title') }),
@@ -449,24 +608,44 @@
 
       el('section', { class: 'home-block home-files', 'aria-labelledby': 'files-h' },
         el('h2', { id: 'files-h', text: t('h_files_title') }),
-        el('p', { text: t('h_files_body', { days, days30 }) }),
+        el('p', { text: t('h_files_body') }),
+        el('p', { text: t('h_files_body2', { days, days30 }) }),
         el('p', null, el('a', { href: '#/terms', text: t('h_terms_link') })))));
     sheet.play(!homePlayed);
     homePlayed = true;
   }
 
-  // ---------- terms and rules ----------
+  // ---------- terms, rules and the guide ----------
+
+  function textParams() {
+    return {
+      app: cfg.appName, company: cfg.company, d: DOMAIN, days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays),
+      max: L.days(cfg.shareMaxDays), remember: L.days(cfg.rememberDays)
+    };
+  }
 
   function renderTerms() {
     setTitle(t('terms_title'));
-    const params = { app: cfg.appName, company: cfg.company, d: DOMAIN, days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays) };
+    const params = textParams();
     root.replaceChildren(shell('terms', el('article', { class: 'terms', 'aria-labelledby': 'terms-h' },
       el('h1', { id: 'terms-h', text: t('terms_title') }),
-      el('p', { class: 'terms-date', text: t('terms_updated', { date: fmtDate(cfg.termsVersion) }) }),
+      el('p', { class: 'terms-date', text: t('terms_updated', { date: fmtDay(cfg.termsVersion) }) }),
       el('p', { class: 'terms-intro' }, tn('terms_intro', params)),
       el('ol', { class: 'clauses' }, L.get('terms').map((sec) => el('li', null,
         el('h2', { text: sec.h }),
         el('ol', { class: 'subclauses' }, sec.items.map((item) => el('li', null, el('span', null, tpl(item, params)))))))))));
+  }
+
+  function renderGuide() {
+    setTitle(t('gd_title'));
+    const params = textParams();
+    root.replaceChildren(shell('guide', el('article', { class: 'terms guide', 'aria-labelledby': 'gd-h' },
+      el('h1', { id: 'gd-h', text: t('gd_title') }),
+      el('p', { class: 'terms-intro', text: t('gd_intro') }),
+      el('ol', { class: 'clauses' }, L.get('guide').map((sec) => el('li', null,
+        el('h2', { text: sec.h }),
+        el('ul', { class: 'guide-items' }, sec.items.map((item) => el('li', null, tpl(item, params))))))),
+      user && !user.guest && !needsDetails() ? el('p', { class: 'guide-go' }, el('a', { class: 'btn', href: '#/new', text: t('pj_new') })) : null)));
   }
 
   // ---------- details after sign-in ----------
@@ -487,12 +666,11 @@
       cfg.departments.map((d) => el('option', { value: d, selected: p.dept === d, text: L.dept(d) })));
     const mobile = el('input', { id: 'pf-mobile', type: 'tel', autocomplete: 'tel', inputmode: 'tel', dir: 'ltr', value: p.mobile || '' });
     const office = el('input', { id: 'pf-office', autocomplete: 'off', dir: 'auto', value: p.office || '' });
-    const accept = el('input', { type: 'checkbox', id: 'pf-accept', 'aria-label': t('pf_accept', { terms: t('pf_terms_link') }) });
+    const updAll = el('input', { type: 'radio', name: 'pf-updates', value: 'all', checked: p.emailUpdates !== 'action' });
+    const updAct = el('input', { type: 'radio', name: 'pf-updates', value: 'action', checked: p.emailUpdates === 'action' });
+    const accept = el('input', { type: 'checkbox', id: 'pf-accept' });
     const msg = el('div');
     const saveBtn = el('button', { class: 'btn', type: 'submit', text: first ? t('pf_save_first') : t('pf_save') });
-
-    const field = (id, label, control, hint) => el('div', { class: 'field' },
-      el('label', { for: id, text: label }), control, hint ? el('p', { class: 'hint', text: hint }) : null);
 
     async function submit(e) {
       e.preventDefault();
@@ -514,6 +692,7 @@
         name: name.value.trim(), title: title.value.trim(), dept: dept.value, mobile: phone, office: office.value.trim(),
         termsVersion: mustAccept ? cfg.termsVersion : p.termsVersion,
         acceptedOn: mustAccept ? new Date().toISOString() : p.acceptedOn,
+        emailUpdates: updAct.checked ? 'action' : 'all',
         lang: L.lang
       };
       saveBtn.disabled = true;
@@ -545,6 +724,11 @@
         field('pf-dept', t('pf_dept'), dept),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
         field('pf-office', t('pf_office'), office, t('pf_office_hint'))),
+      el('fieldset', { class: 'radios' },
+        el('legend', { text: t('pf_updates') }),
+        el('label', { class: 'check' }, updAll, el('span', { text: t('pf_updates_all') })),
+        el('label', { class: 'check' }, updAct, el('span', { text: t('pf_updates_action') })),
+        el('p', { class: 'hint', text: t('pf_updates_hint') })),
       el('section', { class: 'rules', 'aria-labelledby': 'rules-h' },
         el('h2', { id: 'rules-h', text: t('pf_rules_title') }),
         el('ol', null, L.get('rules').map((r) => el('li', { text: L.fill(r, { days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays) }) }))),
@@ -555,196 +739,543 @@
       el('div', { class: 'send-row' }, saveBtn),
       msg);
 
+    const devices = mustAccept ? null : el('section', { class: 'block devices', 'aria-labelledby': 'dev-h' },
+      el('h2', { id: 'dev-h', text: t('pf_devices_h') }),
+      el('p', { text: t('pf_devices_body') }),
+      el('p', { class: 'send-row' }, el('button', { type: 'button', class: 'btn btn-quiet', text: t('pf_sign_out_all'), onclick: signOutEverywhere })));
+
     root.replaceChildren(shell('profile', el('section', { class: 'details-page', 'aria-labelledby': 'w-h' },
       el('h1', { id: 'w-h', text: t('w_title') }),
       el('p', { class: 'lede', text: first ? t('w_intro') : again ? t('w_intro_again') : t('w_edit_intro') }),
-      form)));
+      form, devices)));
   }
 
-  // ---------- jobs page ----------
+  async function signOutEverywhere() {
+    if (!confirm(t('pf_sign_out_all_q'))) return;
+    try { await api.signOutAll(); } catch (err) { /* the local sign-out still happens */ }
+    signOut();
+  }
 
-  async function renderJobs() {
-    setTitle(t('nav_jobs'));
-    const listSlot = el('div', null, el('p', { class: 'muted', text: t('loading_jobs') }));
-    root.replaceChildren(shell('jobs', sendPanel(() => loadList()), el('section', { class: 'block', 'aria-labelledby': 'jobs-h' },
-      el('h2', { id: 'jobs-h', text: t('your_jobs') }), listSlot)));
+  // ---------- projects ----------
 
-    async function loadList() {
-      try {
-        const jobs = await api.listJobs();
-        listSlot.replaceChildren(jobs.length ? jobTable(jobs) : el('p', { class: 'empty', text: t('no_jobs') }));
-      } catch (err) {
-        listSlot.replaceChildren(errorBox(err));
-      }
+  const FILTERS = {
+    all: () => true,
+    act: (j) => j.status === 'questions' || j.status === 'ready',
+    ready: (j) => j.status === 'ready',
+    work: (j) => ['received', 'counting', 'questions', 'checking'].includes(j.status),
+    done: (j) => j.status === 'confirmed'
+  };
+
+  async function renderProjects() {
+    setTitle(t('pj_title'));
+    const live = stillHere();
+    const slot = el('div', null, el('p', { class: 'muted', text: t('loading_projects') }));
+    root.replaceChildren(shell('projects',
+      el('div', { class: 'page-head' },
+        el('h1', { text: t('pj_title') }),
+        el('a', { class: 'btn', href: '#/new', text: t('pj_new') })),
+      slot));
+    let jobs;
+    try { jobs = await api.listJobs(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
+    if (!live()) return;
+    if (!jobs.length) {
+      slot.replaceChildren(el('div', { class: 'start-empty' }, el('p', { text: t('no_projects') }), el('p', null, el('a', { href: '#/guide', text: t('h_guide_link') }))));
+      return;
     }
-    loadList();
+    const q = el('input', { type: 'search', id: 'pj-q', dir: 'auto', value: listState.q, placeholder: t('pj_search'), 'aria-label': t('pj_search') });
+    const f = el('select', { id: 'pj-f' }, ['all', 'act', 'ready', 'work', 'done'].map((k) => el('option', { value: k, selected: listState.f === k, text: t('pj_f_' + k) })));
+    const count = el('p', { class: 'count', 'aria-live': 'polite' });
+    const tableSlot = el('div');
+    function draw() {
+      listState.q = q.value;
+      listState.f = f.value;
+      const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const list = jobs.filter(FILTERS[f.value] || FILTERS.all).filter((j) => {
+        const hay = [j.id, j.project, j.client, j.sentBy].concat(j.team).join(' ').toLowerCase();
+        return words.every((w) => hay.includes(w));
+      });
+      count.textContent = t('pj_count', { n: list.length, total: jobs.length });
+      tableSlot.replaceChildren(list.length ? jobTable(list) : el('p', { class: 'empty', text: t('no_match') }));
+    }
+    q.addEventListener('input', draw);
+    f.addEventListener('change', draw);
+    slot.replaceChildren(
+      el('div', { class: 'filters' },
+        el('div', { class: 'filter-q' }, q),
+        el('div', { class: 'filter-f' }, el('label', { for: 'pj-f', text: t('pj_show') }), f),
+        count),
+      tableSlot);
+    draw();
   }
 
   function jobTable(jobs) {
     const order = { questions: 0, ready: 1, checking: 2, counting: 3, received: 4, confirmed: 5 };
-    jobs.sort((a, b) => (order[a.status] - order[b.status]) || (b.sentOn > a.sentOn ? 1 : -1));
-    const head = ['col_job', 'col_project', 'col_sent_by', 'col_sent', 'col_due', 'col_status'];
+    jobs = jobs.slice().sort((a, b) => (order[a.status] - order[b.status]) || (b.sentOn > a.sentOn ? 1 : -1));
+    const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_due', 'col_status'];
     return el('table', { class: 'register' },
       el('thead', null, el('tr', null, head.map((h) => el('th', { scope: 'col', text: t(h) })))),
       el('tbody', null, jobs.map((j) => el('tr', { class: j.status === 'questions' ? 'row-ask' : null },
-        el('td', { class: 'num', 'data-label': t('col_job') }, el('a', { href: '#/job/' + j.id, dir: 'ltr', text: j.id })),
-        el('td', { class: 'proj', 'data-label': t('col_project') }, el('a', { href: '#/job/' + j.id, dir: 'auto', text: j.project })),
+        el('td', { class: 'num', 'data-label': t('col_project_no') }, el('a', { href: '#/job/' + j.id, dir: 'ltr', text: j.id })),
+        el('td', { class: 'proj', 'data-label': t('col_project') },
+          el('a', { href: '#/job/' + j.id, dir: 'auto', text: j.project }),
+          j.client ? el('span', { class: 'sub', dir: 'auto', text: j.client }) : null),
         el('td', { 'data-label': t('col_sent_by') }, j.sentBy === user.email ? t('you') : ltr(shortName(j.sentBy))),
-        el('td', { 'data-label': t('col_sent'), text: fmtShort(j.sentOn) }),
+        el('td', { 'data-label': t('col_date'), text: j.dateGiven ? fmtDay(j.dateGiven) : fmtShort(j.sentOn) }),
         el('td', { 'data-label': t('col_due'), text: fmtShort(j.due) }),
         el('td', { 'data-label': t('col_status') }, statusTag(j))))));
   }
 
-  function sendPanel(onSent) {
-    const files = [];
-    const input = el('input', { type: 'file', id: 'files', multiple: true, accept: cfg.acceptedFiles, class: 'sr-only' });
-    const fileList = el('ul', { class: 'files' });
-    const details = el('div', { class: 'details', hidden: true });
-    const result = el('div');
+  // ---------- new project ----------
 
-    const drop = el('label', { class: 'drop', for: 'files' },
+  const SPEC_SCOPES = { recordDays: ['CCTV'], recordHours: ['CCTV'], displaySize: ['AV'], speakerSpacing: ['AV', 'Public address'] };
+
+  function newDraft() {
+    return {
+      step: 0, reached: 0, team: [], outside: [], project: '', client: '', date: today(), due: '',
+      drawings: [], docs: [], scope: [], specs: {}, products: {}, notes: ''
+    };
+  }
+
+  async function loadProducts() {
+    if (!productCache) productCache = await api.listProducts();
+    return productCache;
+  }
+
+  function renderNew() {
+    if (!draft) draft = newDraft();
+    const d = draft;
+    setTitle(t('np_title'));
+    const steps = L.get('np_steps');
+    const msg = el('div');
+    const body = el('div', { class: 'np-body' });
+    const back = el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_back'), onclick: () => go(d.step - 1, false) });
+    const next = el('button', { type: 'submit', class: 'btn', text: d.step === steps.length - 1 ? t('send_btn') : t('np_next') });
+    const progress = progressBar();
+    const form = el('form', { class: 'np', novalidate: true, onsubmit: (e) => { e.preventDefault(); d.step === steps.length - 1 ? send() : go(d.step + 1, true); } },
+      body,
+      msg,
+      el('div', { class: 'np-actions' },
+        d.step > 0 ? back : el('a', { class: 'btn btn-quiet', href: '#/', onclick: () => { draft = null; }, text: t('np_cancel') }),
+        next,
+        progress.node));
+
+    const stepper = el('ol', { class: 'stepper', 'aria-label': t('np_step_of', { i: d.step + 1, n: steps.length }) },
+      steps.map((label, i) => {
+        const state = i < d.step ? 'done' : i === d.step ? 'now' : '';
+        const inner = [el('span', { class: 'st-no', text: String(i + 1) }), el('span', { class: 'st-label', text: label })];
+        return el('li', { class: state || null, 'aria-current': i === d.step ? 'step' : null },
+          i !== d.step && i <= d.reached ? el('button', { type: 'button', class: 'st-btn', onclick: () => go(i, i > d.step) }, inner) : el('span', { class: 'st-btn' }, inner));
+      }));
+
+    const builders = [stepPeople, stepProject, stepFiles, stepScope];
+    const check = builders[d.step](d, body);
+
+    function go(i, validate) {
+      msg.replaceChildren();
+      if (validate) {
+        // Every step up to the one asked for must pass.
+        for (let s = d.step; s < i; s++) {
+          const problems = s === d.step ? check() : [];
+          if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+        }
+      } else if (i > d.step) {
+        const problems = check();
+        if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+      } else {
+        check();
+      }
+      d.step = Math.max(0, Math.min(steps.length - 1, i));
+      d.reached = Math.max(d.reached, d.step);
+      renderNew();
+      const h = document.querySelector('.np-body h2');
+      if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
+    }
+
+    async function send() {
+      msg.replaceChildren();
+      const problems = check();
+      // The earlier steps are checked again, in case anything was changed in another language or tab.
+      if (!d.project.trim()) problems.push(t('p_project'));
+      if (!dateOk(d.date)) problems.push(t('p_date'));
+      if (!d.drawings.length) problems.push(t('p_files'));
+      if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+      const specs = {};
+      for (const [k, v] of Object.entries(d.specs)) if (v !== '' && v != null && isFinite(Number(v))) specs[k] = Number(v);
+      const products = {};
+      for (const s of d.scope) for (const slot of cfg.productSlots[s] || []) {
+        const p = d.products[slot.key];
+        if (p && (p.maker || p.model)) products[slot.key] = { maker: p.maker || '', model: p.model || '' };
+      }
+      const meta = {
+        project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: d.scope.slice(), team: d.team.slice(),
+        specs, products, notes: d.notes.trim()
+      };
+      const files = d.drawings.map((file) => ({ file, kind: 'drawing' })).concat(d.docs.map((file) => ({ file, kind: 'document' })));
+      next.disabled = true;
+      back.disabled = true;
+      let job;
+      try {
+        job = await api.createJob(meta, files, (a, b) => progress.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) })));
+      } catch (err) {
+        msg.replaceChildren(errorBox(err));
+        next.disabled = false;
+        back.disabled = false;
+        progress.done();
+        return;
+      }
+      const shared = [];
+      const failed = [];
+      const drawingNames = job.files.filter((f) => f.kind !== 'document').map((f) => f.name);
+      for (const o of d.outside) {
+        const parts = { input: o.parts.input ? drawingNames : [], boq: o.parts.boq, drawings: o.parts.drawings, zip: o.parts.zip };
+        try {
+          await api.createShare({ id: job.id, email: o.email, follow: parts.boq || parts.drawings || parts.zip, v: 0, parts, expires: o.until, note: '', lang: L.lang });
+          shared.push(o.email);
+        } catch (err) {
+          failed.push([o.email, errText(err)]);
+        }
+      }
+      draft = null;
+      say(t('sent_say'));
+      flash = el('div', { class: 'ok flash', role: 'status' },
+        el('p', null, tn('sent_ok', { link: el('span', null, ltr(job.id), ' ', el('bdi', { text: job.project })) })),
+        shared.length ? el('p', { text: t('sent_shares', { list: listJoin(shared) }) }) : null,
+        failed.map(([email, why]) => el('p', { class: 'warn-line', text: t('sent_share_failed', { email, why }) })));
+      location.hash = '#/job/' + job.id;
+    }
+
+    root.replaceChildren(shell('projects',
+      el('p', { class: 'back' }, el('a', { href: '#/', text: t('all_projects') })),
+      el('div', { class: 'np-head' },
+        el('h1', { text: t('np_title') }),
+        el('p', { class: 'np-count', text: t('np_step_of', { i: d.step + 1, n: steps.length }) })),
+      stepper,
+      form));
+  }
+
+  // Step 1: who works on the project.
+  function stepPeople(d, body) {
+    const teamInput = el('input', { id: 'np-team', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name' + DOMAIN, 'aria-describedby': 'np-team-hint' });
+    const teamList = el('ul', { class: 'chips' });
+    const teamMsg = el('div');
+    function drawTeam() {
+      teamList.replaceChildren(...(d.team.length ? d.team.map((m) => el('li', { class: 'chip' },
+        ltr(m),
+        el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { d.team = d.team.filter((x) => x !== m); drawTeam(); } })))
+        : [el('li', { class: 'muted', text: t('np_none_team') })]));
+    }
+    function addTeam() {
+      teamMsg.replaceChildren();
+      const raw = teamInput.value.split(/[,;\s،]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+      const bad = raw.filter((m) => !A.isEmail(m) || !A.companyEmail(m));
+      for (const m of raw) if (!bad.includes(m) && !d.team.includes(m) && m !== user.email) d.team.push(m);
+      teamInput.value = bad.join(', ');
+      if (bad.length) teamMsg.replaceChildren(errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') }))));
+      drawTeam();
+      return bad;
+    }
+    teamInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTeam(); } });
+
+    const oEmail = el('input', { id: 'np-out', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name@example.com' });
+    const partBoxes = ['input', 'boq', 'drawings', 'zip'].map((k) => {
+      const box = el('input', { type: 'checkbox', value: k });
+      box.checked = k === 'boq' || k === 'drawings';
+      return { k, box, label: el('label', { class: 'check' }, box, el('span', { text: t('part_' + k) })) };
+    });
+    const oUntil = el('input', { id: 'np-until', type: 'date', value: addDays(today(), cfg.shareDefaultDays), min: addDays(today(), 1), max: addDays(today(), cfg.shareMaxDays) });
+    const outList = el('ul', { class: 'out-list' });
+    const outMsg = el('div');
+    function drawOut() {
+      outList.replaceChildren(...(d.outside.length ? d.outside.map((o, i) => el('li', null,
+        el('span', { class: 'out-email', dir: 'ltr', text: o.email }),
+        el('span', { class: 'out-what', text: listJoin(['input', 'boq', 'drawings', 'zip'].filter((k) => o.parts[k]).map((k) => t('part_' + k))) }),
+        el('span', { class: 'out-until', text: t('sh_state_on', { date: fmtDay(o.until) }) }),
+        el('button', { type: 'button', class: 'link', 'aria-label': t('np_remove', { email: o.email }), text: t('remove'), onclick: () => { d.outside.splice(i, 1); drawOut(); } })))
+        : [el('li', { class: 'muted', text: t('np_none_outside') })]));
+    }
+    function addOut() {
+      outMsg.replaceChildren();
+      const email = oEmail.value.trim().toLowerCase();
+      if (!email) return [];
+      const problems = [];
+      const parts = {};
+      for (const p of partBoxes) parts[p.k] = p.box.checked;
+      if (!A.isEmail(email)) problems.push(t('p_email', { list: email }));
+      else if (A.companyEmail(email)) problems.push(t('p_outside_company', { list: email }));
+      if (!Object.values(parts).some(Boolean)) problems.push(t('p_outside_parts', { email }));
+      if (!(oUntil.value >= addDays(today(), 1) && oUntil.value <= addDays(today(), cfg.shareMaxDays))) problems.push(t('p_until', { email, max: L.days(cfg.shareMaxDays) }));
+      if (problems.length) { outMsg.replaceChildren(problemBox(t('before_next'), problems)); return problems; }
+      d.outside = d.outside.filter((o) => o.email !== email).concat([{ email, parts, until: oUntil.value }]);
+      oEmail.value = '';
+      drawOut();
+      return [];
+    }
+    oEmail.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOut(); } });
+
+    body.replaceChildren(
+      el('h2', { text: t('np_people_h') }),
+      el('p', { class: 'hint', text: t('np_people_intro') }),
+      el('section', { class: 'np-part' },
+        el('h3', null, tn('np_team', { company: cfg.company })),
+        el('p', { class: 'hint', id: 'np-team-hint' }, tn('np_team_hint', { d: DOMAIN })),
+        el('div', { class: 'add-row' },
+          el('label', { class: 'sr-only', for: 'np-team', text: t('np_team', { company: cfg.company }) }),
+          teamInput,
+          el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_add'), onclick: addTeam })),
+        teamMsg, teamList),
+      el('section', { class: 'np-part' },
+        el('h3', { text: t('np_outside') }),
+        el('p', { class: 'hint', text: t('np_outside_hint') }),
+        el('div', { class: 'out-add' },
+          field('np-out', t('np_outside_email'), oEmail),
+          el('fieldset', { class: 'out-parts' }, el('legend', { text: t('np_outside_what') }), partBoxes.map((p) => p.label)),
+          field('np-until', t('np_until'), oUntil),
+          el('div', { class: 'out-btn' }, el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_add'), onclick: addOut }))),
+        outMsg, outList));
+    drawTeam();
+    drawOut();
+    // Anything typed but not yet added is added when moving on.
+    return () => {
+      const problems = [];
+      if (teamInput.value.trim() && addTeam().length) problems.push(t('p_team', { d: DOMAIN, list: teamInput.value }));
+      if (oEmail.value.trim()) problems.push(...addOut());
+      return problems;
+    };
+  }
+
+  // Step 2: name, client and dates.
+  function stepProject(d, body) {
+    const project = el('input', { id: 'f-project', required: true, autocomplete: 'off', dir: 'auto', value: d.project, maxlength: '120' });
+    const client = el('input', { id: 'f-client', autocomplete: 'off', dir: 'auto', value: d.client, maxlength: '120' });
+    const date = dateBox('f-date', d.date);
+    const due = el('input', { id: 'f-due', type: 'date', value: d.due, min: today() });
+    const keep = () => { d.project = project.value; d.client = client.value; d.date = date.value; d.due = due.value; };
+    [project, client, date, due].forEach((x) => x.addEventListener('input', keep));
+    body.replaceChildren(
+      el('h2', { text: t('np_project_h') }),
+      el('div', { class: 'grid2' },
+        field('f-project', t('f_project'), project),
+        field('f-client', t('f_client'), client, t('optional')),
+        field('f-date', t('f_date'), date, t('f_date_hint')),
+        field('f-due', t('f_due'), due, t('optional'))));
+    setTimeout(() => { if (!project.value) project.focus(); }, 0);
+    return () => {
+      keep();
+      const problems = [];
+      if (!d.project.trim()) problems.push(t('p_project'));
+      if (!dateOk(d.date)) problems.push(t('p_date'));
+      return problems;
+    };
+  }
+
+  // Step 3: the drawings and the documents that go with them.
+  function stepFiles(d, body) {
+    const input = el('input', { type: 'file', id: 'np-files', multiple: true, accept: cfg.drawingFiles, class: 'sr-only' });
+    const docInput = el('input', { type: 'file', id: 'np-docs', multiple: true, accept: cfg.documentFiles, class: 'sr-only' });
+    const list = el('ul', { class: 'files' });
+    const docList = el('ul', { class: 'files' });
+    const warn = el('div');
+    const msg = el('div');
+    const docMsg = el('div');
+    const drop = el('label', { class: 'drop', for: 'np-files' },
       el('span', { class: 'drop-main', text: t('drop_main') }),
       el('span', { class: 'drop-sub' }, tn('drop_sub', { pick: el('span', { class: 'drop-pick', text: t('drop_pick') }) })));
 
-    function addFiles(list) {
-      for (const f of list) if (!files.some((x) => x.name === f.name && x.size === f.size)) files.push(f);
-      drawFiles();
+    const taken = (name) => d.drawings.some((f) => f.name === name) || d.docs.some((f) => f.name === name);
+    function add(files, into, types, box) {
+      const refused = [];
+      for (const f of files) {
+        if (!accepts(types, f.name)) { refused.push(f.name); continue; }
+        if (!taken(f.name)) into.push(f);
+      }
+      box.replaceChildren(refused.length ? errorBox(new Error(t('p_type', { list: refused.join(', ') }))) : '');
+      draw();
     }
-    function drawFiles() {
-      fileList.replaceChildren(...files.map((f, i) => el('li', null,
-        el('span', { class: 'f-name', dir: 'auto', text: f.name }),
-        el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
-        el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { files.splice(i, 1); drawFiles(); } }))));
-      const had = !details.hidden;
-      details.hidden = files.length === 0;
-      drop.classList.toggle('drop-has', files.length > 0);
-      if (!had && files.length) { const first = details.querySelector('input'); if (first) first.focus(); }
+    const row = (f, arr) => el('li', null,
+      el('span', { class: 'f-name', dir: 'auto', text: f.name }),
+      el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
+      el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { arr.splice(arr.indexOf(f), 1); draw(); } }));
+    function draw() {
+      list.replaceChildren(...d.drawings.map((f) => row(f, d.drawings)));
+      docList.replaceChildren(...d.docs.map((f) => row(f, d.docs)));
+      drop.classList.toggle('drop-has', d.drawings.length > 0);
+      warn.replaceChildren(d.drawings.length > 1 ? el('p', { class: 'warn', role: 'status', text: t('zip_warn', { n: d.drawings.length }) }) : '');
     }
-
-    input.addEventListener('change', () => { addFiles(input.files); input.value = ''; });
+    input.addEventListener('change', () => { add(input.files, d.drawings, cfg.drawingFiles, msg); input.value = ''; });
+    docInput.addEventListener('change', () => { add(docInput.files, d.docs, cfg.documentFiles, docMsg); docInput.value = ''; });
     ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('drop-over'); }));
     ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('drop-over'); }));
-    drop.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files); });
+    drop.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files) add(e.dataTransfer.files, d.drawings, cfg.drawingFiles, msg); });
 
-    const project = el('input', { id: 'f-project', name: 'project', required: true, autocomplete: 'off', dir: 'auto' });
-    const client = el('input', { id: 'f-client', name: 'client', autocomplete: 'off', dir: 'auto' });
-    const due = el('input', { id: 'f-due', name: 'due', type: 'date' });
-    const team = el('input', { id: 'f-team', name: 'team', autocomplete: 'off', dir: 'ltr', placeholder: 'name' + DOMAIN + ', name' + DOMAIN });
-    const notes = el('textarea', { id: 'f-notes', name: 'notes', rows: '3', dir: 'auto' });
-    const scopeBoxes = cfg.scopes.map((s) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'scope', value: s }), el('span', { text: L.scope(s) })));
-    const specInputs = cfg.specDefaults.map((d) => {
-      const inp = el('input', { id: 'spec-' + d.key, type: 'number', min: '0', step: 'any', inputmode: 'decimal', dir: 'ltr', placeholder: d.value === '' ? t('as_drawn') : String(d.value) });
-      return { d, inp };
-    });
-    const progress = el('div', { class: 'progress', hidden: true }, el('div', { class: 'progress-bar' }), el('span', { class: 'progress-text' }));
-    const sendBtn = el('button', { class: 'btn', type: 'submit', text: t('send_btn') });
-
-    const field = (id, label, control, hint) => el('div', { class: 'field' },
-      el('label', { for: id, text: label }), control, hint ? el('p', { class: 'hint', text: hint }) : null);
-
-    details.append(
-      el('div', { class: 'grid3' },
-        field('f-project', t('f_project'), project),
-        field('f-client', t('f_client'), client, t('optional')),
-        field('f-due', t('f_due'), due, t('optional'))),
-      el('fieldset', { class: 'scope' }, el('legend', { text: t('f_scope') }), el('div', { class: 'checks' }, scopeBoxes)),
-      field('f-team', t('f_team'), team, t('f_team_hint')),
-      el('details', { class: 'specs' },
-        el('summary', { text: t('specs_summary') }),
-        el('p', { class: 'hint', text: t('specs_hint') }),
-        el('div', { class: 'spec-grid' }, specInputs.map(({ d, inp }) => el('div', { class: 'spec' },
-          el('label', { for: inp.id, text: L.spec(d.key) }), el('div', { class: 'unit' }, inp, el('span', { text: L.unit(d.unit) })))))),
-      field('f-notes', t('f_notes'), notes, t('f_notes_hint')),
-      el('div', { class: 'send-row' }, sendBtn, progress));
-
-    const form = el('form', { class: 'send', novalidate: true, onsubmit: submit }, input, drop, fileList, details, result);
-
-    async function submit(e) {
-      e.preventDefault();
-      result.replaceChildren();
-      const scope = scopeBoxes.map((l) => l.querySelector('input')).filter((c) => c.checked).map((c) => c.value);
-      const teamList = team.value.split(/[,;\s،]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-      const badMail = teamList.filter((m) => !m.endsWith(DOMAIN));
-      const problems = [];
-      if (!files.length) problems.push(tn('p_files'));
-      if (!project.value.trim()) problems.push(tn('p_project'));
-      if (!scope.length) problems.push(tn('p_scope'));
-      if (badMail.length) problems.push(tn('p_team', { d: DOMAIN, list: badMail.join(', ') }));
-      if (problems.length) {
-        result.append(el('div', { class: 'error', role: 'alert' }, el('p', { text: t('before_sending') }), el('ul', null, problems.map((p) => el('li', null, p)))));
-        return;
-      }
-      const specs = {};
-      for (const { d, inp } of specInputs) if (inp.value !== '') specs[d.key] = Number(inp.value);
-
-      sendBtn.disabled = true;
-      progress.hidden = false;
-      const bar = progress.querySelector('.progress-bar');
-      const txt = progress.querySelector('.progress-text');
-      try {
-        const job = await api.createJob(
-          { project: project.value.trim(), client: client.value.trim(), due: due.value, scope, team: teamList, specs, notes: notes.value.trim() },
-          files.slice(),
-          (sent, total) => {
-            bar.style.width = Math.round((sent / total) * 100) + '%';
-            txt.replaceChildren(...tn('uploading', { a: fmtSize(sent), b: fmtSize(total) }));
-          });
-        files.length = 0;
-        form.reset();
-        drawFiles();
-        const link = el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project }));
-        result.append(el('p', { class: 'ok', role: 'status' }, tn('sent_ok', { link })));
-        say(t('sent_say'));
-        onSent();
-      } catch (err) {
-        result.append(errorBox(err));
-      } finally {
-        sendBtn.disabled = false;
-        progress.hidden = true;
-        bar.style.width = '0';
-      }
-    }
-
-    return el('section', { class: 'block block-send', 'aria-labelledby': 'send-h' },
-      el('h1', { id: 'send-h', text: t('send_title') }), form);
+    body.replaceChildren(
+      el('h2', { text: t('np_files_h') }),
+      el('aside', { class: 'note-box', 'aria-labelledby': 'zip-h' },
+        el('h3', { id: 'zip-h', text: t('zip_advice_h') }),
+        el('p', { text: t('zip_advice') })),
+      input, drop, warn, list, msg,
+      el('section', { class: 'np-part' },
+        el('h3', { text: t('docs_h') }),
+        el('p', { class: 'hint', text: t('docs_hint') }),
+        docInput,
+        el('label', { class: 'btn btn-quiet file-btn', for: 'np-docs', text: t('docs_pick') }),
+        docMsg, docList));
+    draw();
+    return () => (d.drawings.length ? [] : [t('p_files')]);
   }
 
-  // ---------- job page ----------
+  // Step 4: systems, client specs, preferred products and notes.
+  function stepScope(d, body) {
+    const specSlot = el('div');
+    const prodSlot = el('div');
+    const notes = el('textarea', { id: 'f-notes', rows: '3', dir: 'auto', maxlength: '4000', text: d.notes });
+    notes.addEventListener('input', () => { d.notes = notes.value; });
+    const boxes = cfg.scopes.map((s) => {
+      const box = el('input', { type: 'checkbox', name: 'scope', value: s, checked: d.scope.includes(s) });
+      box.addEventListener('change', () => {
+        d.scope = cfg.scopes.filter((x) => (x === s ? box.checked : d.scope.includes(x)));
+        drawSpecs();
+        drawProducts();
+      });
+      return el('label', { class: 'check' }, box, el('span', { text: L.scope(s) }));
+    });
+
+    function drawSpecs() {
+      const shown = cfg.specDefaults.filter((sd) => !SPEC_SCOPES[sd.key] || SPEC_SCOPES[sd.key].some((s) => d.scope.includes(s)));
+      specSlot.replaceChildren(el('details', { class: 'specs', open: Object.keys(d.specs).some((k) => d.specs[k] !== '') || null },
+        el('summary', { text: t('specs_summary') }),
+        el('p', { class: 'hint', text: t('specs_hint') }),
+        el('div', { class: 'spec-grid' }, shown.map((sd) => {
+          const inp = el('input', { id: 'spec-' + sd.key, type: 'number', min: '0', step: 'any', inputmode: 'decimal', dir: 'ltr', value: d.specs[sd.key] != null ? d.specs[sd.key] : '', placeholder: sd.value === '' ? t('as_drawn') : String(sd.value) });
+          inp.addEventListener('input', () => { d.specs[sd.key] = inp.value; });
+          return el('div', { class: 'spec' }, el('label', { for: inp.id, text: L.spec(sd.key) }), el('div', { class: 'unit' }, inp, el('span', { text: L.unit(sd.unit) })));
+        }))));
+    }
+
+    async function drawProducts() {
+      prodSlot.replaceChildren(el('h3', { text: t('pr_h') }), el('p', { class: 'hint', text: t('pr_hint') }));
+      if (!d.scope.length) { prodSlot.append(el('p', { class: 'muted', text: t('pr_tick_scope') })); return; }
+      const loading = el('p', { class: 'muted', text: t('loading') });
+      prodSlot.append(loading);
+      let list;
+      try { list = (await loadProducts()).products; } catch (err) { loading.replaceWith(errorBox(err)); return; }
+      if (!loading.isConnected) return;
+      loading.replaceWith(...d.scope.filter((s) => (cfg.productSlots[s] || []).length).map((s) => productGroup(s, list, d)));
+    }
+
+    body.replaceChildren(
+      el('h2', { text: t('np_scope_h') }),
+      el('fieldset', { class: 'scope' }, el('legend', { text: t('f_scope') }), el('div', { class: 'checks' }, boxes)),
+      specSlot,
+      el('section', { class: 'np-part products-pick' }, prodSlot),
+      field('f-notes', t('f_notes'), notes, t('f_notes_hint')));
+    drawSpecs();
+    drawProducts();
+    return () => (d.scope.length ? [] : [t('p_scope')]);
+  }
+
+  // The products of one system that fit a slot, preferred first.
+  function slotProducts(system, slot, list) {
+    const cats = slot.categories.map((c) => c.toLowerCase());
+    return list.filter((p) => p.system === system && (!cats.length || cats.includes(String(p.category).toLowerCase())));
+  }
+
+  function productGroup(system, list, d) {
+    const rows = (cfg.productSlots[system] || []).map((slot) => {
+      const items = slotProducts(system, slot, list);
+      const id = 'pr-' + slot.key;
+      if (!items.length) {
+        return el('div', { class: 'slot' }, el('span', { class: 'slot-name', text: L.slot(slot.key) }), el('span', { class: 'muted slot-empty', text: t('pr_empty') }));
+      }
+      const makers = new Map();
+      for (const p of items) {
+        const k = p.maker.toLowerCase();
+        const m = makers.get(k) || { name: p.maker, preferred: false };
+        m.preferred = m.preferred || p.preferred;
+        makers.set(k, m);
+      }
+      const makerList = [...makers.values()].sort((a, b) => (b.preferred - a.preferred) || a.name.localeCompare(b.name));
+      const chosen = d.products[slot.key] || { maker: '', model: '' };
+      const maker = el('select', { id: id + '-maker', 'aria-label': L.slot(slot.key) + ', ' + t('pr_maker') },
+        el('option', { value: '', text: t('pr_decide') }),
+        makerList.map((m) => el('option', { value: m.name, selected: chosen.maker.toLowerCase() === m.name.toLowerCase(), text: m.preferred ? m.name + ' (' + t('pr_preferred') + ')' : m.name })));
+      const model = el('select', { id: id + '-model', 'aria-label': L.slot(slot.key) + ', ' + t('pr_model') });
+      function fillModels() {
+        const mk = maker.value.toLowerCase();
+        const models = items.filter((p) => p.maker.toLowerCase() === mk).sort((a, b) => (b.preferred - a.preferred) || a.model.localeCompare(b.model)).slice(0, 400);
+        model.replaceChildren(el('option', { value: '', text: t('pr_any_model') }),
+          ...models.map((p) => el('option', { value: p.model, selected: chosen.model === p.model, text: (p.model + (p.name ? ', ' + p.name : '')).slice(0, 90) })));
+        model.disabled = !maker.value;
+      }
+      maker.addEventListener('change', () => { chosen.maker = maker.value; chosen.model = ''; d.products[slot.key] = chosen; fillModels(); });
+      model.addEventListener('change', () => { chosen.model = model.value; d.products[slot.key] = chosen; });
+      fillModels();
+      return el('div', { class: 'slot' },
+        el('span', { class: 'slot-name', text: L.slot(slot.key) }),
+        maker, model);
+    });
+    return el('fieldset', { class: 'slot-group' }, el('legend', { text: L.scope(system) }), rows);
+  }
+
+  // ---------- project page ----------
 
   async function renderJob(id) {
     setTitle(id);
-    root.replaceChildren(shell('jobs', el('p', { class: 'muted', text: t('loading_job') })));
+    const live = stillHere();
+    // A message from the page before (such as "sent") waits for the project, not the loading line.
+    let firstNote = flash;
+    flash = null;
+    root.replaceChildren(shell('projects', el('p', { class: 'muted', text: t('loading_project') })));
     let job;
     try {
       job = await api.getJob(id);
     } catch (err) {
-      root.replaceChildren(shell('jobs', backLink(), errorBox(err)));
+      if (live()) root.replaceChildren(shell('projects', backLink(), errorBox(err)));
       return;
     }
+    if (!live()) return;
+    let shares = job.shares || [];
     drawJob(job);
 
     function drawJob(j) {
+      if (!live()) return;
+      if (j.shares) shares = j.shares;
+      j.shares = shares;
+      job = j;
       setTitle(j.id + ' ' + j.project);
       const open = j.versions.length && j.status !== 'confirmed' && j.status !== 'checking';
-      root.replaceChildren(shell('jobs',
+      if (firstNote) { flash = firstNote; firstNote = null; }
+      const note = flash;
+      root.replaceChildren(shell('projects',
         backLink(),
         titleBlock(j),
         track(j),
         questionsBlock(j, drawJob),
         versionsBlock(j),
         reviewerBlock(j, drawJob),
-        open ? receiptBlock(j, drawJob) : null,
+        j.status === 'ready' ? receiptBlock(j, drawJob) : null,
         j.status === 'confirmed' ? deletionNote(j) : null,
         open ? issueBlock(j, drawJob) : null,
         j.issues.length ? issuesList(j) : null,
+        teamBlock(j, drawJob),
+        sharesBlock(j, (list) => { shares = list; job.shares = list; drawJob(job); }),
+        accessBlock(j),
         activityBlock(j)));
-      const main = document.getElementById('main');
-      if (main) main.focus({ preventScroll: true });
+      if (!note) {
+        const main = document.getElementById('main');
+        if (main) main.focus({ preventScroll: true });
+      }
     }
   }
 
   function backLink() {
-    return el('p', { class: 'back' }, el('a', { href: '#/', text: t('all_jobs') }));
+    return el('p', { class: 'back' }, el('a', { href: '#/', text: t('all_projects') }));
+  }
+
+  function fileLinks(j, files) {
+    if (!files.length) return null;
+    return el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
+      dlButton(f.name, f.name, (p) => api.readBlob({ id: j.id, part: 'input', name: f.name }, p)),
+      el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))));
   }
 
   function titleBlock(j) {
@@ -752,6 +1283,8 @@
       el('span', { class: 'tb-label', text: label }),
       el('span', { class: 'tb-value' }, value || el('span', { class: 'muted', text: t('none') })));
     const list = (arr) => (arr.length ? arr.map((x, i) => [i ? ', ' : '', ltr(x)]) : null);
+    const drawings = j.files.filter((f) => f.kind !== 'document');
+    const docs = j.files.filter((f) => f.kind === 'document');
     return el('section', { class: 'titleblock', 'aria-label': t('tb_label') },
       el('div', { class: 'tb-head' },
         el('h1', { class: 'tb-project', dir: 'auto', text: j.project }),
@@ -759,20 +1292,29 @@
       el('div', { class: 'tb-grid' },
         cell(t('tb_client'), j.client ? el('bdi', { text: j.client }) : null),
         cell(t('tb_sent_by'), ltr(j.sentBy)),
-        cell(t('tb_sent'), fmtDate(j.sentOn)),
+        cell(t('tb_date'), j.dateGiven ? fmtDay(j.dateGiven) : null),
+        cell(t('tb_recorded'), fmtTime(j.sentOn)),
         cell(t('tb_due'), fmtDate(j.due)),
+        cell(t('tb_status'), statusTag(j), 'tb-span3'),
         cell(t('tb_scope'), listJoin(j.scope.map(L.scope)), 'tb-wide'),
         cell(t('tb_team'), list(j.team), 'tb-wide'),
         cell(t('tb_specs'), specsText(j.specs), 'tb-wide'),
-        cell(t('tb_notes'), j.notes ? el('bdi', { text: j.notes }) : null, 'tb-wide'),
-        cell(t('tb_files'), j.files.map((f, i) => [i ? ', ' : '', ltr(f.name + ' (' + fmtSize(f.size) + ')')]), 'tb-full'),
-        cell(t('tb_status'), statusTag(j), 'tb-status')));
+        cell(t('tb_products'), productsText(j), 'tb-wide'),
+        cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
+        cell(t('tb_files'), fileLinks(j, drawings), 'tb-full'),
+        cell(t('tb_docs'), fileLinks(j, docs), 'tb-full')));
   }
 
   function specsText(specs) {
     const parts = cfg.specDefaults.filter((d) => specs && specs[d.key] != null)
       .map((d) => L.spec(d.key) + ' ' + specs[d.key] + ' ' + L.unit(d.unit));
     return parts.length ? listJoin(parts) : t('company_defaults');
+  }
+
+  function productsText(j) {
+    const chosen = Object.entries(j.products || {}).filter(([, p]) => p && (p.maker || p.model));
+    if (!chosen.length) return t('decide_rfp');
+    return el('ul', { class: 'plain' }, chosen.map(([k, p]) => el('li', null, L.slot(k) + ': ', ltr([p.maker, p.model].filter(Boolean).join(' ')))));
   }
 
   function track(j) {
@@ -784,41 +1326,37 @@
   }
 
   function versionsBlock(j) {
-    const visible = j.status === 'checking' && !user.reviewer ? j.versions.slice(0, -1) : j.versions;
+    const visible = j.versions;
+    const contents = (v) => [v.lines ? t('v_lines', { n: v.lines }) : null, v.pageCount ? t('v_pages', { n: v.pageCount }) : null].filter(Boolean);
+    const unreleased = (v) => j.status === 'checking' && v.v === j.versions.length;
     const body = visible.length
       ? el('table', { class: 'revs' },
-          el('thead', null, el('tr', null, ['v_col', 'v_issued', 'v_files', 'v_note'].map((h) => el('th', { scope: 'col', text: t(h) })))),
-          el('tbody', null, visible.slice().reverse().map((v) => el('tr', null,
+          el('thead', null, el('tr', null, ['v_col', 'v_issued', 'v_files', 'v_note'].map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col', class: 'sr-col' }, el('span', { class: 'sr-only', text: t('v_view') })))),
+          el('tbody', null, visible.slice().reverse().map((v) => el('tr', { class: unreleased(v) ? 'row-check' : null },
             el('td', { class: 'rev-cell', 'data-label': t('v_col') }, revMark(v.v)),
             el('td', { 'data-label': t('v_issued'), text: fmtDate(v.issuedOn) }),
-            el('td', { 'data-label': t('v_files') }, el('ul', { class: 'dl' }, v.files.map((f) => el('li', null,
-              el('button', { type: 'button', class: 'link', dir: 'ltr', text: f.name, onclick: () => download(j.id, v.v, f.name) }),
-              el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))))),
-            el('td', { 'data-label': t('v_note') }, v.note ? el('bdi', { text: v.note }) : '')))))
+            el('td', { 'data-label': t('v_files') },
+              contents(v).length ? el('p', { class: 'v-contents', text: listJoin(contents(v)) }) : null,
+              el('details', { class: 'v-files' },
+                el('summary', { text: t('v_files') + ' (' + v.files.length + ')' }),
+                el('ul', { class: 'dl' }, v.files.map((f) => el('li', null,
+                  dlButton(f.name, f.name, (p) => api.readBlob({ id: j.id, v: v.v, part: 'file', name: f.name }, p)),
+                  el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) })))))),
+            el('td', { 'data-label': t('v_note') }, v.note ? el('bdi', { text: v.note }) : ''),
+            el('td', { class: 'v-actions' },
+              el('a', { class: 'btn btn-small', href: '#/job/' + j.id + '/v/' + v.v, text: unreleased(v) ? t('rv_view', { n: v.v }) : t('v_view') }),
+              v.zip ? dlButton(el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(v.zip.size) })), v.zip.name,
+                (p) => api.readBlob({ id: j.id, v: v.v, part: 'zip', name: v.zip.name }, p), 'btn btn-quiet btn-small') : null)))))
       : el('p', { class: 'empty', text: j.status === 'checking' ? t('v_checking') : t('v_none') });
-    return el('section', { class: 'block', 'aria-labelledby': 'v-h' }, el('h2', { id: 'v-h', text: t('versions') }), body);
+    return el('section', { class: 'block', 'aria-labelledby': 'v-h' },
+      el('h2', { id: 'v-h', text: t('versions') }),
+      visible.length ? caution() : null,
+      body);
   }
 
-  async function download(jobId, v, name) {
-    try {
-      const res = await api.download(jobId, v, name);
-      // Live mode returns a Drive link; demo mode returns a small text file.
-      if (res && res.url) {
-        const link = el('a', { href: res.url, target: '_blank', rel: 'noopener' });
-        document.body.append(link);
-        link.click();
-        link.remove();
-        return;
-      }
-      const url = URL.createObjectURL(res);
-      const a = el('a', { href: url, download: isDemo() ? name + ' (demo).txt' : name });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch (err) {
-      alert(errText(err));
-    }
+  function dateGivenField(id) {
+    const box = dateBox(id);
+    return { box, node: field(id, t('f_date_given'), box, t('f_date_given_hint')) };
   }
 
   function questionsBlock(j, redraw) {
@@ -826,23 +1364,28 @@
     const open = j.questions.filter((q) => !q.answer);
     const boxes = {};
     const msg = el('div');
-    const form = el('form', { class: 'qs', onsubmit: async (e) => {
+    const date = dateGivenField('q-date');
+    const btn = el('button', { class: 'btn', type: 'submit', text: t('q_send') });
+    const form = el('form', { class: 'qs', novalidate: true, onsubmit: async (e) => {
       e.preventDefault();
       const answers = {};
       for (const [id, box] of Object.entries(boxes)) answers[id] = box.value;
       if (!Object.values(answers).some((a) => a.trim())) { msg.replaceChildren(errorBox(new Error(t('q_empty')))); return; }
-      try { redraw(await api.answerQuestions(j.id, answers)); say(t('q_say')); } catch (err) { msg.replaceChildren(errorBox(err)); }
+      if (!dateOk(date.box.value)) { msg.replaceChildren(errorBox(new Error(t('p_date')))); return; }
+      btn.disabled = true;
+      try { redraw(await api.answerQuestions(j.id, answers, date.box.value)); say(t('q_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
     el('ol', { class: 'q-list' }, j.questions.map((q) => {
-      const box = el('textarea', { id: 'a-' + q.id, rows: '2', dir: 'auto' });
+      const box = el('textarea', { id: 'a-' + q.id, rows: '2', dir: 'auto', maxlength: '2000' });
       if (!q.answer) boxes[q.id] = box;
       return el('li', null,
         el('p', { class: 'q-text', dir: 'auto', text: q.text }),
         q.answer
-          ? el('p', { class: 'q-answer' }, el('span', { class: 'muted', text: t('q_answered') + ' ' }), el('bdi', { text: q.answer }))
+          ? el('p', { class: 'q-answer' }, el('span', { class: 'muted', text: t('q_answered') + ' ' }), el('bdi', { text: q.answer }),
+              q.answerDate ? el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(q.answerDate) }), ')') : null)
           : el('div', null, el('label', { class: 'sr-only', for: 'a-' + q.id, text: t('q_answer') }), box));
     })),
-    open.length ? el('button', { class: 'btn', type: 'submit', text: t('q_send') }) : null,
+    open.length ? el('div', { class: 'date-send' }, date.node, btn) : null,
     msg);
     return el('section', { class: 'block block-ask', 'aria-labelledby': 'q-h' },
       el('h2', { id: 'q-h', text: open.length ? t('q_title') : t('q_done') }),
@@ -854,10 +1397,12 @@
     const msg = el('div');
     const n = j.versions.length;
     const days = L.days(cfg.deleteAfterDays);
+    const date = dateGivenField('r-date');
     const btn = el('button', { class: 'btn', type: 'button', text: t('r_btn'), onclick: async () => {
+      if (!dateOk(date.box.value)) { msg.replaceChildren(errorBox(new Error(t('p_date')))); return; }
       if (!confirm(t('r_confirm', { n, days }))) return;
       btn.disabled = true;
-      try { redraw(await api.confirmReceipt(j.id)); say(t('r_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
+      try { redraw(await api.confirmReceipt(j.id, date.box.value)); say(t('r_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } });
     const by = unconfirmedDeleteOn(j);
     const left = by ? Math.max(1, daysUntil(by)) : 0;
@@ -866,7 +1411,7 @@
       el('p', null, tn('r_body', { n, days })),
       by ? el('p', { class: left <= 7 ? 'clock clock-near' : 'clock' },
         tn('r_clock', { date: fmtDate(by), days: L.days(cfg.unconfirmedDeleteDays), n, left: L.days(left) })) : null,
-      btn, msg);
+      el('div', { class: 'date-send' }, date.node, btn), msg);
   }
 
   function deletionNote(j) {
@@ -874,29 +1419,34 @@
     const when = left <= 1 ? t('d_tomorrow') : t('d_in', { days: L.days(left) });
     return el('section', { class: 'block block-receipt', 'aria-labelledby': 'd-h' },
       el('h2', { id: 'd-h', text: t('d_title') }),
-      el('p', null, tn('d_body', { a: fmtDate(j.confirmedOn), b: fmtDate(j.deleteOn), when })),
+      el('p', null, tn('d_body', { a: j.confirmDate ? fmtDay(j.confirmDate) : fmtDate(j.confirmedOn), b: fmtDate(j.deleteOn), when })),
       j.keepForTesting ? el('p', { class: 'hint', text: t('d_keep') }) : null);
   }
 
   function issueBlock(j, redraw) {
     const files = [];
-    const text = el('textarea', { id: 'issue-text', rows: '4', required: true, dir: 'auto' });
+    const text = el('textarea', { id: 'issue-text', rows: '4', required: true, dir: 'auto', maxlength: '4000' });
     const fileInput = el('input', { type: 'file', id: 'issue-files', multiple: true });
     const list = el('ul', { class: 'files' });
     const msg = el('div');
+    const date = dateGivenField('i-date');
+    const btn = el('button', { class: 'btn btn-quiet', type: 'submit', text: t('i_send') });
     fileInput.addEventListener('change', () => {
-      for (const f of fileInput.files) files.push(f);
+      for (const f of fileInput.files) if (!files.some((x) => x.name === f.name)) files.push(f);
       fileInput.value = '';
-      list.replaceChildren(...files.map((f) => el('li', null, el('span', { class: 'f-name', dir: 'auto', text: f.name }), el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))));
+      list.replaceChildren(...files.map((f, i) => el('li', null, el('span', { class: 'f-name', dir: 'auto', text: f.name }), el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
+        el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { files.splice(i, 1); fileInput.dispatchEvent(new Event('change')); } }))));
     });
-    const form = el('form', { class: 'issue', onsubmit: async (e) => {
+    const form = el('form', { class: 'issue', novalidate: true, onsubmit: async (e) => {
       e.preventDefault();
       if (!text.value.trim()) { msg.replaceChildren(errorBox(new Error(t('i_empty')))); return; }
-      try { redraw(await api.reportIssue(j.id, text.value.trim(), files)); say(t('i_say')); } catch (err) { msg.replaceChildren(errorBox(err)); }
+      if (!dateOk(date.box.value)) { msg.replaceChildren(errorBox(new Error(t('p_date')))); return; }
+      btn.disabled = true;
+      try { redraw(await api.reportIssue(j.id, text.value.trim(), files, date.box.value)); say(t('i_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
     el('div', { class: 'field' }, el('label', { for: 'issue-text', text: t('i_what') }), text, el('p', { class: 'hint', text: t('i_hint') })),
     el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }), fileInput, list),
-    el('button', { class: 'btn btn-quiet', type: 'submit', text: t('i_send') }), msg);
+    el('div', { class: 'date-send' }, date.node, btn), msg);
     return el('section', { class: 'block', 'aria-labelledby': 'i-h' }, el('h2', { id: 'i-h', text: t('i_title') }), form);
   }
 
@@ -906,7 +1456,168 @@
       el('ul', { class: 'log' }, j.issues.map((i) => el('li', null,
         el('span', { class: 'log-at', text: fmtTime(i.at) }),
         el('span', null, el('bdi', { text: i.text }), ' ', el('span', { class: 'muted', dir: 'ltr', text: shortName(i.by) }),
+          i.date && i.date !== dayOf(i.at) ? el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(i.date) }), ')') : null,
           i.files.length ? el('span', { class: 'muted' }, ' (', ltr(i.files.map((f) => f.name).join(', ')), ')') : null)))));
+  }
+
+  function teamBlock(j, redraw) {
+    const mayEdit = j.sentBy === user.email || user.reviewer;
+    const people = el('ul', { class: 'chips' }, [j.sentBy].concat(j.team).map((m) => el('li', { class: 'chip' + (m === j.sentBy ? ' chip-owner' : '') }, ltr(m))));
+    const area = el('div');
+    const msg = el('div');
+    const editBtn = mayEdit ? el('button', { type: 'button', class: 'link', text: t('team_edit'), onclick: edit }) : null;
+    function edit() {
+      const list = j.team.slice();
+      const input = el('input', { id: 'team-add', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name' + DOMAIN });
+      const chips = el('ul', { class: 'chips' });
+      const save = el('button', { type: 'button', class: 'btn', text: t('team_save') });
+      function draw() {
+        chips.replaceChildren(...list.map((m) => el('li', { class: 'chip' }, ltr(m),
+          el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { list.splice(list.indexOf(m), 1); draw(); } }))));
+      }
+      function add() {
+        msg.replaceChildren();
+        const raw = input.value.split(/[,;\s،]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+        const bad = raw.filter((m) => !A.isEmail(m) || !A.companyEmail(m));
+        for (const m of raw) if (!bad.includes(m) && !list.includes(m) && m !== j.sentBy) list.push(m);
+        input.value = bad.join(', ');
+        if (bad.length) msg.replaceChildren(errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') }))));
+        draw();
+        return bad.length === 0;
+      }
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+      save.addEventListener('click', async () => {
+        if (input.value.trim() && !add()) return;
+        save.disabled = true;
+        try { redraw(await api.setTeam(j.id, list)); say(t('team_saved')); } catch (err) { msg.replaceChildren(errorBox(err)); save.disabled = false; }
+      });
+      draw();
+      editBtn.hidden = true;
+      area.replaceChildren(el('div', { class: 'team-edit' },
+        chips,
+        el('div', { class: 'add-row' }, el('label', { class: 'sr-only', for: 'team-add', text: t('np_team', { company: cfg.company }) }), input,
+          el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_add'), onclick: add })),
+        el('p', { class: 'hint' }, tn('np_team_hint', { d: DOMAIN })),
+        el('div', { class: 'send-row' }, save, el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => redraw(j) }))));
+      input.focus();
+    }
+    return el('section', { class: 'block', 'aria-labelledby': 'team-h' },
+      el('h2', { id: 'team-h' }, el('span', { text: t('team_h') }), editBtn),
+      people,
+      mayEdit ? null : el('p', { class: 'hint' }, tn('team_only_owner', { email: ltr(j.sentBy) })),
+      area, msg);
+  }
+
+  function partsList(s) {
+    const out = [];
+    if (s.parts.input.length) out.push(t('sh_input') + ' (' + s.parts.input.length + ')');
+    if (s.parts.boq) out.push(t('sh_boq'));
+    if (s.parts.drawings) out.push(t('sh_drawings'));
+    if (s.parts.zip) out.push(t('sh_zip'));
+    if (s.parts.files.length) out.push(s.parts.files.join(', '));
+    return listJoin(out);
+  }
+
+  function shareState(s) {
+    if (s.revoked) return t('sh_state_ended', { date: fmtShort(s.revoked) });
+    if (!s.active) return t('sh_state_ran_out', { date: fmtShort(s.expires) });
+    return t('sh_state_on', { date: fmtDate(s.expires) });
+  }
+
+  function sharesBlock(j, update) {
+    const shares = j.shares || [];
+    const released = j.versions.filter((v) => !(j.status === 'checking' && v.v === j.versions.length));
+    const msg = el('div');
+    const listNode = shares.length
+      ? el('table', { class: 'register shares' },
+          el('thead', null, el('tr', null, ['sh_email', 'sh_what', 'sh_which', 'sh_until'].map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: t('sh_end') })))),
+          el('tbody', null, shares.slice().reverse().map((s) => el('tr', { class: s.active ? null : 'row-off' },
+            el('td', { 'data-label': t('sh_email') }, ltr(s.email), s.note ? el('span', { class: 'sub', dir: 'auto', text: s.note }) : null),
+            el('td', { 'data-label': t('sh_what'), text: partsList(s) }),
+            el('td', { 'data-label': t('sh_which'), text: s.v === -1 ? t('sh_follow') : s.v ? t('sh_only', { n: s.v }) : t('none') }),
+            el('td', { 'data-label': t('sh_until'), text: shareState(s) }),
+            el('td', { class: 'v-actions' }, s.active ? el('button', { type: 'button', class: 'link', text: t('sh_end'), onclick: async () => {
+              if (!confirm(t('sh_end_q', { email: s.email }))) return;
+              try { update(await api.revokeShare(j.id, s.id)); say(t('sh_ended')); } catch (err) { msg.replaceChildren(errorBox(err)); }
+            } }) : null)))))
+      : el('p', { class: 'empty', text: t('sh_none') });
+
+    const email = el('input', { id: 'sh-email', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name@example.com' });
+    const which = el('select', { id: 'sh-which' },
+      el('option', { value: 'follow', text: t('sh_follow') }),
+      released.slice().reverse().map((v) => el('option', { value: String(v.v), text: t('sh_only', { n: v.v }) })));
+    const parts = ['input', 'boq', 'drawings', 'zip'].map((k) => {
+      const box = el('input', { type: 'checkbox', value: k });
+      box.checked = k === 'boq';
+      return { k, box, node: el('label', { class: 'check' }, box, el('span', { text: t('sh_' + k) })) };
+    });
+    const until = el('input', { id: 'sh-until', type: 'date', value: addDays(today(), cfg.shareDefaultDays), min: addDays(today(), 1), max: addDays(today(), cfg.shareMaxDays) });
+    const note = el('input', { id: 'sh-note', dir: 'auto', maxlength: '500' });
+    const btn = el('button', { type: 'submit', class: 'btn', text: t('sh_btn') });
+    const form = el('form', { class: 'share-form', novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      msg.replaceChildren();
+      const addr = email.value.trim().toLowerCase();
+      const want = {};
+      for (const p of parts) want[p.k] = p.box.checked;
+      const problems = [];
+      if (!A.isEmail(addr)) problems.push(t('p_email', { list: addr || '...' }));
+      else if (A.companyEmail(addr)) problems.push(t('p_outside_company', { list: addr }));
+      if (!Object.values(want).some(Boolean)) problems.push(t('p_outside_parts', { email: addr }));
+      if (!(until.value >= addDays(today(), 1) && until.value <= addDays(today(), cfg.shareMaxDays))) problems.push(t('p_until', { email: addr, max: L.days(cfg.shareMaxDays) }));
+      if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+      const follow = which.value === 'follow';
+      const body = {
+        id: j.id, email: addr, follow, v: follow ? 0 : Number(which.value), expires: until.value, note: note.value.trim(), lang: L.lang,
+        parts: { input: want.input ? j.files.filter((f) => f.kind !== 'document').map((f) => f.name) : [], boq: want.boq, drawings: want.drawings, zip: want.zip, files: [] }
+      };
+      btn.disabled = true;
+      try {
+        const s = await api.createShare(body);
+        say(t('sh_made', { email: addr }));
+        update((j.shares || []).concat([s]));
+      } catch (err) {
+        msg.replaceChildren(errorBox(err));
+        btn.disabled = false;
+      }
+    } },
+    el('h3', { text: t('sh_btn') }),
+    el('div', { class: 'share-grid' },
+      field('sh-email', t('sh_email'), email),
+      field('sh-which', t('sh_which'), which),
+      el('fieldset', { class: 'share-parts' }, el('legend', { text: t('sh_what') }), parts.map((p) => p.node)),
+      field('sh-until', t('sh_until'), until),
+      field('sh-note', t('sh_note'), note, t('optional'))),
+    released.length ? null : el('p', { class: 'hint', text: t('sh_no_version') }),
+    el('div', { class: 'send-row' }, btn),
+    msg);
+
+    return el('section', { class: 'block', 'aria-labelledby': 'sh-h' },
+      el('h2', { id: 'sh-h', text: t('sh_h') }),
+      el('p', { class: 'hint lede-hint', text: t('sh_intro') }),
+      listNode,
+      j.status === 'confirmed' ? null : form);
+  }
+
+  function accessBlock(j) {
+    const slot = el('div');
+    const btn = el('button', { type: 'button', class: 'btn btn-quiet', text: t('ax_btn'), onclick: async () => {
+      btn.disabled = true;
+      slot.replaceChildren(el('p', { class: 'muted', text: t('loading') }));
+      try {
+        const rows = await api.jobAccess(j.id);
+        btn.hidden = true;
+        slot.replaceChildren(rows.length ? el('ul', { class: 'log' }, rows.map((r) => el('li', null,
+          el('span', { class: 'log-at', text: fmtTime(r.at) }),
+          el('span', null, r.email ? ltr(r.email) : null, ' ', L.ax(r.action), ' ',
+            r.detail ? el('span', { class: 'muted', dir: 'ltr', text: r.detail.replace(/^(zip|file|input|page) /, '') }) : null))))
+          : el('p', { class: 'empty', text: t('ax_none') }));
+      } catch (err) {
+        btn.disabled = false;
+        slot.replaceChildren(errorBox(err));
+      }
+    } });
+    return el('section', { class: 'block', 'aria-labelledby': 'ax-h' }, el('h2', { id: 'ax-h', text: t('ax_h') }), btn, slot);
   }
 
   function reviewerBlock(j, redraw) {
@@ -921,6 +1632,7 @@
     if (j.status === 'checking') {
       const note = el('input', { id: 'sendback-note', dir: 'auto', placeholder: t('rv_change') });
       parts.push(el('p', null, tn('rv_wait', { n })),
+        el('p', null, el('a', { href: '#/job/' + j.id + '/v/' + n, text: t('rv_view', { n }) })),
         el('div', { class: 'send-row' },
           el('button', { class: 'btn', type: 'button', text: t('rv_release', { n }), onclick: async () => {
             try { redraw(await api.releaseVersion(j.id)); say(t('rv_released')); } catch (err) { msg.replaceChildren(errorBox(err)); }
@@ -937,7 +1649,9 @@
 
   function activityText(a) {
     if (!a.kind) return [el('bdi', { text: a.text || '' })];
-    return tn('a_' + a.kind, { by: a.by ? ltr(a.by) : '', v: a.v, n: a.n, note: a.note });
+    const out = tn('a_' + a.kind, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, note: a.note });
+    if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
+    return out;
   }
 
   function activityBlock(j) {
@@ -947,69 +1661,750 @@
         el('span', { class: 'log-at', text: fmtTime(a.at) }), el('span', null, activityText(a))))));
   }
 
+  // ---------- viewer: BOQ and completed drawings ----------
+
+  let viewerTab = 'boq';
+
+  async function renderViewer(id, v) {
+    setTitle(id + ' V' + v);
+    const live = stillHere();
+    root.replaceChildren(shell('projects', el('p', { class: 'muted', text: t('loading') })));
+    let job;
+    let data;
+    try {
+      [job, data] = await Promise.all([api.getJob(id), api.viewVersion(id, v)]);
+    } catch (err) {
+      if (live()) root.replaceChildren(shell('projects', backLink(), errorBox(err)));
+      return;
+    }
+    if (!live()) return;
+    setTitle(job.project + ' V' + v);
+    root.replaceChildren(shell('projects', viewer({
+      key: id + '|' + v,
+      project: job.project,
+      id: job.id,
+      back: el('a', { href: '#/job/' + id, text: t('vw_back') }),
+      data,
+      page: (name) => api.readBlob({ id, v, part: 'page', name }),
+      file: (part, name) => (p) => api.readBlob({ id, v, part, name }, p)
+    })));
+  }
+
+  function viewer(o) {
+    const d = o.data;
+    const tabs = [];
+    if (d.boq && d.boq.sheets && d.boq.sheets.length) tabs.push('boq');
+    if (d.pages && d.pages.length) tabs.push('drawings');
+    if (d.zip || d.files.length || !tabs.length) tabs.push('files');
+    if (!tabs.includes(viewerTab)) viewerTab = tabs[0];
+    const panel = el('div', { class: 'vw-panel', role: 'tabpanel', id: 'vw-panel', tabindex: '0' });
+    const tabBtns = tabs.map((k) => el('button', {
+      type: 'button', role: 'tab', id: 'vw-tab-' + k, class: 'vw-tab', 'aria-controls': 'vw-panel',
+      onclick: () => show(k),
+      onkeydown: (e) => {
+        const i = tabs.indexOf(k);
+        const dirStep = L.lang === 'ar' ? -1 : 1;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const nextI = (i + (e.key === 'ArrowRight' ? dirStep : -dirStep) + tabs.length) % tabs.length;
+          show(tabs[nextI]);
+          tabBtns[nextI].focus();
+        }
+      }
+    }, t(k === 'boq' ? 'vw_boq' : k === 'drawings' ? 'vw_drawings' : 'vw_files')));
+
+    function show(k) {
+      viewerTab = k;
+      tabBtns.forEach((b, i) => {
+        const on = tabs[i] === k;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+      });
+      panel.setAttribute('aria-labelledby', 'vw-tab-' + k);
+      panel.replaceChildren(k === 'boq' ? boqPanel(d.boq) : k === 'drawings' ? pagesPanel(o, d.pages) : filesPanel(o, d));
+    }
+
+    const node = el('article', { class: 'viewer', 'aria-labelledby': 'vw-h' },
+      el('p', { class: 'back' }, o.back),
+      el('header', { class: 'vw-head' },
+        el('h1', { id: 'vw-h' }, el('bdi', { text: o.project }), ' ', revMark(d.v)),
+        el('p', { class: 'vw-meta' }, o.id ? ltr(o.id) : null, o.id ? ', ' : null, t('v_issued') + ' ' + fmtDate(d.issuedOn)),
+        d.note ? el('p', { class: 'vw-note', dir: 'auto', text: d.note }) : null),
+      caution(),
+      el('div', { class: 'vw-tabs', role: 'tablist', 'aria-label': t('vw_title', { n: d.v }) }, tabBtns),
+      panel);
+    show(viewerTab);
+    return node;
+  }
+
+  const QTY_HEAD = /^(qty|qty\.|quantity|quantities|no\. of|nos?\.?|الكمية|العدد)$/i;
+  const NUM_HEAD = /qty|quantit|rate|price|amount|total|cost|الكمية|العدد|السعر|المبلغ|الإجمالي|التكلفة/i;
+  function boqPanel(boq) {
+    const sheets = boq.sheets;
+    let at = 0;
+    const wrap = el('div', { class: 'boq-wrap', tabindex: '0' });
+    const filter = el('input', { type: 'search', id: 'boq-q', dir: 'auto', placeholder: t('vw_filter'), 'aria-label': t('vw_filter') });
+    const count = el('span', { class: 'count', 'aria-live': 'polite' });
+    const sheetBtns = sheets.length > 1 ? el('div', { class: 'sheet-tabs', role: 'group', 'aria-label': t('vw_sheet') },
+      sheets.map((s, i) => el('button', { type: 'button', class: 'sheet-tab', 'aria-pressed': i === 0 ? 'true' : 'false', dir: 'auto', text: s.name || String(i + 1),
+        onclick: (e) => { at = i; e.currentTarget.parentNode.querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i ? 'true' : 'false')); draw(); } }))) : null;
+
+    function draw() {
+      const rows = sheets[at].rows || [];
+      const head = rows.findIndex((r, i) => i < 40 && r.some((c) => QTY_HEAD.test(String(c).trim())));
+      const words = filter.value.trim().toLowerCase();
+      const body = rows.slice(head + 1).filter((r) => r.some((c) => String(c).trim()));
+      const shown = words ? body.filter((r) => r.join(' ').toLowerCase().includes(words)) : body;
+      const numeric = (c) => /^-?[\d,]+(\.\d+)?$/.test(String(c).trim());
+      // Only quantity and money columns line up on the end. Item numbers such as 1.1 stay at the start.
+      const endCols = head >= 0
+        ? rows[head].map((h) => NUM_HEAD.test(String(h).trim()))
+        : (rows[0] || []).map((c, i) => i > 0);
+      const cap = head > 0 ? rows.slice(0, head).map((r) => r.filter((c) => String(c).trim()).join(' ')).filter(Boolean).join(' / ') : '';
+      count.textContent = t('vw_rows', { n: shown.length });
+      wrap.replaceChildren(el('table', { class: 'boq' },
+        cap ? el('caption', { dir: 'auto', text: cap }) : null,
+        head >= 0 ? el('thead', null, el('tr', null, rows[head].map((c) => el('th', { scope: 'col', dir: 'auto', text: c })))) : null,
+        el('tbody', null, shown.map((r) => {
+          const filled = r.filter((c) => String(c).trim()).length;
+          return el('tr', { class: filled <= 2 && !r.some((c, i) => i > 0 && numeric(c)) ? 'sec' : null },
+            r.map((c, i) => el('td', { class: endCols[i] && numeric(c) ? 'n' : null, dir: 'auto', text: c })));
+        }))));
+    }
+    filter.addEventListener('input', draw);
+    draw();
+    return el('div', { class: 'boq-panel' },
+      el('div', { class: 'vw-bar' }, sheetBtns, el('div', { class: 'vw-filter' }, filter), count),
+      wrap);
+  }
+
+  const ZOOMS = [1, 1.5, 2, 3];
+  function pagesPanel(o, pages) {
+    let at = 0;
+    let zoom = 0;
+    const img = el('img', { class: 'pg-img', alt: '' });
+    const status = el('p', { class: 'muted pg-status', role: 'status' });
+    const view = el('div', { class: 'pg-view', tabindex: '0', 'aria-label': t('vw_drawings') }, img, status);
+    const pick = el('select', { id: 'pg-pick', 'aria-label': t('vw_page', { i: '', n: pages.length }).trim() },
+      pages.map((p, i) => el('option', { value: String(i), text: (i + 1) + '. ' + (p.label || p.name) })));
+    const label = el('span', { class: 'pg-count' });
+    const prev = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_prev'), onclick: () => go(at - 1) });
+    const next = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_next'), onclick: () => go(at + 1) });
+    const zoomOut = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-label': t('vw_zoom_out'), text: '−', onclick: () => setZoom(zoom - 1) });
+    const fit = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_fit'), onclick: () => setZoom(0) });
+    const zoomIn = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-label': t('vw_zoom_in'), text: '+', onclick: () => setZoom(zoom + 1) });
+    pick.addEventListener('change', () => go(Number(pick.value)));
+    view.addEventListener('keydown', (e) => {
+      const fwd = L.lang === 'ar' ? 'ArrowLeft' : 'ArrowRight';
+      const bwd = L.lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
+      if (e.key === fwd && zoom === 0) { e.preventDefault(); go(at + 1); }
+      if (e.key === bwd && zoom === 0) { e.preventDefault(); go(at - 1); }
+    });
+
+    function setZoom(z) {
+      zoom = Math.max(0, Math.min(ZOOMS.length - 1, z));
+      img.style.width = (ZOOMS[zoom] * 100) + '%';
+      view.classList.toggle('zoomed', zoom > 0);
+      zoomOut.disabled = zoom === 0;
+      zoomIn.disabled = zoom === ZOOMS.length - 1;
+    }
+    async function url(i) {
+      const key = o.key + '|' + pages[i].name;
+      if (!pageUrls.has(key)) pageUrls.set(key, URL.createObjectURL(await o.page(pages[i].name)));
+      return pageUrls.get(key);
+    }
+    async function go(i) {
+      if (i < 0 || i >= pages.length) return;
+      at = i;
+      pick.value = String(i);
+      label.textContent = t('vw_page', { i: i + 1, n: pages.length });
+      prev.disabled = i === 0;
+      next.disabled = i === pages.length - 1;
+      img.alt = pages[i].label || pages[i].name;
+      status.textContent = t('vw_loading_page');
+      img.classList.add('loading');
+      try {
+        const u = await url(i);
+        if (at !== i) return;
+        img.src = u;
+        status.textContent = '';
+        img.classList.remove('loading');
+        // The next page loads in the background so paging feels quick.
+        if (i + 1 < pages.length) url(i + 1).catch(() => {});
+      } catch (err) {
+        if (at === i) status.textContent = errText(err);
+      }
+    }
+    setZoom(0);
+    go(0);
+    return el('div', { class: 'pg-panel' },
+      el('div', { class: 'vw-bar' },
+        el('div', { class: 'pg-nav' }, prev, el('label', { class: 'sr-only', for: 'pg-pick', text: t('vw_drawings') }), pick, next),
+        label,
+        el('div', { class: 'pg-zoom' }, zoomOut, fit, zoomIn)),
+      view);
+  }
+
+  function filesPanel(o, d) {
+    return el('div', { class: 'files-panel' },
+      d.zip ? el('p', { class: 'send-row' }, dlButton(el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(d.zip.size) })), d.zip.name, o.file('zip', d.zip.name), 'btn')) : null,
+      d.files.length ? el('ul', { class: 'dl dl-big' }, d.files.map((f) => el('li', null,
+        dlButton(f.name, f.name, o.file('file', f.name)),
+        el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) })))) : (d.zip ? null : el('p', { class: 'empty', text: t('none') })));
+  }
+
+  // ---------- people outside the company ----------
+
+  function renderGuestSignIn() {
+    setTitle(t('g_title'));
+    const box = el('div', { class: 'guest-box' });
+    root.replaceChildren(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
+      el('h1', { id: 'g-h', text: t('g_title') }),
+      el('p', { class: 'lede' }, tn('g_intro', { company: cfg.company })),
+      box,
+      el('p', { class: 'fine' }, tn('g_staff', { company: cfg.company }), ' ', el('a', { href: '#/', text: t('sign_in') })))));
+    let email = '';
+    const msg = el('div');
+    if (signInError) { msg.append(errorBox(signInError)); signInError = null; }
+
+    function askEmail() {
+      const input = el('input', { id: 'g-email', type: 'email', dir: 'ltr', autocomplete: 'email', required: true, value: email });
+      const btn = el('button', { type: 'submit', class: 'btn', text: t('g_send_code') });
+      box.replaceChildren(el('form', { class: 'guest-form', novalidate: true, onsubmit: async (e) => {
+        e.preventDefault();
+        msg.replaceChildren();
+        const v = input.value.trim().toLowerCase();
+        if (!A.isEmail(v)) { msg.replaceChildren(errorBox(new Error(t('g_bad_email')))); return; }
+        btn.disabled = true;
+        try {
+          await A.codeStart(v, L.lang);
+          email = v;
+          askCode();
+        } catch (err) {
+          msg.replaceChildren(errorBox(err));
+          btn.disabled = false;
+        }
+      } }, field('g-email', t('g_email'), input), el('div', { class: 'send-row' }, btn), msg),
+      isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null);
+      input.focus();
+    }
+
+    function askCode() {
+      const input = el('input', { id: 'g-code', inputmode: 'numeric', autocomplete: 'one-time-code', dir: 'ltr', maxlength: '6', pattern: '[0-9]{6}', class: 'code-input' });
+      const btn = el('button', { type: 'submit', class: 'btn', text: t('g_verify') });
+      box.replaceChildren(
+        el('p', { class: 'ok', role: 'status' }, tn('g_code_sent', { email: ltr(email) })),
+        el('form', { class: 'guest-form', novalidate: true, onsubmit: async (e) => {
+          e.preventDefault();
+          msg.replaceChildren();
+          const code = westernDigits(input.value).replace(/\s/g, '');
+          if (!/^\d{6}$/.test(code)) { msg.replaceChildren(errorBox(new Error(t('g_bad_code')))); return; }
+          btn.disabled = true;
+          try {
+            const s = await A.codeVerify(email, code, keepChoice);
+            startSession(Object.assign(s, { remember: keepChoice, demo: isDemo() || undefined }), true);
+          } catch (err) {
+            msg.replaceChildren(errorBox(err));
+            btn.disabled = false;
+          }
+        } },
+        field('g-code', t('g_code'), input),
+        keepBox(cfg.guestRememberDays),
+        el('div', { class: 'send-row' }, btn, el('button', { type: 'button', class: 'link', text: t('g_other_email'), onclick: askEmail })),
+        msg));
+      input.focus();
+    }
+    askEmail();
+  }
+
+  async function renderGuestList() {
+    setTitle(t('g_title'));
+    const live = stillHere();
+    const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
+    root.replaceChildren(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
+      el('h1', { id: 'g-h', text: t('g_title') }), slot)));
+    let list;
+    try { list = await api.listShared(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
+    if (!live()) return;
+    if (!list.length) { slot.replaceChildren(el('p', { class: 'empty', text: t('g_none') })); return; }
+    slot.replaceChildren(caution('g_caution'), ...list.map((s) => {
+      const hasVersionParts = s.parts.boq || s.parts.drawings || s.parts.zip || s.parts.files.length;
+      return el('section', { class: 'guest-share', 'aria-label': s.project },
+        el('h2', { dir: 'auto', text: s.project }),
+        el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtDate(s.expires) })),
+        s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null,
+        s.input.length ? el('div', { class: 'g-part' },
+          el('h3', { text: t('g_drawings_in') }),
+          el('ul', { class: 'dl' }, s.input.map((f) => el('li', null,
+            dlButton(f.name, f.name, (p) => api.readShared({ shareId: s.shareId, part: 'input', name: f.name }, p)),
+            el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))))) : null,
+        hasVersionParts ? el('div', { class: 'g-part' },
+          el('h3', null, s.v ? revMark(s.v) : null, ' ', s.follow ? t('g_follow') : ''),
+          s.v ? el('div', { class: 'send-row' },
+            s.boq || s.pageCount ? el('a', { class: 'btn', href: '#/shared/' + s.shareId, text: t('g_view') }) : null,
+            s.zip ? dlButton(el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(s.zip.size) })), s.zip.name,
+              (p) => api.readShared({ shareId: s.shareId, part: 'zip', name: s.zip.name }, p), 'btn btn-quiet') : null,
+            s.files.map((f) => dlButton(f.name, f.name, (p) => api.readShared({ shareId: s.shareId, part: 'file', name: f.name }, p))))
+            : el('p', { class: 'empty' }, tn('g_waiting', { by: ltr(shortName(s.by)) }))) : null);
+    }));
+  }
+
+  async function renderGuestView(shareId) {
+    setTitle(t('g_title'));
+    const live = stillHere();
+    root.replaceChildren(shell('shared', el('p', { class: 'muted', text: t('loading') })));
+    let list;
+    let data;
+    try {
+      [list, data] = await Promise.all([api.listShared(), api.viewShared(shareId)]);
+    } catch (err) {
+      if (live()) root.replaceChildren(shell('shared', el('p', { class: 'back' }, el('a', { href: '#/shared', text: t('g_title') })), errorBox(err)));
+      return;
+    }
+    if (!live()) return;
+    const s = list.find((x) => x.shareId === shareId) || { project: '' };
+    setTitle(s.project + ' V' + data.v);
+    root.replaceChildren(shell('shared', viewer({
+      key: 'g|' + shareId + '|' + data.v,
+      project: s.project,
+      id: '',
+      back: el('a', { href: '#/shared', text: t('g_title') }),
+      data,
+      page: (name) => api.readShared({ shareId, part: 'page', name }),
+      file: (part, name) => (p) => api.readShared({ shareId, part, name }, p)
+    })));
+  }
+
+  // ---------- products ----------
+
+  const PD_SHOW = 200;
+  const COLS = {
+    system: ['system', 'النظام'],
+    category: ['category', 'الفئة'],
+    maker: ['maker', 'manufacturer', 'brand', 'make', 'الصانع', 'الشركة المصنعة'],
+    model: ['model', 'part number', 'part no', 'part no.', 'model number', 'model no', 'الطراز', 'رقم القطعة'],
+    name: ['name', 'product name', 'description', 'الاسم', 'الوصف'],
+    notes: ['notes', 'note', 'ملاحظات'],
+    preferred: ['preferred', 'مفضل', 'مفضَّل']
+  };
+
+  async function renderProducts() {
+    setTitle(t('pd_title'));
+    const live = stillHere();
+    const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
+    root.replaceChildren(shell('products', el('section', { class: 'products-page', 'aria-labelledby': 'pd-h' },
+      el('h1', { id: 'pd-h', text: t('pd_title') }),
+      el('p', { class: 'lede', text: t('pd_intro') }),
+      slot)));
+    let data;
+    try { data = await loadProducts(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
+    if (!live()) return;
+    drawProducts(slot, data);
+  }
+
+  function drawProducts(slot, data) {
+    const list = data.products;
+    const q = el('input', { type: 'search', id: 'pd-q', dir: 'auto', placeholder: t('pd_search'), 'aria-label': t('pd_search') });
+    const sys = el('select', { id: 'pd-sys' }, el('option', { value: '', text: t('pd_all') }), cfg.scopes.map((s) => el('option', { value: s, text: L.scope(s) })));
+    const count = el('p', { class: 'count', 'aria-live': 'polite' });
+    const tableSlot = el('div');
+    const formSlot = el('div');
+    const msg = el('div');
+
+    function refresh(products) {
+      productCache = { products, canEdit: data.canEdit };
+      drawProducts(slot, productCache);
+    }
+
+    function draw() {
+      const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const found = list.filter((p) => (!sys.value || p.system === sys.value)
+        && words.every((w) => (p.maker + ' ' + p.model + ' ' + p.name + ' ' + p.category).toLowerCase().includes(w)))
+        .sort((a, b) => (b.preferred - a.preferred) || a.system.localeCompare(b.system) || a.maker.localeCompare(b.maker) || a.model.localeCompare(b.model));
+      count.textContent = t('pd_count', { n: found.length, total: list.length });
+      const shown = found.slice(0, PD_SHOW);
+      tableSlot.replaceChildren(found.length ? el('div', null,
+        el('div', { class: 'table-scroll' }, el('table', { class: 'register pd-table' },
+          el('thead', null, el('tr', null,
+            ['pd_col_system', 'pd_col_category', 'pd_col_maker', 'pd_col_model', 'pd_col_name', 'pd_col_pref'].map((h) => el('th', { scope: 'col', text: t(h) })),
+            data.canEdit ? el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: t('pd_edit') })) : null)),
+          el('tbody', null, shown.map((p) => el('tr', null,
+            el('td', { 'data-label': t('pd_col_system'), text: L.scope(p.system) }),
+            el('td', { 'data-label': t('pd_col_category'), dir: 'auto', text: p.category }),
+            el('td', { 'data-label': t('pd_col_maker'), dir: 'auto', text: p.maker }),
+            el('td', { 'data-label': t('pd_col_model'), class: 'pd-model' }, ltr(p.model)),
+            el('td', { 'data-label': t('pd_col_name'), dir: 'auto', text: p.name }),
+            el('td', { 'data-label': t('pd_col_pref') }, p.preferred ? el('span', { class: 'tag tag-done', text: t('pd_pref_yes') }) : ''),
+            data.canEdit ? el('td', { class: 'v-actions' },
+              el('button', { type: 'button', class: 'link', text: t('pd_edit'), onclick: () => editForm(p) }),
+              el('button', { type: 'button', class: 'link link-danger', text: t('pd_delete'), onclick: async () => {
+                if (!confirm(t('pd_delete_q', { name: p.maker + ' ' + p.model }))) return;
+                try { refresh(await api.deleteProducts([p.id])); say(t('pd_deleted')); } catch (err) { msg.replaceChildren(errorBox(err)); }
+              } })) : null))))),
+        found.length > PD_SHOW ? el('p', { class: 'hint', text: t('pd_more', { n: PD_SHOW }) }) : null)
+        : el('p', { class: 'empty', text: list.length ? t('no_match') : t('pd_none') }));
+    }
+
+    function editForm(p) {
+      const cur = p || { system: sys.value || cfg.scopes[0], category: '', maker: '', model: '', name: '', notes: '', preferred: false };
+      const fSys = el('select', { id: 'pf-sys' }, cfg.scopes.map((s) => el('option', { value: s, selected: s === cur.system, text: L.scope(s) })));
+      const inputs = {};
+      for (const k of ['category', 'maker', 'model', 'name', 'notes']) inputs[k] = el('input', { id: 'pf-' + k, dir: k === 'model' ? 'ltr' : 'auto', value: cur[k] || '', maxlength: { category: 80, maker: 60, model: 120, name: 300, notes: 500 }[k] });
+      const pref = el('input', { type: 'checkbox', id: 'pf-pref', checked: !!cur.preferred });
+      const fmsg = el('div');
+      const save = el('button', { type: 'submit', class: 'btn', text: t('pd_save') });
+      formSlot.replaceChildren(el('form', { class: 'pd-form', novalidate: true, onsubmit: async (e) => {
+        e.preventDefault();
+        const product = { id: p ? p.id : '', system: fSys.value, preferred: pref.checked };
+        for (const k of Object.keys(inputs)) product[k] = inputs[k].value.trim();
+        const c = A.cleanProduct(product);
+        if (c.error) { fmsg.replaceChildren(errorBox(new Error(t('e_product', { why: t(c.error) })))); return; }
+        save.disabled = true;
+        try { refresh(await api.saveProduct(product)); say(t('pd_saved')); } catch (err) { fmsg.replaceChildren(errorBox(err)); save.disabled = false; }
+      } },
+      el('h2', { text: p ? t('pd_edit_h') : t('pd_add_h') }),
+      el('div', { class: 'pd-grid' },
+        field('pf-sys', t('pd_col_system'), fSys),
+        field('pf-category', t('pd_col_category'), inputs.category),
+        field('pf-maker', t('pd_col_maker'), inputs.maker),
+        field('pf-model', t('pd_col_model'), inputs.model),
+        field('pf-name', t('pd_col_name'), inputs.name),
+        field('pf-notes', t('pd_col_notes'), inputs.notes, t('optional'))),
+      el('label', { class: 'check pd-pref' }, pref, el('span', { text: t('pd_pref_yes') })),
+      el('div', { class: 'send-row' }, save, el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => formSlot.replaceChildren(addButton()) })),
+      fmsg));
+      formSlot.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+      inputs.maker.focus({ preventScroll: true });
+    }
+    const addButton = () => el('p', null, el('button', { type: 'button', class: 'btn btn-quiet', text: t('pd_add_h'), onclick: () => editForm(null) }));
+
+    q.addEventListener('input', draw);
+    sys.addEventListener('change', draw);
+    slot.replaceChildren(
+      el('div', { class: 'filters' },
+        el('div', { class: 'filter-q' }, q),
+        el('div', { class: 'filter-f' }, el('label', { for: 'pd-sys', text: t('pd_system') }), sys),
+        count),
+      msg,
+      tableSlot,
+      data.canEdit ? el('div', { class: 'pd-edit' }, formSlot) : el('p', { class: 'hint pd-editors', text: t('pd_editors') }),
+      data.canEdit ? importBlock(list, refresh) : null);
+    if (data.canEdit) formSlot.replaceChildren(addButton());
+    draw();
+  }
+
+  function importBlock(current, refresh) {
+    const file = el('input', { type: 'file', id: 'imp-file', accept: '.xlsx,.csv,.txt' });
+    const paste = el('textarea', { id: 'imp-paste', rows: '5', dir: 'ltr', placeholder: 'System\tCategory\tMaker\tModel\tName\tNotes\tPreferred' });
+    const preview = el('div');
+    const msg = el('div');
+    let ready = [];
+
+    async function readFile() {
+      msg.replaceChildren();
+      preview.replaceChildren();
+      const f = file.files[0];
+      if (!f) return;
+      try {
+        const rows = /\.xlsx$/i.test(f.name) ? await readXlsx(f) : parseDelimited(await f.text());
+        show(rows);
+      } catch (err) {
+        msg.replaceChildren(errorBox(new Error(t('pd_bad_file'))));
+      }
+    }
+    file.addEventListener('change', readFile);
+
+    function show(rows) {
+      rows = rows.filter((r) => r.some((c) => String(c).trim()));
+      if (rows.length < 2) { msg.replaceChildren(errorBox(new Error(t('pd_no_rows')))); return; }
+      const head = rows[0].map((h) => String(h).trim().toLowerCase());
+      const col = {};
+      for (const [k, names] of Object.entries(COLS)) col[k] = head.findIndex((h) => names.includes(h));
+      const missing = ['system', 'maker', 'model'].filter((k) => col[k] < 0);
+      if (missing.length) { msg.replaceChildren(errorBox(new Error(t('pd_missing_cols', { list: missing.map((k) => t('pd_col_' + k)).join(', ') })))); return; }
+      const problems = [];
+      ready = [];
+      const seen = new Set();
+      rows.slice(1).forEach((r, i) => {
+        const raw = { row: i + 2 };
+        for (const k of Object.keys(COLS)) raw[k] = col[k] >= 0 ? String(r[col[k]] == null ? '' : r[col[k]]) : '';
+        const c = A.cleanProduct(raw);
+        if (c.error) { problems.push({ row: raw.row, why: c.error }); return; }
+        const key = (c.product.maker + '|' + c.product.model).toLowerCase();
+        if (seen.has(key)) { problems.push({ row: raw.row, why: 'p_twice' }); return; }
+        seen.add(key);
+        ready.push(Object.assign({ row: raw.row }, c.product));
+      });
+      const mode = el('fieldset', { class: 'radios' }, el('legend', { text: t('pd_mode') }),
+        el('label', { class: 'check' }, el('input', { type: 'radio', name: 'imp-mode', value: 'add', checked: true }), el('span', { text: t('pd_mode_add') })),
+        el('label', { class: 'check' }, el('input', { type: 'radio', name: 'imp-mode', value: 'replace' }), el('span', { text: t('pd_mode_replace') })));
+      const progress = progressBar();
+      const go = el('button', { type: 'button', class: 'btn', text: t('pd_import_btn', { n: ready.length }), disabled: !ready.length });
+      go.addEventListener('click', async () => {
+        const m = mode.querySelector('input:checked').value;
+        if (m === 'replace' && !confirm(t('pd_replace_q', { n: current.length, m: ready.length }))) return;
+        go.disabled = true;
+        try {
+          const r = await api.importProducts(ready, m, (a, b) => progress.set(a, b, t('pd_importing', { a, b })));
+          progress.done();
+          const products = (await api.listProducts()).products;
+          refresh(products);
+          const out = document.getElementById('imp-result');
+          if (out) {
+            out.replaceChildren(el('div', { class: 'ok', role: 'status' },
+              el('p', { text: t('pd_imported', { added: r.added, updated: r.updated, skipped: r.skippedCount }) }),
+              r.skipped.length ? el('ul', null, r.skipped.slice(0, 20).map((s) => el('li', { text: t('pd_row', { row: s.row, why: t(s.why) }) }))) : null));
+          }
+        } catch (err) {
+          progress.done();
+          msg.replaceChildren(errorBox(err));
+          go.disabled = false;
+        }
+      });
+      preview.replaceChildren(el('div', { class: 'imp-preview' },
+        el('p', { class: 'imp-sum', text: t('pd_preview', { n: rows.length - 1, ok: ready.length, bad: problems.length }) }),
+        problems.length ? el('ul', { class: 'problems' },
+          problems.slice(0, 10).map((p) => el('li', { text: t('pd_row', { row: p.row, why: t(p.why) }) })),
+          problems.length > 10 ? el('li', { text: t('pd_more_problems', { n: problems.length - 10 }) }) : null) : null,
+        ready.length ? el('div', { class: 'boq-wrap imp-table' }, el('table', { class: 'boq' },
+          el('thead', null, el('tr', null, ['pd_col_system', 'pd_col_category', 'pd_col_maker', 'pd_col_model', 'pd_col_name', 'pd_col_pref'].map((h) => el('th', { scope: 'col', text: t(h) })))),
+          el('tbody', null, ready.slice(0, 8).map((p) => el('tr', null,
+            el('td', { text: L.scope(p.system) }), el('td', { dir: 'auto', text: p.category }), el('td', { dir: 'auto', text: p.maker }),
+            el('td', { dir: 'ltr', text: p.model }), el('td', { dir: 'auto', text: p.name }), el('td', { text: p.preferred ? t('pd_pref_yes') : '' })))))) : null,
+        mode,
+        el('div', { class: 'send-row' }, go, progress.node)));
+    }
+
+    function template() {
+      const lines = [
+        ['System', 'Category', 'Maker', 'Model', 'Name', 'Notes', 'Preferred'],
+        ['CCTV', 'IP CAMERA', 'Example maker', 'EX-1234', 'Fixed dome camera, 4 MP', '', 'yes'],
+        ['AV', 'Speaker', 'Example maker', 'EX-C6', 'Ceiling speaker, 6.5 inch', '', '']
+      ];
+      const csv = lines.map((r) => r.map((c) => (/[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c)).join(',')).join('\r\n');
+      saveBlob(new Blob(['﻿' + csv], { type: 'text/csv' }), 'Product list template.csv');
+    }
+
+    return el('section', { class: 'block import', 'aria-labelledby': 'imp-h' },
+      el('h2', { id: 'imp-h', text: t('pd_import_h') }),
+      el('ol', { class: 'import-steps' }, L.get('pd_import_steps').map((s) => el('li', { text: s }))),
+      el('p', { class: 'hint' }, t('pd_systems_are'), ' ', el('span', { dir: 'ltr', text: cfg.scopes.join(', ') })),
+      el('p', null, el('button', { type: 'button', class: 'btn btn-quiet', text: t('pd_template'), onclick: template })),
+      el('div', { class: 'imp-grid' },
+        field('imp-file', t('pd_file'), file),
+        el('div', { class: 'field' },
+          el('label', { for: 'imp-paste', text: t('pd_paste') }), paste,
+          el('p', null, el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('pd_read'), onclick: () => { msg.replaceChildren(); show(parseDelimited(paste.value)); } })))),
+      msg, preview,
+      el('div', { id: 'imp-result' }));
+  }
+
+  // Rows from CSV, or from cells copied out of Excel (tab separated).
+  function parseDelimited(text) {
+    text = String(text || '').replace(/^﻿/, '');
+    const firstLine = text.split(/\r?\n/)[0] || '';
+    const counts = { '\t': (firstLine.match(/\t/g) || []).length, ',': (firstLine.match(/,/g) || []).length, ';': (firstLine.match(/;/g) || []).length };
+    const sep = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (c === '"') quoted = false;
+        else cell += c;
+      } else if (c === '"' && cell === '') quoted = true;
+      else if (c === sep) { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+
+  // Reads the first sheet of an .xlsx file in the browser. Nothing is uploaded to read it.
+  async function readXlsx(file) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('no zip reader');
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const view = new DataView(buf.buffer);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('not a zip');
+    const entries = {};
+    let p = view.getUint32(eocd + 16, true);
+    const n = view.getUint16(eocd + 10, true);
+    const dec = new TextDecoder();
+    for (let k = 0; k < n; k++) {
+      if (view.getUint32(p, true) !== 0x02014b50) break;
+      const method = view.getUint16(p + 10, true);
+      const csize = view.getUint32(p + 20, true);
+      const nameLen = view.getUint16(p + 28, true);
+      const extraLen = view.getUint16(p + 30, true);
+      const commentLen = view.getUint16(p + 32, true);
+      const local = view.getUint32(p + 42, true);
+      const name = dec.decode(buf.subarray(p + 46, p + 46 + nameLen));
+      entries[name] = { method, csize, local };
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    async function text(name) {
+      const e = entries[name];
+      if (!e) return null;
+      const start = e.local + 30 + view.getUint16(e.local + 26, true) + view.getUint16(e.local + 28, true);
+      const data = buf.subarray(start, start + e.csize);
+      if (e.method === 0) return dec.decode(data);
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Response(stream).text();
+    }
+    const xml = (s) => new DOMParser().parseFromString(s, 'application/xml');
+    const wb = xml(await text('xl/workbook.xml'));
+    const firstSheet = wb.getElementsByTagName('sheet')[0];
+    const rid = firstSheet.getAttribute('r:id') || firstSheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    let target = 'worksheets/sheet1.xml';
+    const rels = await text('xl/_rels/workbook.xml.rels');
+    if (rels) {
+      for (const r of xml(rels).getElementsByTagName('Relationship')) if (r.getAttribute('Id') === rid) target = r.getAttribute('Target');
+    }
+    const path = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
+    const shared = [];
+    const ss = await text('xl/sharedStrings.xml');
+    if (ss) for (const si of xml(ss).getElementsByTagName('si')) shared.push([...si.getElementsByTagName('t')].map((x) => x.textContent).join(''));
+    const sheet = xml(await text(path));
+    const rows = [];
+    const colIndex = (ref) => {
+      const letters = ref.replace(/\d+/g, '');
+      let c = 0;
+      for (const ch of letters) c = c * 26 + (ch.charCodeAt(0) - 64);
+      return c - 1;
+    };
+    for (const r of sheet.getElementsByTagName('row')) {
+      const out = [];
+      for (const c of r.getElementsByTagName('c')) {
+        const type = c.getAttribute('t');
+        const v = c.getElementsByTagName('v')[0];
+        let value = '';
+        if (type === 's') value = shared[Number(v && v.textContent)] || '';
+        else if (type === 'inlineStr') value = [...c.getElementsByTagName('t')].map((x) => x.textContent).join('');
+        else value = v ? v.textContent : '';
+        out[colIndex(c.getAttribute('r') || '')] = value;
+      }
+      rows.push(Array.from(out, (x) => (x == null ? '' : x)));
+    }
+    return rows;
+  }
+
   // ---------- reviewer queue ----------
 
   async function renderCheck() {
     if (!user.reviewer) { location.hash = '#/'; return; }
     setTitle(t('check_title'));
+    const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
     root.replaceChildren(shell('check', el('section', { class: 'block', 'aria-labelledby': 'c-h' },
       el('h1', { id: 'c-h', text: t('check_title') }),
-      el('p', { class: 'hint', text: t('check_hint') }), slot)));
+      el('p', { class: 'hint lede-hint', text: t('check_hint') }), slot)));
     try {
       const jobs = (await api.listJobs()).filter((j) => j.status === 'checking');
-      slot.replaceChildren(jobs.length ? jobTable(jobs) : el('p', { class: 'empty', text: t('check_none') }));
-    } catch (err) { slot.replaceChildren(errorBox(err)); }
+      if (live()) slot.replaceChildren(jobs.length ? jobTable(jobs) : el('p', { class: 'empty', text: t('check_none') }));
+    } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); }
   }
 
   // ---------- records ----------
 
   async function renderRecords() {
     setTitle(t('rec_title'));
+    const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
-    root.replaceChildren(shell('records', el('section', { class: 'block', 'aria-labelledby': 'rec-h' },
-      el('h1', { id: 'rec-h', text: t('rec_title') }),
-      el('p', { class: 'hint', text: t('rec_hint') }), slot)));
+    const accSlot = el('div');
+    root.replaceChildren(shell('records',
+      el('section', { class: 'block', 'aria-labelledby': 'rec-h' },
+        el('h1', { id: 'rec-h', text: t('rec_title') }),
+        el('p', { class: 'hint lede-hint', text: t('rec_hint') }), slot),
+      accSlot));
     try {
       const recs = await api.listRecords();
-      const head = ['col_job', 'col_project', 'col_sent_by', 'col_sent', 'col_confirmed', 'col_deleted', 'col_summary'];
+      if (!live()) return;
+      const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_confirmed', 'col_deleted', 'col_summary'];
       slot.replaceChildren(recs.length ? el('table', { class: 'register' },
         el('thead', null, el('tr', null, head.map((h) => el('th', { scope: 'col', text: t(h) })))),
         el('tbody', null, recs.map((r) => el('tr', null,
-          el('td', { class: 'num', 'data-label': t('col_job') }, ltr(r.id)),
+          el('td', { class: 'num', 'data-label': t('col_project_no') }, ltr(r.id)),
           el('td', { class: 'proj', 'data-label': t('col_project') }, el('bdi', { text: r.project })),
           el('td', { 'data-label': t('col_sent_by') }, ltr(shortName(r.sentBy))),
-          el('td', { 'data-label': t('col_sent'), text: fmtShort(r.sentOn) }),
+          el('td', { 'data-label': t('col_date'), text: fmtShort(r.sentOn) }),
           el('td', { 'data-label': t('col_confirmed'), text: r.confirmedOn ? fmtShort(r.confirmedOn) : t('rec_unconfirmed') }),
           el('td', { 'data-label': t('col_deleted'), text: fmtShort(r.deletedOn) }),
           el('td', { 'data-label': t('col_summary') }, el('details', { class: 'summary' }, el('summary', { text: t('rec_read') }), el('pre', { dir: 'auto', text: r.summary }))))))) : el('p', { class: 'empty', text: t('rec_none') }));
-    } catch (err) { slot.replaceChildren(errorBox(err)); }
+    } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); }
+    if (!user.reviewer) return;
+    try {
+      const acc = await api.accuracy();
+      if (!live()) return;
+      const rowFor = (label, x) => el('tr', null,
+        el('th', { scope: 'row', 'data-label': t('acc_system'), text: label }),
+        el('td', { class: 'n', 'data-label': t('acc_projects'), text: String(x.projects) }),
+        el('td', { class: 'n', 'data-label': t('acc_lines'), text: String(x.lines) }),
+        el('td', { class: 'n', 'data-label': t('acc_changed'), text: String(x.changed) }),
+        el('td', { class: 'n', 'data-label': t('acc_kept'), text: x.lines ? Math.round(((x.lines - x.changed) / x.lines) * 100) + '%' : '' }));
+      accSlot.replaceChildren(el('section', { class: 'block', 'aria-labelledby': 'acc-h' },
+        el('h2', { id: 'acc-h', text: t('acc_h') }),
+        el('p', { class: 'hint lede-hint', text: t('acc_intro') }),
+        acc.all.projects ? el('table', { class: 'register acc' },
+          el('thead', null, el('tr', null, ['acc_system', 'acc_projects', 'acc_lines', 'acc_changed', 'acc_kept'].map((h) => el('th', { scope: 'col', text: t(h) })))),
+          el('tbody', null, acc.bySystem.map((x) => rowFor(L.scope(x.system), x)), rowFor(t('acc_all'), acc.all))) : el('p', { class: 'empty', text: t('acc_none') }),
+        el('p', { class: 'fine', text: t('acc_note') })));
+    } catch (err) { if (live()) accSlot.replaceChildren(errorBox(err)); }
   }
 
   // ---------- routing ----------
 
   function render() {
+    seq++;
     const h = route();
+    if (!h.startsWith('/job/') || !h.includes('/v/')) {
+      if (!h.startsWith('/shared/')) forgetPages();
+    }
     if (!user) {
-      if (h === '/terms') renderTerms(); else renderHome();
+      if (h === '/terms') renderTerms();
+      else if (h === '/guide') renderGuide();
+      else if (h === '/shared' || h.startsWith('/shared/')) renderGuestSignIn();
+      else renderHome();
+    } else if (user.guest) {
+      const m = h.match(/^\/shared\/([A-Za-z0-9]+)$/);
+      if (h === '/terms') renderTerms();
+      else if (m) renderGuestView(m[1]);
+      else if (h !== '/shared') location.replace('#/shared');
+      else renderGuestList();
     } else if (h === '/terms') renderTerms();
+    else if (h === '/guide') renderGuide();
     else if (needsDetails()) renderDetails();
     else {
-      const m = h.match(/^\/job\/([A-Za-z0-9-]+)$/);
-      if (m) renderJob(m[1]);
+      let m;
+      if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)$/))) renderViewer(m[1], Number(m[2]));
+      else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)$/))) renderJob(m[1]);
+      else if (h === '/new') renderNew();
       else if (h === '/check') renderCheck();
       else if (h === '/records') renderRecords();
+      else if (h === '/products') renderProducts();
       else if (h === '/about') renderHome();
       else if (h === '/profile') renderDetails();
-      else renderJobs();
+      else renderProjects();
     }
     window.scrollTo(0, 0);
   }
 
   window.addEventListener('hashchange', render);
   window.addEventListener('takeoff:signedout', () => {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
-    if (user) showSignInError(new Error(t('e_signed_out')));
+    const wasGuest = user && user.guest;
+    clearSession();
+    if (user) showSignInError(new Error(t('e_signed_out')), wasGuest);
+  });
+  // Signing out in another tab signs this tab out too, when the sign-in was kept on this device.
+  window.addEventListener('storage', (e) => {
+    if (e.key === SESSION_KEY && !e.newValue && user && user.remember) { endSession(); render(); }
   });
 
   const saved = loadSession();

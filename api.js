@@ -1,9 +1,10 @@
-// Data layer. Demo mode keeps example jobs in this browser only.
-// Remote mode talks to the Workspace backend set in config.js.
+// Data layer. Demo mode keeps example projects in this browser only.
+// Live mode talks to the Workspace backend set in config.js.
 (function () {
   const cfg = window.APP_CONFIG;
   const DAY = 86400000;
-  const KEY = 'countcore-takeoff-demo-3';
+  const KEY = 'countcore-takeoff-demo-4';
+  const IMPORT_BATCH = 1000;
 
   const clone = (v) => JSON.parse(JSON.stringify(v));
   // Errors carry a text key so the page can show them in the visitor's language.
@@ -13,114 +14,331 @@
     e.params = params || {};
     return e;
   }
-  const wait = (v, ms) => new Promise((r) => setTimeout(() => r(clone(v)), ms || 150));
+  const wait = (v, ms) => new Promise((r) => setTimeout(() => r(v === undefined ? v : clone(v)), ms || 120));
   const iso = (t) => new Date(t).toISOString();
+  const endOfDay = (ymd) => new Date(ymd + 'T23:59:59').toISOString();
+  const todayIso = () => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+  const dayIso = (t) => {
+    const d = new Date(t);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  };
+
+  function bytesOf(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  // Same rule as the backend.
+  const isEmail = (s) => String(s || '').length <= 254 && /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(s || ''));
+  const companyEmail = (s) => String(s || '').toLowerCase().endsWith('@' + cfg.allowedDomain);
+
+  // ---------------------------------------------------------------------------------------------
+  // Demo data. Every name, product and number here is an example.
 
   function seed() {
     const now = Date.now();
-    const me = 'demo.user@datacore.com.sa';
-    const file = (name, size) => ({ name, size });
+    const me = 'demo.user@' + cfg.allowedDomain;
+    const omar = 'omar.example@' + cfg.allowedDomain;
+    const sara = 'sara.example@' + cfg.allowedDomain;
+    const f = (name, size, kind) => ({ name, size, kind: kind || 'drawing' });
+    const out = (name, size) => ({ name, size });
+    const P = (system, category, maker, model, name, preferred) => ({ system, category, maker, model, name, notes: '', preferred: !!preferred });
+
+    const depotBoq = {
+      sheets: [
+        { name: 'BOQ', rows: [
+          ['North depot warehouse', '', '', ''],
+          ['Item', 'Description', 'Unit', 'Qty'],
+          ['1', 'CCTV', '', ''],
+          ['1.1', 'Fixed dome camera, indoor', 'No.', '38'],
+          ['1.2', 'Bullet camera, outdoor', 'No.', '22'],
+          ['1.3', 'PTZ camera', 'No.', '2'],
+          ['1.4', 'Network video recorder, 64 channel', 'No.', '1'],
+          ['2', 'Access control', '', ''],
+          ['2.1', 'Card reader', 'No.', '14'],
+          ['2.2', 'Door controller, 2 door', 'No.', '7'],
+          ['2.3', 'Magnetic lock', 'No.', '14'],
+          ['2.4', 'Exit button', 'No.', '14']
+        ] },
+        { name: 'Calls made', rows: [
+          ['No.', 'Call'],
+          ['1', 'Cameras on the yard poles counted from the site plan only.'],
+          ['2', 'Doors marked ACS on the ground floor plan but missing from the door schedule are counted.'],
+          ['3', 'The PTZ symbol is not in the legend and is read as a PTZ camera.']
+        ] }
+      ],
+      lines: 8
+    };
+    const palmBoq = {
+      sheets: [{ name: 'BOQ', rows: [
+        ['Palm court offices', '', '', ''],
+        ['Item', 'Description', 'Unit', 'Qty'],
+        ['1', 'Data and voice', '', ''],
+        ['1.1', 'Data outlet, single', 'No.', '186'],
+        ['1.2', 'Data outlet, double', 'No.', '44'],
+        ['1.3', 'Wireless access point outlet', 'No.', '31'],
+        ['2', 'CCTV', '', ''],
+        ['2.1', 'Fixed dome camera', 'No.', '26'],
+        ['3', 'AV, meeting rooms', '', ''],
+        ['3.1', 'Display, 75 inch', 'No.', '6'],
+        ['3.2', 'Display, 86 inch', 'No.', '2'],
+        ['3.3', 'Ceiling speaker', 'No.', '24'],
+        ['3.4', 'Ceiling microphone', 'No.', '8'],
+        ['3.5', 'Touch panel', 'No.', '8'],
+        ['3.6', 'Table box', 'No.', '8'],
+        ['3.7', 'Room booking panel', 'No.', '8']
+      ] }],
+      lines: 12
+    };
+    const harbourBoq = {
+      sheets: [{ name: 'BOQ', rows: [
+        ['Harbour view tower', '', '', ''],
+        ['Item', 'Description', 'Unit', 'Qty'],
+        ['1.1', 'Data outlet', 'No.', '412'],
+        ['1.2', 'Rack, 42U', 'No.', '9'],
+        ['2.1', 'Wireless access point', 'No.', '64'],
+        ['3.1', 'Fixed dome camera', 'No.', '58'],
+        ['4.1', 'Card reader', 'No.', '36']
+      ] }],
+      lines: 5
+    };
+
     return {
-      seq: 143,
+      seq: 144,
       profiles: {},
+      log: [
+        { at: iso(now - 24 * DAY), email: me, action: 'download', job: 'DC-0141', detail: 'zip North depot V1 all files.zip' },
+        { at: iso(now - 9 * DAY), email: 'partner@example.com', action: 'guest download', job: 'DC-0141', detail: 'file North depot BOQ v1.xlsx' },
+        { at: iso(now - 10 * DAY), email: omar, action: 'shared', job: 'DC-0141', detail: 'partner@example.com' }
+      ],
+      shares: [
+        {
+          id: 'sdemo0001', job: 'DC-0141', email: 'partner@example.com', v: -1,
+          parts: { input: [], files: [], boq: true, drawings: true, zip: false },
+          expires: endOfDay(dayIso(now + 20 * DAY)), by: omar, on: iso(now - 10 * DAY), revoked: '', note: 'For the cable schedule.'
+        }
+      ],
+      products: [
+        P('Data and voice', 'UTP CABLE', 'Example Cabling', 'EXC-6A-305', 'Cat 6A U/FTP cable, 305 m box', true),
+        P('Data and voice', 'UTP CABLE', 'Sample Wire', 'SW-C6-305', 'Cat 6 U/UTP cable, 305 m box'),
+        P('Data and voice', 'RJ45 MODULE (JACK)', 'Example Cabling', 'EXC-J6A', 'Cat 6A RJ45 jack', true),
+        P('Data and voice', 'Faceplate', 'Example Cabling', 'EXC-FP2', 'Faceplate, 2 port', true),
+        P('Data and voice', 'UTP PATCHPANEL', 'Example Cabling', 'EXC-PP24', 'Patch panel, 24 port, Cat 6A', true),
+        P('Data and voice', 'UTP PATCHPANEL', 'Example Cabling', 'EXC-PP48', 'Patch panel, 48 port, Cat 6A'),
+        P('Data and voice', 'NETWORK CABINET', 'Sample Racks', 'SR-42U-800', 'Floor cabinet, 42U, 800 x 1000'),
+        P('Data and voice', 'Network Switch', 'Example Networks', 'EN-48P', 'Access switch, 48 port PoE+', true),
+        P('Data and voice', 'Network Switch', 'Example Networks', 'EN-24P', 'Access switch, 24 port PoE+', true),
+        P('Data and voice', 'MULTI MODE FIBER OPTIC CABLE', 'Example Cabling', 'EXC-OM4-12', 'Fibre cable, 12 core OM4'),
+        P('Wi-Fi', 'ACCESS POINT', 'Example Networks', 'EN-AP7', 'Indoor access point, Wi-Fi 7', true),
+        P('Wi-Fi', 'ACCESS POINT', 'Example Networks', 'EN-AP6E-O', 'Outdoor access point, Wi-Fi 6E'),
+        P('Wi-Fi', 'WAP Controller', 'Example Networks', 'EN-WLC', 'Wireless controller, 512 access points'),
+        P('CCTV', 'IP CAMERA', 'Example Vision', 'EV-D4', 'Fixed dome camera, 4 MP', true),
+        P('CCTV', 'IP CAMERA', 'Example Vision', 'EV-B8', 'Bullet camera, 8 MP'),
+        P('CCTV', 'IP CAMERA', 'Example Vision', 'EV-PTZ25', 'PTZ camera, 25x zoom'),
+        P('CCTV', 'Network Video Recorder (NVR)', 'Example Vision', 'EV-NVR64', 'Network video recorder, 64 channel', true),
+        P('CCTV', 'HARD DISK', 'Sample Storage', 'SS-12T', 'Surveillance disk, 12 TB'),
+        P('CCTV', 'Video Management System (VMS)', 'Example Vision', 'EV-VMS', 'Video management licence, per camera'),
+        P('Access control', 'ACS CONTROLLER', 'Example Access', 'EA-C2', 'Door controller, 2 door', true),
+        P('Access control', 'CARD READER', 'Example Access', 'EA-R10', 'Card and mobile reader', true),
+        P('Access control', 'Magnetic Lock', 'Example Access', 'EA-ML600', 'Magnetic lock, 600 lb'),
+        P('AV', 'Displays', 'Example Display', 'ED-75', 'Display, 75 inch, 4K', true),
+        P('AV', 'Displays', 'Example Display', 'ED-86', 'Display, 86 inch, 4K'),
+        P('AV', 'Projector', 'Example Display', 'ED-PJ7', 'Laser projector, 7000 lumen'),
+        P('AV', 'Presentation System', 'Example AV', 'EAV-PS4', 'Presentation switcher, 4 input', true),
+        P('AV', 'Extenders', 'Example AV', 'EAV-TX100', 'HDBaseT transmitter'),
+        P('AV', 'Control Processor', 'Example AV', 'EAV-CP4', 'Control processor', true),
+        P('AV', 'Touch Panel Controllers', 'Example AV', 'EAV-TP10', 'Touch panel, 10 inch', true),
+        P('AV', 'DSP', 'Example Audio', 'EAU-DSP12', 'Audio DSP, 12 in, 8 out', true),
+        P('AV', 'Amplifier', 'Example Audio', 'EAU-A4', 'Amplifier, 4 channel'),
+        P('AV', 'Speaker', 'Example Audio', 'EAU-C6', 'Ceiling speaker, 6.5 inch', true),
+        P('AV', 'Mic', 'Example Audio', 'EAU-CM1', 'Ceiling array microphone'),
+        P('AV', 'Video Conferencing System', 'Example AV', 'EAV-VC1', 'Meeting room video bar'),
+        P('AV', 'AV Camera', 'Example AV', 'EAV-CAM12', 'Conference camera, 12x PTZ'),
+        P('AV', 'Wireless content sharing', 'Example AV', 'EAV-WS1', 'Wireless presentation gateway'),
+        P('AV', 'Cable Cubby', 'Example AV', 'EAV-TB3', 'Table box, 3 module'),
+        P('AV', 'Room Booking/Scheduling', 'Example AV', 'EAV-RB10', 'Room booking panel, 10 inch'),
+        P('Intercom', 'Intercom', 'Example Access', 'EA-IC1', 'IP door station'),
+        P('Public address', 'Speaker', 'Example Audio', 'EAU-PA6', 'PA ceiling speaker, 6 W'),
+        P('Nurse call', 'Nurse call', 'Sample Care', 'SC-NC1', 'Bedside call unit'),
+        P('Fire alarm', 'Detector', 'Sample Safety', 'SF-D1', 'Addressable smoke detector'),
+        P('Parking guidance', 'Sensor', 'Sample Parking', 'SP-U1', 'Ultrasonic bay sensor')
+      ].map((p, i) => Object.assign({ id: 'pd' + String(i + 1).padStart(4, '0'), by: me, on: iso(now - 40 * DAY) }, p)),
       jobs: [
         {
-          id: 'DC-0142', project: 'Riverside clinic', client: 'Example consultant',
-          sentBy: me, team: ['sara.example@datacore.com.sa'], sentOn: iso(now - 1 * DAY), due: iso(now + 6 * DAY),
-          scope: ['Data and voice', 'Wi-Fi', 'Nurse call'], specs: { cableRun: 90, panelPorts: 48 },
+          id: 'DC-0143', project: 'Bayside conference centre', client: 'Example consultant', dateGiven: dayIso(now - 1 * DAY),
+          sentBy: me, team: [sara], sentOn: iso(now - 0.6 * DAY), due: iso(now + 9 * DAY),
+          scope: ['AV', 'Data and voice'], specs: { displaySize: 86, speakerSpacing: 3 },
+          products: { 'av-control': { maker: 'Example AV', model: '' }, 'av-dsp': { maker: 'Example Audio', model: 'EAU-DSP12' } },
+          notes: 'AV rooms: ballroom, 2 boardrooms and 9 meeting rooms. The room data sheets list the equipment per room.',
+          status: 'counting',
+          files: [f('Bayside IFC drawings.zip', 268000000), f('Room data sheets.pdf', 3400000, 'document'), f('AV specification.pdf', 1900000, 'document')],
+          versions: [], questions: [], issues: [], keepForTesting: false,
+          activity: [
+            { at: iso(now - 0.6 * DAY), kind: 'sent', by: me, date: dayIso(now - 1 * DAY) },
+            { at: iso(now - 0.4 * DAY), kind: 'counting' }
+          ]
+        },
+        {
+          id: 'DC-0142', project: 'Riverside clinic', client: 'Example consultant', dateGiven: dayIso(now - 1 * DAY),
+          sentBy: me, team: [sara], sentOn: iso(now - 1 * DAY), due: iso(now + 6 * DAY),
+          scope: ['Data and voice', 'Wi-Fi', 'Nurse call'], specs: { cableRun: 90, panelPorts: 48 }, products: {},
           notes: 'Ground and first floor only. The client wants one Wi-Fi outlet per room.',
-          status: 'questions', files: [file('Riverside clinic drawings.zip', 182400000)],
+          status: 'questions', files: [f('Riverside clinic drawings.zip', 182400000), f('Riverside RFP.pdf', 2600000, 'document')],
           versions: [],
           questions: [
-            { id: 'q1', text: 'Sheets E-201 and E-201A show the same floor. Count only E-201A, the later revision?', answer: '' },
-            { id: 'q2', text: 'The legend has no symbol for the triangle at the nurse stations. Is it a nurse call master station?', answer: '' }
+            { id: 'q1', text: 'Sheets E-201 and E-201A show the same floor. Count only E-201A, the later revision?', answer: '', answerDate: '' },
+            { id: 'q2', text: 'The legend has no symbol for the triangle at the nurse stations. Is it a nurse call master station?', answer: '', answerDate: '' }
           ],
-          issues: [],
+          issues: [], keepForTesting: false,
           activity: [
-            { at: iso(now - 1 * DAY), kind: 'sent', by: me },
+            { at: iso(now - 1 * DAY), kind: 'sent', by: me, date: dayIso(now - 1 * DAY) },
             { at: iso(now - 0.9 * DAY), kind: 'counting' },
             { at: iso(now - 0.5 * DAY), kind: 'questions', n: 2 }
           ]
         },
         {
-          id: 'DC-0141', project: 'North depot warehouse', client: '',
-          sentBy: 'omar.example@datacore.com.sa', team: [me], sentOn: iso(now - 27 * DAY), due: iso(now - 24 * DAY),
+          id: 'DC-0141', project: 'North depot warehouse', client: '', dateGiven: dayIso(now - 27 * DAY),
+          sentBy: omar, team: [me], sentOn: iso(now - 27 * DAY), due: iso(now - 24 * DAY),
           scope: ['CCTV', 'Access control'], specs: { recordDays: 30 },
-          notes: '',
-          status: 'ready', releasedOn: iso(now - 25 * DAY), files: [file('Depot CCTV layouts.pdf', 24800000), file('Depot ACS layouts.pdf', 19100000)],
+          products: { ipcam: { maker: 'Example Vision', model: 'EV-D4' } }, notes: '',
+          status: 'ready', releasedOn: iso(now - 25 * DAY),
+          files: [f('Depot CCTV layouts.pdf', 24800000), f('Depot ACS layouts.pdf', 19100000)],
           versions: [
             {
               v: 1, issuedOn: iso(now - 25 * DAY), note: 'First issue. 3 calls made, listed in the takeoff notes.',
-              files: [file('North depot BOQ v1.xlsx', 86000), file('North depot completed drawings v1.zip', 41200000), file('North depot takeoff notes v1.pdf', 210000)]
+              files: [out('North depot BOQ v1.xlsx', 86000), out('North depot completed drawings v1.pdf', 41200000), out('North depot takeoff notes v1.pdf', 210000)],
+              zip: out('North depot V1 all files.zip', 40100000), pageCount: 3, lines: 8,
+              boq: true, preview: depotBoq,
+              pages: [
+                { name: 'page-001.jpg', label: 'CCTV-101 Ground floor', w: 1600, h: 1131 },
+                { name: 'page-002.jpg', label: 'CCTV-102 Yard', w: 1600, h: 1131 },
+                { name: 'page-003.jpg', label: 'ACS-101 Ground floor', w: 1600, h: 1131 }
+              ]
             }
           ],
-          questions: [],
-          issues: [],
+          questions: [], issues: [], keepForTesting: false,
           activity: [
-            { at: iso(now - 27 * DAY), kind: 'sent', by: 'omar.example@datacore.com.sa' },
+            { at: iso(now - 27 * DAY), kind: 'sent', by: omar, date: dayIso(now - 27 * DAY) },
             { at: iso(now - 26.5 * DAY), kind: 'counting' },
             { at: iso(now - 25.2 * DAY), kind: 'ready', v: 1 },
-            { at: iso(now - 25 * DAY), kind: 'released', v: 1 }
+            { at: iso(now - 25 * DAY), kind: 'released', v: 1 },
+            { at: iso(now - 10 * DAY), kind: 'shared', by: omar, to: 'partner@example.com', v: -1 }
           ]
         },
         {
-          id: 'DC-0140', project: 'Palm court offices', client: 'Example developer',
+          id: 'DC-0140', project: 'Palm court offices', client: 'Example developer', dateGiven: dayIso(now - 2 * DAY),
           sentBy: me, team: [], sentOn: iso(now - 2 * DAY), due: iso(now + 5 * DAY),
-          scope: ['Data and voice', 'CCTV', 'AV'], specs: {},
+          scope: ['Data and voice', 'CCTV', 'AV'], specs: {}, products: {},
           notes: 'Use the client BOQ format if possible.',
-          status: 'checking', files: [file('Palm court IFC set.zip', 349000000), file('Client BOQ.xlsx', 120000)],
+          status: 'checking', files: [f('Palm court IFC set.zip', 349000000), f('Client BOQ.xlsx', 120000, 'document')],
           versions: [
             {
               v: 1, issuedOn: iso(now - 0.2 * DAY), note: 'Waiting for a check before release.',
-              files: [file('Palm court BOQ v1.xlsx', 94000), file('Palm court completed drawings v1.zip', 96000000), file('Palm court takeoff notes v1.pdf', 180000)]
+              files: [out('Palm court BOQ v1.xlsx', 94000), out('Palm court completed drawings v1.pdf', 96000000), out('Palm court takeoff notes v1.pdf', 180000)],
+              zip: out('Palm court V1 all files.zip', 93000000), pageCount: 2, lines: 12,
+              boq: true, preview: palmBoq,
+              pages: [
+                { name: 'page-001.jpg', label: 'E-101 Level 1 data', w: 1600, h: 1131 },
+                { name: 'page-002.jpg', label: 'AV-201 Meeting rooms', w: 1600, h: 1131 }
+              ]
             }
           ],
-          questions: [], issues: [],
+          questions: [], issues: [], keepForTesting: false,
           activity: [
-            { at: iso(now - 2 * DAY), kind: 'sent', by: me },
+            { at: iso(now - 2 * DAY), kind: 'sent', by: me, date: dayIso(now - 2 * DAY) },
             { at: iso(now - 1.8 * DAY), kind: 'counting' },
             { at: iso(now - 0.2 * DAY), kind: 'ready', v: 1 }
           ]
         },
         {
-          id: 'DC-0139', project: 'Harbour view tower', client: '',
+          id: 'DC-0139', project: 'Harbour view tower', client: '', dateGiven: dayIso(now - 10 * DAY),
           sentBy: me, team: [], sentOn: iso(now - 9 * DAY), due: iso(now - 4 * DAY),
-          scope: ['Data and voice', 'Wi-Fi', 'CCTV', 'Access control'], specs: {},
+          scope: ['Data and voice', 'Wi-Fi', 'CCTV', 'Access control'], specs: {}, products: {},
           notes: '',
-          status: 'confirmed', confirmedOn: iso(now - 2 * DAY), deleteOn: iso(now + (cfg.deleteAfterDays - 2) * DAY),
-          files: [file('Harbour view drawings.zip', 507000000)],
+          status: 'confirmed', confirmedOn: iso(now - 2 * DAY), confirmDate: dayIso(now - 2 * DAY), confirmedBy: me,
+          deleteOn: iso(now + (cfg.deleteAfterDays - 2) * DAY),
+          files: [f('Harbour view drawings.zip', 507000000)],
           versions: [
-            { v: 1, issuedOn: iso(now - 6 * DAY), note: 'First issue.', files: [file('Harbour view BOQ v1.xlsx', 150000), file('Harbour view completed drawings v1.zip', 212000000), file('Harbour view takeoff notes v1.pdf', 260000)] },
-            { v: 2, issuedOn: iso(now - 3 * DAY), note: 'Riser counts corrected after the issue raised on level 4.', files: [file('Harbour view BOQ v2.xlsx', 152000), file('Harbour view completed drawings v2.zip', 213000000), file('Harbour view takeoff notes v2.pdf', 270000)] }
+            { v: 1, issuedOn: iso(now - 6 * DAY), note: 'First issue.', files: [out('Harbour view BOQ v1.xlsx', 150000), out('Harbour view completed drawings v1.pdf', 212000000), out('Harbour view takeoff notes v1.pdf', 260000)], zip: out('Harbour view V1 all files.zip', 209000000), pageCount: 1, lines: 5, boq: true, preview: harbourBoq, pages: [{ name: 'page-001.jpg', label: 'T-104 Level 4', w: 1600, h: 1131 }] },
+            { v: 2, issuedOn: iso(now - 3 * DAY), note: 'Riser counts corrected after the issue raised on level 4.', files: [out('Harbour view BOQ v2.xlsx', 152000), out('Harbour view completed drawings v2.pdf', 213000000), out('Harbour view takeoff notes v2.pdf', 270000)], zip: out('Harbour view V2 all files.zip', 210000000), pageCount: 1, lines: 5, boq: true, preview: harbourBoq, pages: [{ name: 'page-001.jpg', label: 'T-104 Level 4', w: 1600, h: 1131 }] }
           ],
           questions: [],
-          issues: [{ at: iso(now - 5 * DAY), by: me, text: 'Level 4 riser shows 2 racks on the drawing but the BOQ has 1.', files: [] }],
+          issues: [{ id: 'i1', at: iso(now - 5 * DAY), date: dayIso(now - 5 * DAY), by: me, text: 'Level 4 riser shows 2 racks on the drawing but the BOQ has 1.', files: [] }],
+          keepForTesting: false,
           activity: [
-            { at: iso(now - 9 * DAY), kind: 'sent', by: me },
+            { at: iso(now - 9 * DAY), kind: 'sent', by: me, date: dayIso(now - 10 * DAY) },
             { at: iso(now - 6 * DAY), kind: 'released', v: 1 },
-            { at: iso(now - 5 * DAY), kind: 'issue', by: me },
+            { at: iso(now - 5 * DAY), kind: 'issue', by: me, date: dayIso(now - 5 * DAY) },
             { at: iso(now - 3 * DAY), kind: 'released', v: 2 },
-            { at: iso(now - 2 * DAY), kind: 'confirmed', by: me }
-          ]
+            { at: iso(now - 2 * DAY), kind: 'confirmed', by: me, date: dayIso(now - 2 * DAY) }
+          ],
+          _acc: { v1: 5, changed: 1 }
         }
       ],
       records: [
         {
-          id: 'DC-0131', project: 'Garden school extension', sentBy: me, sentOn: iso(now - 30 * DAY),
+          id: 'DC-0131', project: 'Garden school extension', sentBy: me, team: [], sentOn: iso(now - 30 * DAY),
           confirmedOn: iso(now - 20 * DAY), deletedOn: iso(now - 13 * DAY), lastVersion: 1, reason: 'confirmed',
-          summary: 'Garden school extension, job DC-0131.\nScope: data and voice, CCTV.\nV1 issued with 214 data points and 38 cameras.\nTwo calls made: dual outlets counted as 2 points; the external poles counted from the site plan only.\nDrawings and files deleted 7 days after confirmation.'
+          scope: ['Data and voice', 'CCTV'], v1Lines: 6, changed: 0,
+          summary: 'Garden school extension, project DC-0131.\nScope: data and voice, CCTV.\nV1 issued with 214 data points and 38 cameras.\nTwo calls made: dual outlets counted as 2 points; the external poles counted from the site plan only.\nDrawings and files deleted 7 days after confirmation.'
         }
       ]
     };
   }
 
   function loadDb() {
-    try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw); } catch (e) { /* storage blocked */ }
+    try {
+      localStorage.removeItem('countcore-takeoff-demo-3');
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { /* storage blocked */ }
     return seed();
   }
   function saveDb(db) {
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* storage blocked */ }
   }
+
+  // A drawing page for the demo viewer: a plan with each device circled and numbered in red.
+  function demoPage(label, seedText) {
+    let h = 0;
+    for (const c of seedText + label) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const rnd = () => { h = (h * 1103515245 + 12345) >>> 0; return (h >>> 8) / 16777216; };
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const parts = [];
+    parts.push('<rect x="20" y="20" width="1560" height="1091" fill="#fff" stroke="#1a1b1f" stroke-width="4"/>');
+    parts.push('<rect x="1180" y="951" width="400" height="160" fill="#fff" stroke="#1a1b1f" stroke-width="3"/>');
+    parts.push('<text x="1200" y="1000" font-family="Arial" font-size="22" fill="#66727a">DEMO DRAWING</text>');
+    parts.push('<text x="1200" y="1050" font-family="Arial" font-size="30" font-weight="bold" fill="#1a1b1f">' + esc(label) + '</text>');
+    parts.push('<text x="1200" y="1088" font-family="Arial" font-size="20" fill="#66727a">Counted symbols circled in red</text>');
+    // Rooms on a grid
+    parts.push('<g fill="none" stroke="#1a1b1f" stroke-width="6">');
+    parts.push('<rect x="90" y="90" width="1050" height="900"/>');
+    parts.push('<path d="M90 420H1140M90 700H1140M440 90V420M790 90V420M440 700V990M790 700V990"/>');
+    parts.push('</g>');
+    const n = 9 + Math.floor(rnd() * 8);
+    for (let i = 0; i < n; i++) {
+      const x = 130 + Math.round(rnd() * 970);
+      const y = 130 + Math.round(rnd() * 820);
+      parts.push('<path d="M' + (x - 14) + ' ' + (y - 10) + 'H' + (x + 14) + 'L' + x + ' ' + (y + 12) + 'Z" fill="#1a1b1f"/>');
+      parts.push('<circle cx="' + x + '" cy="' + y + '" r="30" fill="none" stroke="#c92f26" stroke-width="4"/>');
+      parts.push('<rect x="' + (x + 24) + '" y="' + (y - 52) + '" width="34" height="26" fill="#c92f26"/>');
+      parts.push('<text x="' + (x + 41) + '" y="' + (y - 32) + '" font-family="Arial" font-size="19" font-weight="bold" fill="#fff" text-anchor="middle">' + (i + 1) + '</text>');
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131"><rect width="1600" height="1131" fill="#f4f6f6"/>' + parts.join('') + '</svg>';
+    return new Blob([svg], { type: 'image/svg+xml' });
+  }
+
+  function demoFile(name) {
+    const text = 'Demo file for ' + name + '.\nReal files arrive once the site is connected to the company Google account.\n';
+    return new Blob([text], { type: 'text/plain' });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Demo mode: staff
 
   function demoApi(user) {
     let db = loadDb();
@@ -132,23 +350,58 @@
       if (!j || !canSee(j)) throw fail('e_not_found');
       return j;
     };
-    const log = (j, entry) => j.activity.push(Object.assign({ at: now() }, entry));
+    const act = (j, entry) => j.activity.push(Object.assign({ at: now() }, entry));
+    const logIt = (action, job, detail) => db.log.push({ at: now(), email: user.email, action, job, detail });
+    const pub = (j) => {
+      const o = clone(j);
+      delete o._acc;
+      for (const v of o.versions) { delete v.preview; delete v.pages; }
+      if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
+      return o;
+    };
+    const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
+    const pubShare = (s) => Object.assign(clone(s), { follow: s.v === -1, active: !s.revoked && Date.parse(s.expires) > Date.now() });
+    const dateGiven = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d : todayIso());
+    const measure = (j) => {
+      const first = j.versions[0];
+      if (!first || !first.lines) return null;
+      const last = j.versions[j.versions.length - 1];
+      return { v1: first.lines, changed: Math.max(0, Math.abs((last.lines || 0) - first.lines)) };
+    };
 
     function purge() {
       const t = Date.now();
-      const due = (j) => (j.status === 'confirmed' && new Date(j.deleteOn).getTime() <= t)
+      const due = (j) => (j.status === 'confirmed' && new Date(j.deleteOn).getTime() <= t && !j.keepForTesting)
         || (j.status === 'ready' && j.releasedOn && new Date(j.releasedOn).getTime() + cfg.unconfirmedDeleteDays * DAY <= t);
       const gone = db.jobs.filter(due);
       for (const j of gone) {
         const confirmed = j.status === 'confirmed';
         db.records.unshift({
-          id: j.id, project: j.project, sentBy: j.sentBy, sentOn: j.sentOn, confirmedOn: confirmed ? j.confirmedOn : '',
+          id: j.id, project: j.project, sentBy: j.sentBy, team: j.team, sentOn: j.sentOn, confirmedOn: confirmed ? j.confirmedOn : '',
           deletedOn: now(), lastVersion: j.versions.length, reason: confirmed ? 'confirmed' : 'unconfirmed',
-          summary: j.project + ', job ' + j.id + '.\nScope: ' + j.scope.join(', ') + '.\nLast version V' + j.versions.length + '.'
+          scope: j.scope, v1Lines: j._acc ? j._acc.v1 : 0, changed: j._acc ? j._acc.changed : 0,
+          summary: j.project + ', project ' + j.id + '.\nScope: ' + j.scope.join(', ') + '.\nLast version V' + j.versions.length + '.'
             + (confirmed ? '' : '\nNobody confirmed receipt, so the files were deleted ' + cfg.unconfirmedDeleteDays + ' days after the release.')
         });
+        db.shares = db.shares.filter((s) => s.job !== j.id);
+        db.log.push({ at: now(), email: '', action: 'files deleted', job: j.id, detail: confirmed ? 'confirmed' : 'not confirmed' });
       }
       if (gone.length) { db.jobs = db.jobs.filter((j) => !gone.includes(j)); commit(); }
+    }
+
+    function version(j, v) {
+      const ver = j.versions.find((x) => x.v === v);
+      if (!ver) throw fail('e_not_found');
+      if (j.status === 'checking' && v === j.versions.length && !user.reviewer) throw fail('e_not_found');
+      return ver;
+    }
+
+    async function pretendRead(size, onProgress) {
+      const total = Math.max(size, 1);
+      for (let step = 1; step <= 6; step++) {
+        if (onProgress) onProgress(Math.round((total * step) / 6), total);
+        await new Promise((r) => setTimeout(r, 60));
+      }
     }
 
     return {
@@ -160,167 +413,488 @@
         commit();
         return wait(db.profiles[user.email]);
       },
-      async listJobs() { purge(); return wait(db.jobs.filter(canSee)); },
-      async getJob(id) { purge(); return wait(find(id)); },
-      async listRecords() { purge(); return wait(db.records); },
+      async signOutAll() { return wait({ ok: true }); },
+      async listJobs() { purge(); return wait(db.jobs.filter(canSee).map(pub)); },
+      async getJob(id) {
+        purge();
+        const j = find(id);
+        return wait(Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === id).map(pubShare) }));
+      },
+      async listRecords() {
+        purge();
+        return wait(db.records.filter((r) => user.reviewer || r.sentBy === user.email || (r.team || []).includes(user.email))
+          .map((r) => ({ id: r.id, project: r.project, sentBy: r.sentBy, sentOn: r.sentOn, confirmedOn: r.confirmedOn, deletedOn: r.deletedOn, lastVersion: r.lastVersion, reason: r.reason, summary: r.summary })));
+      },
+      async accuracy() {
+        if (!user.reviewer) throw fail('e_reviewer');
+        const items = db.records.filter((r) => r.reason === 'confirmed' && r.v1Lines > 0).map((r) => ({ scope: r.scope, lines: r.v1Lines, changed: r.changed }))
+          .concat(db.jobs.filter((j) => j.status === 'confirmed' && j._acc).map((j) => ({ scope: j.scope, lines: j._acc.v1, changed: j._acc.changed })));
+        const by = {};
+        const all = { projects: 0, lines: 0, changed: 0 };
+        for (const it of items) {
+          all.projects++; all.lines += it.lines; all.changed += Math.min(it.changed, it.lines);
+          for (const s of it.scope) {
+            by[s] = by[s] || { projects: 0, lines: 0, changed: 0 };
+            by[s].projects++; by[s].lines += it.lines; by[s].changed += Math.min(it.changed, it.lines);
+          }
+        }
+        return wait({ all, bySystem: cfg.scopes.filter((s) => by[s]).map((s) => Object.assign({ system: s }, by[s])) });
+      },
+      async jobAccess(id) {
+        find(id);
+        return wait(db.log.filter((r) => r.job === id).slice().sort((a, b) => (a.at < b.at ? 1 : -1)));
+      },
+
+      async listProducts() { return wait({ products: db.products, canEdit: !!user.reviewer }); },
+      async saveProduct(p) {
+        if (!user.reviewer) throw fail('e_reviewer');
+        const c = cleanProduct(p);
+        if (c.error) throw fail('e_product', { why: c.error });
+        const key = (x) => (x.maker + '|' + x.model).toLowerCase();
+        if (db.products.some((x) => key(x) === key(c.product) && x.id !== p.id)) throw fail('e_product', { why: 'p_duplicate' });
+        if (p.id) {
+          const at = db.products.findIndex((x) => x.id === p.id);
+          if (at < 0) throw fail('e_not_found');
+          db.products[at] = Object.assign({ id: p.id, by: user.email, on: now() }, c.product);
+        } else {
+          db.products.push(Object.assign({ id: 'pd' + Date.now().toString(36), by: user.email, on: now() }, c.product));
+        }
+        commit();
+        return wait(db.products);
+      },
+      async deleteProducts(ids) {
+        if (!user.reviewer) throw fail('e_reviewer');
+        db.products = db.products.filter((p) => !ids.includes(p.id));
+        commit();
+        return wait(db.products);
+      },
+      async importProducts(rows, mode, onProgress) {
+        if (!user.reviewer) throw fail('e_reviewer');
+        if (mode === 'replace') db.products = [];
+        const key = (x) => (x.maker + '|' + x.model).toLowerCase().replace(/\s+/g, ' ');
+        const at = {};
+        db.products.forEach((p, i) => { at[key(p)] = i; });
+        const seen = {};
+        const skipped = [];
+        let added = 0;
+        let updated = 0;
+        rows.forEach((raw, i) => {
+          const row = raw.row || i + 1;
+          const c = cleanProduct(raw);
+          if (c.error) { skipped.push({ row, why: c.error }); return; }
+          const k = key(c.product);
+          if (seen[k]) { skipped.push({ row, why: 'p_twice' }); return; }
+          seen[k] = true;
+          if (at[k] != null) {
+            db.products[at[k]] = Object.assign({}, db.products[at[k]], c.product, { by: user.email, on: now() });
+            updated++;
+          } else {
+            db.products.push(Object.assign({ id: 'pd' + Date.now().toString(36) + i, by: user.email, on: now() }, c.product));
+            added++;
+          }
+        });
+        if (onProgress) onProgress(rows.length, rows.length);
+        commit();
+        return wait({ added, updated, skipped: skipped.slice(0, 200), skippedCount: skipped.length, total: db.products.length }, 300);
+      },
 
       async createJob(meta, files, onProgress) {
         const id = 'DC-' + String(db.seq++).padStart(4, '0');
-        const total = files.reduce((s, f) => s + f.size, 0) || 1;
+        const total = files.reduce((s, x) => s + x.file.size, 0) || 1;
         // Demo only: pretend to upload so the progress bar can be seen. No file leaves the browser.
-        for (let sent = 0, step = 0; step <= 10; step++) {
-          sent = Math.round((total * step) / 10);
-          if (onProgress) onProgress(sent, total);
-          await new Promise((r) => setTimeout(r, 90));
+        for (let step = 0; step <= 10; step++) {
+          if (onProgress) onProgress(Math.round((total * step) / 10), total);
+          await new Promise((r) => setTimeout(r, 80));
         }
+        const given = dateGiven(meta.dateGiven);
         const job = {
-          id, project: meta.project, client: meta.client, sentBy: user.email, team: meta.team,
-          sentOn: now(), due: meta.due ? new Date(meta.due).toISOString() : '', scope: meta.scope, specs: meta.specs,
-          notes: meta.notes, status: 'received', files: files.map((f) => ({ name: f.name, size: f.size })),
+          id, project: meta.project, client: meta.client, dateGiven: given, sentBy: user.email, team: meta.team,
+          sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00').toISOString() : '', scope: meta.scope, specs: meta.specs,
+          products: meta.products || {}, notes: meta.notes, status: 'received',
+          files: files.map((x) => ({ name: x.file.name, size: x.file.size, kind: x.kind })),
           versions: [], questions: [], issues: [], keepForTesting: false,
-          activity: [{ at: now(), kind: 'sent', by: user.email }]
+          activity: [{ at: now(), kind: 'sent', by: user.email, date: given }]
         };
         db.jobs.unshift(job);
+        logIt('project sent', id, files.length + ' files');
         commit();
-        return wait(job);
+        return wait(pub(job));
       },
 
-      async answerQuestions(id, answers) {
+      async setTeam(id, team) {
         const j = find(id);
-        for (const q of j.questions) if (answers[q.id] != null && answers[q.id].trim()) q.answer = answers[q.id].trim();
-        log(j, { kind: 'answers', by: user.email });
+        if (j.sentBy !== user.email && !user.reviewer) throw fail('e_refused');
+        if (team.some((m) => !companyEmail(m))) throw fail('e_bad_request');
+        j.team = team.filter((m) => m !== j.sentBy);
+        act(j, { kind: 'team', by: user.email });
+        logIt('collaborators changed', id, j.team.join(', '));
+        commit();
+        return this.getJob(id);
+      },
+
+      async answerQuestions(id, answers, date) {
+        const j = find(id);
+        if (j.status !== 'questions') throw fail('e_state');
+        const d = dateGiven(date);
+        for (const q of j.questions) {
+          if (!q.answer && answers[q.id] != null && answers[q.id].trim()) { q.answer = answers[q.id].trim(); q.answerDate = d; }
+        }
+        act(j, { kind: 'answers', by: user.email, date: d });
         if (j.questions.every((q) => q.answer)) j.status = 'counting';
         commit();
-        return wait(j);
+        return this.getJob(id);
       },
 
-      async reportIssue(id, text, files) {
+      async reportIssue(id, text, files, date) {
         const j = find(id);
-        j.issues.push({ at: now(), by: user.email, text, files: files.map((f) => ({ name: f.name, size: f.size })) });
-        log(j, { kind: 'issue', by: user.email });
-        j.status = 'counting';
+        const d = dateGiven(date);
+        j.issues.push({ id: 'i' + (j.issues.length + 1), at: now(), date: d, by: user.email, text, files: files.map((x) => ({ name: x.name, size: x.size })) });
+        act(j, { kind: 'issue', by: user.email, date: d });
+        if (j.status === 'ready') j.status = 'counting';
         commit();
-        return wait(j);
+        return this.getJob(id);
       },
 
-      async confirmReceipt(id) {
+      async confirmReceipt(id, date) {
         const j = find(id);
+        if (j.status !== 'ready') throw fail('e_state');
         j.status = 'confirmed';
         j.confirmedOn = now();
+        j.confirmDate = dateGiven(date);
+        j.confirmedBy = user.email;
         j.deleteOn = new Date(Date.now() + cfg.deleteAfterDays * DAY).toISOString();
-        log(j, { kind: 'confirmed', by: user.email });
+        act(j, { kind: 'confirmed', by: user.email, date: j.confirmDate });
         commit();
-        return wait(j);
+        return this.getJob(id);
       },
 
       async releaseVersion(id) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
+        if (j.status !== 'checking') throw fail('e_state');
         j.status = 'ready';
         j.releasedOn = now();
         const v = j.versions[j.versions.length - 1];
-        if (v) v.note = v.note === 'Waiting for a check before release.' ? 'First issue.' : v.note;
-        log(j, { kind: 'released', v: j.versions.length });
+        if (v && v.note === 'Waiting for a check before release.') v.note = 'First issue.';
+        j._acc = measure(j);
+        act(j, { kind: 'released', v: j.versions.length, by: user.email });
         commit();
-        return wait(j);
+        return this.getJob(id);
       },
 
       async sendBack(id, note) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
+        if (j.status !== 'checking') throw fail('e_state');
+        j.versions.pop();
         j.status = 'counting';
-        log(j, { kind: 'sentback', note });
+        act(j, { kind: 'sentback', note, by: user.email });
         commit();
-        return wait(j);
+        return this.getJob(id);
       },
 
       async setKeepForTesting(id, keep) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         j.keepForTesting = !!keep;
-        log(j, { kind: keep ? 'keep' : 'unkeep' });
+        act(j, { kind: keep ? 'keep' : 'unkeep', by: user.email });
         commit();
-        return wait(j);
+        return this.getJob(id);
       },
 
-      async download(jobId, v, fileName) {
-        const text = 'Demo file for ' + fileName + '.\nReal files arrive once the site is connected to the company Google account.\n';
-        return new Blob([text], { type: 'text/plain' });
+      async createShare(body) {
+        const j = find(body.id);
+        const email = String(body.email || '').trim().toLowerCase();
+        if (!isEmail(email)) throw fail('e_bad_request');
+        if (companyEmail(email)) throw fail('e_use_team');
+        const p = body.parts || {};
+        const input = (p.input || []).filter((n) => j.files.some((x) => x.name === n));
+        let v = Number(body.v) || 0;
+        let files = [];
+        if (body.follow) v = -1;
+        else if (v) files = (p.files || []).slice();
+        if (!input.length && !files.length && !p.boq && !p.drawings && !p.zip) throw fail('e_bad_request');
+        const share = {
+          id: 's' + Date.now().toString(36), job: j.id, email, v,
+          parts: { input, files, boq: !!p.boq, drawings: !!p.drawings, zip: !!p.zip },
+          expires: endOfDay(body.expires), by: user.email, on: now(), revoked: '', note: String(body.note || '').slice(0, 500)
+        };
+        db.shares.push(share);
+        act(j, { kind: 'shared', by: user.email, to: email, v });
+        logIt('shared', j.id, email);
+        commit();
+        return wait(pubShare(share));
       },
 
-      // Resets the example jobs. The details you entered stay.
+      async revokeShare(id, shareId) {
+        const j = find(id);
+        const s = db.shares.find((x) => x.id === shareId && x.job === j.id);
+        if (!s) throw fail('e_not_found');
+        s.revoked = now();
+        act(j, { kind: 'unshared', by: user.email, to: s.email });
+        logIt('share ended', j.id, s.email);
+        commit();
+        return wait(db.shares.filter((x) => x.job === j.id).map(pubShare));
+      },
+
+      async viewVersion(id, v) {
+        const j = find(id);
+        const ver = version(j, v);
+        return wait({
+          v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
+          boq: ver.preview ? { sheets: ver.preview.sheets } : null,
+          pages: (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
+          files: ver.files, zip: ver.zip || null
+        });
+      },
+
+      async readBlob(where, onProgress) {
+        const j = find(where.id);
+        let size = 0;
+        let name = where.name;
+        if (where.part === 'input') {
+          const x = j.files.find((y) => y.name === where.name);
+          if (!x) throw fail('e_not_found');
+          size = x.size;
+        } else {
+          const ver = version(j, where.v);
+          if (where.part === 'page') {
+            const p = (ver.pages || []).find((y) => y.name === where.name);
+            if (!p) throw fail('e_not_found');
+            return demoPage(p.label, j.id + p.name);
+          }
+          const x = where.part === 'zip' ? ver.zip : ver.files.find((y) => y.name === where.name);
+          if (!x) throw fail('e_not_found');
+          size = x.size;
+          name = x.name;
+        }
+        logIt('download', j.id, where.part + ' ' + name);
+        commit();
+        await pretendRead(size, onProgress);
+        return demoFile(name);
+      },
+
+      // Resets the example projects. The details you entered stay.
       reset() { const profiles = db.profiles; db = seed(); db.profiles = profiles || {}; commit(); }
     };
   }
 
-  // Remote mode. Each call posts {action, token, ...} to the backend, which checks the
-  // Google sign-in token and the company domain before it does anything.
-  function remoteApi(user) {
-    // A Google sign-in lasts an hour. Once it runs out the page asks the person to sign in again.
-    function signedOut() {
-      window.dispatchEvent(new Event('takeoff:signedout'));
-      return fail('e_signed_out');
+  // Demo mode: someone outside the company signed in with a code.
+  function demoGuestApi(user) {
+    const db = loadDb();
+    const commit = () => saveDb(db);
+    const active = () => db.shares.filter((s) => s.email === user.email && !s.revoked && Date.parse(s.expires) > Date.now());
+    const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
+    function pick(shareId) {
+      const s = active().find((x) => x.id === shareId);
+      const j = s && db.jobs.find((x) => x.id === s.job);
+      if (!s || !j) throw fail('e_not_found');
+      return { s, j };
     }
-    async function call(action, body) {
-      if (user.exp && user.exp * 1000 < Date.now() + 30000) throw signedOut();
-      const res = await fetch(cfg.backendUrl, {
+    return {
+      mode: 'demo',
+      async me() { return wait(Object.assign({}, user, { profile: null })); },
+      async signOutAll() { return wait({ ok: true }); },
+      async listShared() {
+        return wait(active().map((s) => {
+          const j = db.jobs.find((x) => x.id === s.job);
+          if (!j) return null;
+          const v = shareV(s, j);
+          const ver = v ? j.versions.find((x) => x.v === v) : null;
+          return {
+            shareId: s.id, project: j.project, jobId: j.id, v, follow: s.v === -1, expires: s.expires, by: s.by, note: s.note, parts: s.parts,
+            input: j.files.filter((x) => s.parts.input.includes(x.name)),
+            files: ver ? ver.files.filter((x) => s.parts.files.includes(x.name)) : [],
+            zip: ver && s.parts.zip ? ver.zip : null,
+            boq: !!(ver && s.parts.boq),
+            pageCount: ver && s.parts.drawings ? ver.pageCount : 0
+          };
+        }).filter(Boolean));
+      },
+      async viewShared(shareId) {
+        const { s, j } = pick(shareId);
+        const ver = j.versions.find((x) => x.v === shareV(s, j));
+        if (!ver) throw fail('e_not_found');
+        return wait({
+          v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
+          boq: s.parts.boq && ver.preview ? { sheets: ver.preview.sheets } : null,
+          pages: s.parts.drawings ? (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)) : [],
+          files: ver.files.filter((x) => s.parts.files.includes(x.name)),
+          zip: s.parts.zip ? ver.zip : null
+        });
+      },
+      async readShared(where, onProgress) {
+        const { s, j } = pick(where.shareId);
+        if (where.part === 'page') {
+          if (!s.parts.drawings) throw fail('e_not_found');
+          const ver = j.versions.find((x) => x.v === shareV(s, j));
+          const p = ver && (ver.pages || []).find((y) => y.name === where.name);
+          if (!p) throw fail('e_not_found');
+          return demoPage(p.label, j.id + p.name);
+        }
+        if (where.part === 'input' && !s.parts.input.includes(where.name)) throw fail('e_not_found');
+        if (where.part === 'zip' && !s.parts.zip) throw fail('e_not_found');
+        if (where.part === 'file' && !s.parts.files.includes(where.name)) throw fail('e_not_found');
+        db.log.push({ at: new Date().toISOString(), email: user.email, action: 'guest download', job: j.id, detail: where.part + ' ' + (where.name || '') });
+        commit();
+        if (onProgress) onProgress(1, 1);
+        return demoFile(where.name || 'all files');
+      },
+      reset() {}
+    };
+  }
+
+  // Same checks as the backend, so the demo refuses the same rows.
+  function cleanProduct(p) {
+    if (!p || typeof p !== 'object') return { error: 'p_bad' };
+    const sys = cfg.scopes.find((s) => s.toLowerCase() === String(p.system == null ? '' : p.system).trim().toLowerCase());
+    if (!sys) return { error: 'p_system' };
+    const maker = String(p.maker == null ? '' : p.maker).trim();
+    const model = String(p.model == null ? '' : p.model).trim();
+    if (!maker) return { error: 'p_maker' };
+    if (!model) return { error: 'p_model' };
+    const lim = { category: 80, maker: 60, model: 120, name: 300, notes: 500 };
+    const out = { system: sys };
+    for (const k of Object.keys(lim)) {
+      const v = String(p[k] == null ? '' : p[k]).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+      if (v.length > lim[k]) return { error: 'p_long' };
+      out[k] = v;
+    }
+    out.preferred = p.preferred === true || /^(yes|y|true|1|preferred|نعم)$/i.test(String(p.preferred == null ? '' : p.preferred).trim());
+    return { product: out };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Live mode. Each call posts {action, session, ...}; the backend checks the session on every call.
+
+  async function post(body) {
+    let res;
+    try {
+      res = await fetch(cfg.backendUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign({ action, token: user.idToken }, body || {}))
+        body: JSON.stringify(body),
+        credentials: 'omit',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer'
       });
-      if (!res.ok) throw fail('e_server', { s: res.status });
-      const out = await res.json();
-      if (!out.ok) {
-        if (out.key === 'e_signed_out') throw signedOut();
-        if (out.key) throw fail(out.key, out.params);
-        throw fail('e_refused');
-      }
-      return out.data;
+    } catch (e) {
+      throw fail('e_server', { s: 'offline' });
     }
+    if (!res.ok) throw fail('e_server', { s: res.status });
+    let out;
+    try { out = await res.json(); } catch (e) { throw fail('e_server', { s: 'reply' }); }
+    if (!out.ok) throw fail(out.key || 'e_refused', out.params);
+    return out.data;
+  }
 
-    // Large files go straight to storage in 8 MB pieces through a resumable upload link from the backend.
-    async function putFile(uploadUrl, file, onChunk) {
-      const CHUNK = 8 * 1024 * 1024;
-      if (file.size === 0) {
-        await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Range': 'bytes */0' } });
-        return;
+  function signedOut() {
+    window.dispatchEvent(new Event('takeoff:signedout'));
+    return fail('e_signed_out');
+  }
+
+  function caller(user) {
+    return async function call(action, body) {
+      if (!user.session || (user.exp && user.exp * 1000 < Date.now() + 30000)) throw signedOut();
+      try {
+        return await post(Object.assign({ action, session: user.session }, body || {}));
+      } catch (err) {
+        if (err.key === 'e_signed_out') throw signedOut();
+        throw err;
       }
-      let start = 0;
-      while (start < file.size) {
-        const end = Math.min(start + CHUNK, file.size);
-        const res = await fetch(uploadUrl, {
+    };
+  }
+
+  // Reads a whole file in 8 MB pieces. The backend checks who is asking on every piece.
+  async function readWhole(call, body, onProgress, type) {
+    const parts = [];
+    let start = 0;
+    let size = 0;
+    do {
+      const r = await call('readFile', Object.assign({}, body, { start }));
+      parts.push(bytesOf(r.data));
+      size = r.size;
+      start = r.end;
+      if (onProgress) onProgress(start, size);
+    } while (start < size);
+    return new Blob(parts, { type: type || 'application/octet-stream' });
+  }
+
+  // Uploads go straight to Drive in 8 MB pieces through a resumable upload link from the backend.
+  async function putFile(uploadUrl, file, onChunk) {
+    const CHUNK = 8 * 1024 * 1024;
+    if (file.size === 0) {
+      await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Range': 'bytes */0' }, credentials: 'omit' });
+      return;
+    }
+    let start = 0;
+    while (start < file.size) {
+      const end = Math.min(start + CHUNK, file.size);
+      let res;
+      try {
+        res = await fetch(uploadUrl, {
           method: 'PUT',
           headers: { 'Content-Range': 'bytes ' + start + '-' + (end - 1) + '/' + file.size },
-          body: file.slice(start, end)
+          body: file.slice(start, end),
+          credentials: 'omit'
         });
-        if (!(res.ok || res.status === 308)) throw fail('e_upload', { name: file.name, s: res.status });
-        start = end;
-        onChunk(end);
+      } catch (e) {
+        throw fail('e_upload', { name: file.name, s: 'offline' });
       }
+      if (!(res.ok || res.status === 308)) throw fail('e_upload', { name: file.name, s: res.status });
+      start = end;
+      onChunk(end);
     }
+  }
 
+  function remoteApi(user) {
+    const call = caller(user);
     return {
       mode: 'remote',
       me: () => call('me'),
       saveProfile: (profile) => call('saveProfile', { profile }),
+      signOutAll: () => call('signOutAll'),
       listJobs: () => call('listJobs'),
       getJob: (id) => call('getJob', { id }),
       listRecords: () => call('listRecords'),
+      accuracy: () => call('accuracy'),
+      jobAccess: (id) => call('jobAccess', { id }),
+      listProducts: () => call('listProducts'),
+      saveProduct: (product) => call('saveProduct', { product }),
+      deleteProducts: (ids) => call('deleteProducts', { ids }),
+      // Large lists go in batches. Only the first batch clears the list when replacing it.
+      async importProducts(rows, mode, onProgress) {
+        const total = { added: 0, updated: 0, skipped: [], skippedCount: 0, total: 0 };
+        for (let i = 0; i < rows.length; i += IMPORT_BATCH) {
+          const r = await call('importProducts', { rows: rows.slice(i, i + IMPORT_BATCH), mode: i === 0 ? mode : 'add' });
+          total.added += r.added;
+          total.updated += r.updated;
+          total.skippedCount += r.skippedCount;
+          total.skipped = total.skipped.concat(r.skipped).slice(0, 200);
+          total.total = r.total;
+          if (onProgress) onProgress(Math.min(i + IMPORT_BATCH, rows.length), rows.length);
+        }
+        return total;
+      },
       async createJob(meta, files, onProgress) {
-        const total = files.reduce((s, f) => s + f.size, 0) || 1;
-        const job = await call('createJob', { meta, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
+        const total = files.reduce((s, x) => s + x.file.size, 0) || 1;
+        const job = await call('createJob', { meta, files: files.map((x) => ({ name: x.file.name, size: x.file.size, type: x.file.type, kind: x.kind })) });
         let done = 0;
-        for (const f of files) {
-          const { uploadUrl } = await call('startUpload', { id: job.id, name: f.name, size: f.size, type: f.type });
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i].file;
+          // The backend may tidy a file name, so the upload uses the name it kept.
+          const name = job.files[i].name;
+          const { uploadUrl } = await call('startUpload', { id: job.id, name, size: f.size, type: f.type });
           const base = done;
           await putFile(uploadUrl, f, (n) => onProgress && onProgress(base + n, total));
           done += f.size;
         }
         return call('submitJob', { id: job.id });
       },
-      answerQuestions: (id, answers) => call('answerQuestions', { id, answers }),
-      async reportIssue(id, text, files) {
-        const issue = await call('reportIssue', { id, text, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
+      setTeam: (id, team) => call('setTeam', { id, team }),
+      answerQuestions: (id, answers, dateGiven) => call('answerQuestions', { id, answers, dateGiven }),
+      async reportIssue(id, text, files, dateGiven) {
+        const issue = await call('reportIssue', { id, text, dateGiven, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
         for (const f of files) {
           const { uploadUrl } = await call('startUpload', { id, issue: issue.issueId, name: f.name, size: f.size, type: f.type });
           await putFile(uploadUrl, f, () => {});
@@ -328,18 +902,59 @@
         // The issue reaches the takeoff only once its attachments are all stored.
         return call('submitIssue', { id, issueId: issue.issueId });
       },
-      confirmReceipt: (id) => call('confirmReceipt', { id }),
+      confirmReceipt: (id, dateGiven) => call('confirmReceipt', { id, dateGiven }),
       releaseVersion: (id) => call('releaseVersion', { id }),
       sendBack: (id, note) => call('sendBack', { id, note }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
-      // Output files open from the company Drive, so large zips never pass through the backend.
-      download: (jobId, v, fileName) => call('downloadLink', { id: jobId, v, name: fileName }),
+      createShare: (body) => call('createShare', body),
+      revokeShare: (id, shareId) => call('revokeShare', { id, shareId }),
+      viewVersion: (id, v) => call('viewVersion', { id, v }),
+      readBlob: (where, onProgress) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : ''),
       reset() {}
     };
   }
 
+  function remoteGuestApi(user) {
+    const call = caller(user);
+    return {
+      mode: 'remote',
+      me: () => call('me'),
+      signOutAll: () => call('signOutAll'),
+      listShared: () => call('listShared'),
+      viewShared: (shareId) => call('viewVersion', { shareId }),
+      readShared: (where, onProgress) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : ''),
+      reset() {}
+    };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+
   window.TakeoffApi = {
-    create(user) { return this.isDemo() ? demoApi(user) : remoteApi(user); },
-    isDemo() { return !cfg.backendUrl || !cfg.googleClientId; }
+    isDemo() { return !cfg.backendUrl || !cfg.googleClientId; },
+    create(user) {
+      if (this.isDemo()) return user.guest ? demoGuestApi(user) : demoApi(user);
+      return user.guest ? remoteGuestApi(user) : remoteApi(user);
+    },
+    // Staff: swaps the Google sign-in for a session signed by the backend.
+    signIn(googleToken, remember) { return post({ action: 'signIn', googleToken, remember: !!remember }); },
+    // People outside the company: a 6-digit code by email.
+    async codeStart(email, lang) {
+      if (this.isDemo()) {
+        if (companyEmail(email)) throw fail('e_use_google');
+        return wait({ sent: true }, 400);
+      }
+      return post({ action: 'codeStart', email, lang });
+    },
+    async codeVerify(email, code, remember) {
+      if (this.isDemo()) {
+        if (code !== '123456') throw fail('e_code_wrong');
+        return wait({ session: 'demo', exp: Math.floor(Date.now() / 1000) + 12 * 3600, email: email.toLowerCase(), name: '', reviewer: false, guest: true, profile: null, demo: true }, 300);
+      }
+      return post({ action: 'codeVerify', email, code, remember: !!remember });
+    },
+    todayIso,
+    isEmail,
+    companyEmail,
+    cleanProduct
   };
 })();

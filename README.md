@@ -1,53 +1,61 @@
 # CountCore TakeOff
 
-Datacore staff send drawings here for a takeoff and get the results back: the BOQ, the completed drawings and the takeoff notes. They can answer questions about the drawings, report an issue and confirm when the output is right.
+Staff start a project here, send the drawings and the client documents, and get the takeoff back: the BOQ, the completed drawings with every device circled and numbered, and the takeoff notes. They read the BOQ and page through the drawings on the site, or download everything as one zip. They can also share chosen parts of a project with a freelancer or a partner company.
 
-The site is plain HTML, CSS and JavaScript with no build step. Open `index.html` through any static web server.
+The site is plain HTML, CSS and JavaScript with no build step. Serve the folder from any static host. It is built to be published on GitHub Pages.
 
 ## Pages
 
-- The home page is public. It explains what the service does, what comes back, how a job runs, the systems covered, the planned solutions step and where files are kept. Sign-in starts here.
-- Terms and rules is public too.
-- Your details opens after the first sign-in. Staff give their name, job title and department, and if they choose, a mobile number and office. They also tick that they accept the terms and rules. Nothing else opens until this is done.
-- After that, signing in opens the work page: send drawings, see your jobs, open a job. Reviewers also get To check. Everyone gets Records.
+For anyone:
 
-## Languages and themes
+- the home page, which says what comes back, how a project runs, that the counts are a working draft with no guarantee, and how accuracy will be recorded;
+- How to use it, the step-by-step guide;
+- Terms and rules;
+- Files shared with you, where people outside the company sign in with a code sent to their email.
 
-Every page works in English and Arabic, in light and dark. All text is in `i18n.js`. The Arabic is a first draft for a native reader to check. On a first visit the site follows the browser's language and the system theme; after that it keeps the visitor's choice. `theme.js` sets both before the page paints, so it never flashes the wrong theme or direction.
+For staff, after Google sign-in with a company account and the details form:
 
-The font is Archivo, served from `fonts/` with its licence. Arabic text falls back to the system Arabic font.
+- Projects, with search and filters;
+- New project in four steps: people (collaborators at the company and people outside it), the project (name, client, a date filled with today), files (drawings and documents such as the RFP), and scope (systems, client specs and preferred products);
+- the project page: status, questions, versions with View and Download all, issues, confirm receipt, collaborators, sharing, who opened the files and the activity;
+- the viewer for each version, with tabs for the BOQ, the completed drawings and the files;
+- Records, and for reviewers the accuracy table;
+- Products, the company list offered when a project starts, with add, change, delete and bulk import from Excel, CSV or pasted cells;
+- To check, for reviewers;
+- Your details, with email preferences and "Sign out everywhere".
+
+Every date a person can enter is filled with today and may be changed. The site always keeps the real time beside it, and both show on the project page.
+
+## Languages, themes and screens
+
+Every page works in English and Arabic, light and dark, and at phone, tablet and desktop widths. All text is in `i18n.js`; the Arabic still needs a native reader's check. On a first visit the site follows the browser language and the system theme, then keeps the visitor's choice. `theme.js` sets both before the page paints.
+
+The font is Archivo, served from `fonts/` with its licence.
 
 ## Demo mode
 
-While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The demo jobs live only in the visitor's browser, and nothing anyone adds is uploaded. "Reset the demo jobs" puts the example jobs back and keeps the details already entered.
-
-## How a job moves
-
-1. Someone signs in with their @datacore.com.sa Google account, drops the drawings, names the project, ticks the scope and adds their team.
-2. The takeoff runs. Questions about the drawings appear on the job page, and anyone on the team can answer them.
-3. V1 goes to a reviewer, who releases it to the team or sends it back.
-4. The team downloads V1. If something is wrong they report it on the job page, and the fix comes back as V2.
-5. When the output is right, someone presses "Received, all good". Seven days later every file for the job is deleted for good. The project name, the dates and the takeoff summary stay under Records.
-
-A reviewer can tick "Keep the drawings for testing" on a job to keep its drawings after that date.
+While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The outside-person sign-in works in the demo with partner@example.com and the code 123456.
 
 ## Settings
 
-The application has its own name and mark (`appName`, `brand/app-mark.svg`). The company using the site shows its logo at the far end of the header and in the footer (`company`, `brand/datacore-logo.svg` and a light copy for the dark header). Another company changes only those lines and files.
+`config.js` holds everything that changes per company: the company name and logo, the allowed email domain, the Google client ID, the backend address, the deletion days, how long sign-in and shares last, the date of the current terms, the departments, the systems, the spec defaults, the product slots per system and the accepted file types. Several of these must match `SETTINGS` in the backend.
 
-Everything else that changes per company is also in `config.js`: the allowed email domain, the Google sign-in client ID, the backend address, the number of days before deletion, the date of the current terms, the department list, the scope list and the company defaults for client specs.
+When the terms change, edit them in `i18n.js` and set `termsVersion` to the new date. Everyone accepts them again at their next sign-in.
 
-When the terms change, edit them in `i18n.js` and set `termsVersion` to the new date. Everyone is asked to accept them again at their next sign-in.
+## The backend
 
-## Connecting it
+The site posts JSON as `text/plain` to `backendUrl`: `{action, session, ...}`. Replies are `{ok: true, data}` or `{ok: false, key, params}`, where `key` names a message in `i18n.js`.
 
-The live version needs two things in the company Google Workspace:
+- Sign-in: `signIn` takes a Google ID token and returns a session signed by the backend. `codeStart` and `codeVerify` do the same for people outside the company with a 6-digit emailed code.
+- Staff: `me`, `saveProfile`, `signOutAll`, `listJobs`, `getJob`, `listRecords`, `accuracy`, `jobAccess`, `createJob`, `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `submitIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `setTeam`, `createShare`, `revokeShare`, `viewVersion`, `readFile`, `listProducts`, `saveProduct`, `deleteProducts`, `importProducts`.
+- Outside people: `me`, `signOutAll`, `listShared`, `viewVersion` and `readFile`, each limited to their own shares.
 
-- a Google sign-in client ID for this site's address, limited to datacore.com.sa;
-- a backend that stores jobs, files and staff details in a shared drive that belongs to the site.
+Uploads go straight to Drive in 8 MB pieces through a resumable upload address from `startUpload`. Downloads come back through `readFile` in 8 MB pieces, and every piece is checked again. No file is ever shared by link.
 
-The site posts `{action, token, ...}` to `backendUrl`. The backend must check the Google sign-in token, its audience and the datacore.com.sa domain on every call, and must only return jobs the caller sent or is on the team for. Actions: `me` (returns `{reviewer, name, profile}`), `saveProfile`, `listJobs`, `getJob`, `listRecords`, `createJob`, `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `downloadLink`. Replies are `{ok: true, data}` or `{ok: false, error}`.
+The backend and the worker live in a separate private repository with their setup guide.
 
-Uploads go straight to storage in 8 MB pieces through a resumable upload link from `startUpload`, so large zips do not pass through the backend. This path has not been tested yet, since the backend does not exist yet.
+## Security on a static host
 
-No drawings, client names or job data belong in this repository.
+GitHub Pages cannot send security headers, so `index.html` carries a strict content policy as a meta tag and `theme.js` hides the page and breaks out if it is ever loaded inside another site's frame. The session is kept in the tab, or on the device for 30 days when "keep me signed in" is ticked.
+
+No drawings, client names, project data, keys or prices belong in this repository.
