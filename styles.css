@@ -181,6 +181,12 @@ html[data-theme=dark] .on-dark { display: block !important; }
 .top .btn { background: var(--teal); border-color: var(--teal); color: #0b1716; }
 .top .btn:hover { background: #3bc0b3; border-color: #3bc0b3; }
 .btn-top { padding: 8px 14px; font-size: 14px; }
+/* When the links do not fit beside the name and buttons, app.js adds nav-row and they get a row of
+   their own. Phones always give them their own row and scroll them sideways. */
+@media (min-width: 721px) {
+  .top-in.nav-row { padding-top: 12px; row-gap: 4px; }
+  .top-in.nav-row .nav { order: 4; flex-basis: 100%; margin-inline-start: -12px; }
+}
 
 .demo { background: var(--amber-wash); border-bottom: 1px solid var(--amber-rule); }
 .demo-in {
@@ -566,6 +572,37 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--teal-ink); ma
 .row-check td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
 html[dir=rtl] .row-check td:first-child { box-shadow: inset -3px 0 0 var(--ink); }
 
+/* ---------- positions and the people page ---------- */
+
+.pos-status { color: var(--ink-2); border-inline-start: 3px solid var(--teal); padding: 4px 12px; margin: 0 0 20px; max-width: 72ch; }
+.pos-status p + p { margin-top: 4px; }
+.pos-wait { border-inline-start-color: var(--amber-line); }
+.pos-line { color: var(--ink-2); font-size: 14.5px; border-inline-start: 3px solid var(--amber-line); padding: 4px 12px; margin: -6px 0 18px; max-width: 80ch; }
+.pos-note { border-inline-start-color: var(--ink-3); margin: 0 0 16px; }
+.person { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.person-pos { color: var(--ink-3); font-size: 13px; font-weight: 400; }
+.people .pp-name { display: block; font-weight: 600; }
+.people .pp-do { min-width: 220px; }
+.pp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.pp-form .add-row { margin-top: 6px; flex-wrap: wrap; align-items: center; max-width: 340px; }
+.pp-form .add-row select, .pp-form .add-row input { flex: 1 1 100%; min-width: 0; }
+.pp-form .hint { display: block; margin-top: 10px; }
+.people .pp-seen { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Seven columns need a wide screen. Below that each person is a card, as every table is on a phone. */
+@media (max-width: 1000px) {
+  .register.people { border: 0; background: none; }
+  .people thead { display: none; }
+  .people tr { display: block; background: var(--sheet); border: 1px solid var(--rule); margin-bottom: 10px; padding: 6px 0; }
+  .people td { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 2px 10px; border: 0; padding: 5px 14px; }
+  .people td::before { content: attr(data-label); font: 500 13px/1.5 var(--sans); color: var(--ink-3); }
+  .people td > * { grid-column: 2; }
+  .people td.pp-do { display: block; padding-top: 8px; }
+  .people td.pp-do::before { content: none; }
+  .people .pp-seen { white-space: normal; }
+  .people .row-ask td:first-child, html[dir=rtl] .people .row-ask td:first-child { box-shadow: none; }
+  .people .row-ask { border-inline-start: 3px solid var(--amber-line); }
+}
+
 /* ---------- new project ---------- */
 
 .np-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; }
@@ -850,6 +887,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .register tr, .revs tr { display: block; background: var(--sheet); border: 1px solid var(--rule); margin-bottom: 10px; padding: 6px 0; }
   .register td, .revs td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; border: 0; padding: 5px 14px; }
   .register td::before, .revs td::before { content: attr(data-label); font: 500 13px/1.5 var(--sans); color: var(--ink-3); }
+  .register td > .sub { grid-column: 2; }
+  .people td { grid-template-columns: 110px minmax(0, 1fr); gap: 2px 10px; }
   .row-ask td:first-child, html[dir=rtl] .row-ask td:first-child { box-shadow: none; }
   .row-ask { border-inline-start: 3px solid var(--amber-line) !important; }
   .rev-cell { width: auto; }

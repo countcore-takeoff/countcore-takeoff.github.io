@@ -3,7 +3,7 @@
   const S = {
     en: {
       skip: 'Skip to content',
-      nav_projects: 'Projects', nav_check: 'To check', nav_records: 'Records', nav_products: 'Products',
+      nav_projects: 'Projects', nav_check: 'To check', nav_records: 'Records', nav_products: 'Products', nav_people: 'People',
       nav_guide: 'How to use it', nav_shared: 'Shared with you',
       nav_about: 'About', nav_terms: 'Terms and rules', nav_profile: 'Your details', nav_main: 'Main',
       sign_in: 'Sign in', sign_out: 'Sign out',
@@ -89,7 +89,16 @@
       w_intro_again: 'The terms and rules have changed since you accepted them. Read them and confirm to carry on.',
       w_edit_intro: 'Reviewers and the people on your projects see these details.',
       pf_name: 'Full name', pf_email: 'Email', pf_from_google: 'From your Google account',
-      pf_title: 'Job title', pf_dept: 'Department', pf_dept_pick: 'Choose a department',
+      pf_position: 'Position', pf_position_pick: 'Choose your position', pf_level: 'Level {n}',
+      pf_position_hint: 'Pick the position you hold. An approver at the company checks it, and until it is approved you see only your own projects and the ones you are added to.',
+      pf_dept: 'Department', pf_dept_pick: 'Choose a department',
+      ps_waiting: 'You asked for {want}. It is waiting for approval, and until then you see only your own projects and the ones you are added to.',
+      ps_change: 'You asked to change to {want}. Until it is approved your position stays {now}.',
+      ps_approved: 'Approved position: {now}, since {date}.',
+      ps_reach_3: 'This position lets you open every project sent by anyone in {dept}, with the same access as the sender.',
+      ps_reach_4: 'This position lets you open every project in every department, with the same access as the sender.',
+      ps_none: 'You have no approved position yet. Choose yours below and save. Until it is approved you see only your own projects and the ones you are added to.',
+      ps_rejected: 'Your last request was not approved: {why}',
       pf_mobile: 'Mobile number', pf_mobile_hint: 'Optional. Used only to reach you about your projects.',
       pf_office: 'Office or city', pf_office_hint: 'Optional.',
       pf_updates: 'Email updates', pf_updates_all: 'Every update on my projects', pf_updates_action: 'Only when I need to act',
@@ -152,7 +161,7 @@
         ] },
         { h: 'Files, access and deletion', items: [
           'Uploads and output are stored in the company\'s Google Workspace and on the computer that runs the counts. Files are never shared by link.',
-          'A project can be opened only by the person who started it, the collaborators they add and the takeoff team. People outside the company see only what was shared with them.',
+          'A project can be opened only by the person who started it, the collaborators they add, the takeoff team, the managers of the department of the person who started it and the directors of the company. Managers and directors reach projects this way only once an approver has approved their position. People outside the company see only what was shared with them.',
           'Every view and download, by anyone, is recorded and shown on the project page.',
           'When you confirm receipt, the drawings and every file for the project are deleted from both places {days} later.',
           'If nobody confirms receipt, the drawings and every file for the project are deleted {days30} after the latest version was released. Reporting an issue pauses this until the next version is released. The project page shows the date, and the team gets an email 7 days and 1 day before.',
@@ -160,8 +169,8 @@
           'A reviewer can mark a project to keep its drawings for testing the counting. The project page shows when this is done, and kept drawings are used only inside the company for that purpose.'
         ] },
         { h: 'Your details and privacy', items: [
-          'Google gives the site your name and email. At first sign-in you add your job title and department, and if you choose, a mobile number and office.',
-          'These details show who did what on a project and are used to email you updates. Reviewers and the people on your projects can see them.',
+          'Google gives the site your name and email. At first sign-in you add your position and department, and if you choose, a mobile number and office. An approver at the company checks your position before it counts.',
+          'These details show who did what on a project and are used to email you updates. Reviewers, approvers and the people on your projects can see them.',
           'You stay signed in for 12 hours, or for {remember} if you tick Keep me signed in. Sign out everywhere, under Your details, ends every session at once.',
           'The site sets no tracking or advertising cookies. Your browser stores your language, theme and sign-in.',
           'You can change your details at any time under Your details.'
@@ -223,6 +232,9 @@
       pj_search: 'Search by project, number, client or person',
       pj_show: 'Show', pj_f_all: 'All projects', pj_f_act: 'Waiting on you', pj_f_ready: 'Ready to use', pj_f_work: 'In progress', pj_f_done: 'Confirmed',
       pj_count: '{n} of {total}',
+      pj_pos_waiting: 'Your position ({want}) is waiting for approval. Until then you see only your own projects and the ones you are added to.',
+      pj_pos_none: 'You have no approved position yet. Choose yours in {link}.',
+      pos_reach: 'You can open this project because of your position. The site records each time you open it or change something.',
       no_projects: 'No projects yet. Press New project to start one.', no_match: 'No projects match.',
       col_project_no: 'No.', col_project: 'Project', col_sent_by: 'Started by', col_date: 'Date', col_due: 'Needed by', col_status: 'Status',
       col_confirmed: 'Confirmed', col_deleted: 'Files deleted', col_summary: 'Summary',
@@ -349,7 +361,7 @@
       i_list: 'Issues raised',
 
       team_h: 'Collaborators', team_edit: 'Change collaborators', team_save: 'Save collaborators', team_saved: 'Collaborators saved',
-      team_only_owner: 'Only {email} or a reviewer can change the collaborators.',
+      team_only_owner: 'Only {email}, a manager of their department, a director or a reviewer can change the collaborators.',
 
       sh_h: 'Shared outside the company',
       sh_intro: 'Give a freelancer or a partner company access to part of this project. They see only what you tick, until the date you set, and sign in with a code sent to their email.',
@@ -371,8 +383,37 @@
         'download': 'downloaded', 'guest download': 'downloaded (outside the company)', 'shared': 'shared',
         'share ended': 'ended a share', 'project sent': 'sent the project', 'files deleted': 'files deleted',
         'collaborators changed': 'changed the collaborators',
-        'confidentiality accepted': 'agreed to keep the files confidential (outside the company)'
+        'confidentiality accepted': 'agreed to keep the files confidential (outside the company)',
+        'position access': '(through their position)'
       },
+      ax_pos: {
+        getJob: 'opened the project', viewVersion: 'opened a version', readFile: 'opened or downloaded a file',
+        jobAccess: 'looked at who opened the files', answerQuestions: 'answered the questions',
+        reportIssue: 'reported an issue', submitIssue: 'reported an issue', startUpload: 'added files',
+        confirmReceipt: 'confirmed receipt', setTeam: 'changed the collaborators',
+        createShare: 'shared outside the company', revokeShare: 'ended a share'
+      },
+
+      // people, for approvers
+      pp_title: 'People',
+      pp_intro: 'Everyone who has signed in to the site. A position counts once it is approved. Level 3 positions then reach every project in their department, and level 4 positions every project in the company. Another approver decides your own position.',
+      pp_show: 'Show', pp_f_pending: 'Waiting for approval', pp_f_all: 'Everyone', pp_count: '{n} of {total}',
+      pp_col_person: 'Person', pp_col_dept: 'Department', pp_col_asked: 'Asked for', pp_col_approved: 'Approved position',
+      pp_col_status: 'Status', pp_col_seen: 'Last sign-in', pp_col_do: 'Actions',
+      pp_st_pending: 'Waiting', pp_st_approved: 'Approved', pp_st_none: 'No position', pp_st_blocked: 'Blocked',
+      pp_none: 'Nobody has signed in yet.', pp_none_waiting: 'No requests are waiting.',
+      pp_old_title: 'Job title before positions: {title}', pp_was_dept: 'approved in {dept}',
+      pp_last_no: 'Not approved last time: {why}', pp_by: '{by}, {date}', pp_never: 'Never',
+      pp_self: 'Another approver decides your own position.',
+      pp_approve: 'Approve', pp_set: 'Set a different position', pp_set_btn: 'Approve this position',
+      pp_set_hint: 'They stay in {dept}. The position you pick is approved straight away.',
+      pp_reject: 'Reject', pp_reject_btn: 'Reject request', pp_reason: 'Reason for rejecting, sent to them by email',
+      pp_reason_need: 'Give a reason before rejecting.',
+      pp_block: 'Block', pp_unblock: 'Unblock',
+      pp_block_q: 'Block {name}? They are signed out and cannot sign in until someone unblocks them.',
+      pp_unblock_q: 'Unblock {name}? They can sign in again.',
+      pp_approved_say: 'Position approved for {name}', pp_rejected_say: 'Request from {name} rejected',
+      pp_blocked_say: '{name} blocked', pp_unblocked_say: '{name} unblocked',
 
       rv_title: 'Reviewer',
       rv_wait: 'V{n} is waiting for your check. The team sees it once you release it.',
@@ -447,6 +488,10 @@
 
       e_not_found: 'This project does not exist or you are not on it.',
       e_reviewer: 'Only reviewers can do this.',
+      e_approver: 'Only approvers can do this.',
+      e_own_position: 'Another approver has to decide your own position and access.',
+      e_no_person: 'This person has not signed in to the site.',
+      e_person_moved: 'This request changed since you opened the page. Reload it.',
       e_server: 'The server did not answer ({s}). Try again in a minute.',
       e_refused: 'The request was refused.',
       e_upload: 'Upload of {name} stopped ({s}).',
@@ -495,7 +540,7 @@
 
     ar: {
       skip: 'انتقل إلى المحتوى',
-      nav_projects: 'المشاريع', nav_check: 'للمراجعة', nav_records: 'السجلات', nav_products: 'المنتجات',
+      nav_projects: 'المشاريع', nav_check: 'للمراجعة', nav_records: 'السجلات', nav_products: 'المنتجات', nav_people: 'الموظفون',
       nav_guide: 'طريقة الاستخدام', nav_shared: 'ما شورك معك',
       nav_about: 'عن الخدمة', nav_terms: 'الشروط والقواعد', nav_profile: 'بياناتك', nav_main: 'القائمة الرئيسية',
       sign_in: 'تسجيل الدخول', sign_out: 'تسجيل الخروج',
@@ -578,7 +623,16 @@
       w_intro_again: 'تغيّرت الشروط والقواعد منذ موافقتك عليها. اقرأها وأكّد للمتابعة.',
       w_edit_intro: 'يرى المراجعون ومن يعملون معك على مشاريعك هذه البيانات.',
       pf_name: 'الاسم الكامل', pf_email: 'البريد الإلكتروني', pf_from_google: 'من حساب Google الخاص بك',
-      pf_title: 'المسمى الوظيفي', pf_dept: 'القسم', pf_dept_pick: 'اختر القسم',
+      pf_position: 'المنصب', pf_position_pick: 'اختر منصبك', pf_level: 'المستوى {n}',
+      pf_position_hint: 'اختر المنصب الذي تشغله. يراجعه أحد المعتمِدين في الشركة، وإلى أن يُعتمد ترى مشاريعك والمشاريع المضاف إليها فقط.',
+      pf_dept: 'القسم', pf_dept_pick: 'اختر القسم',
+      ps_waiting: 'طلبت منصب {want}، وهو بانتظار الاعتماد. وإلى ذلك الحين ترى مشاريعك والمشاريع المضاف إليها فقط.',
+      ps_change: 'طلبت التغيير إلى {want}. وإلى أن يُعتمد يبقى منصبك {now}.',
+      ps_approved: 'المنصب المعتمد: {now}، منذ {date}.',
+      ps_reach_3: 'يتيح لك هذا المنصب فتح كل مشروع أرسله أي شخص في {dept}، بنفس صلاحيات المرسل.',
+      ps_reach_4: 'يتيح لك هذا المنصب فتح كل مشروع في كل الأقسام، بنفس صلاحيات المرسل.',
+      ps_none: 'ليس لديك منصب معتمد بعد. اختر منصبك أدناه واحفظ. وإلى أن يُعتمد ترى مشاريعك والمشاريع المضاف إليها فقط.',
+      ps_rejected: 'لم يُعتمد طلبك الأخير: {why}',
       pf_mobile: 'رقم الجوال', pf_mobile_hint: 'اختياري، ويُستخدم فقط للتواصل معك بشأن مشاريعك.',
       pf_office: 'المكتب أو المدينة', pf_office_hint: 'اختياري.',
       pf_updates: 'رسائل التحديث', pf_updates_all: 'كل تحديث على مشاريعي', pf_updates_action: 'فقط عندما يلزمني إجراء',
@@ -640,7 +694,7 @@
         ] },
         { h: 'الملفات والوصول والحذف', items: [
           'تُحفظ الملفات المرفوعة والناتج في حساب Google Workspace الخاص بالشركة وعلى الجهاز الذي يجري الحصر، ولا تُشارك أبداً عبر رابط.',
-          'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
+          'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر ومديرو قسم من بدأه والمديرون التنفيذيون في الشركة. ولا يصل المديرون والمديرون التنفيذيون إلى المشاريع بهذه الطريقة إلا بعد اعتماد مناصبهم. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
           'يُسجَّل كل عرض وتنزيل، أياً كان صاحبه، ويظهر في صفحة المشروع.',
           'عند تأكيد الاستلام تُحذف المخططات وكل ملفات المشروع من الموضعين بعد {days}.',
           'إن لم يؤكد أحد الاستلام تُحذف المخططات وكل ملفات المشروع بعد {days30} من اعتماد آخر إصدار، والإبلاغ عن ملاحظة يوقف ذلك حتى اعتماد الإصدار التالي. وتُظهر صفحة المشروع التاريخ، ويصل الفريق بريد إلكتروني قبل الحذف بسبعة أيام وبيوم واحد.',
@@ -648,8 +702,8 @@
           'يمكن للمراجع تحديد مشروع للاحتفاظ بمخططاته لاختبار الحصر. وتُظهر صفحة المشروع ذلك عند حدوثه، ولا تُستخدم المخططات المحتفظ بها إلا داخل الشركة ولهذا الغرض فقط.'
         ] },
         { h: 'بياناتك وخصوصيتك', items: [
-          'يزوّد Google الموقع باسمك وبريدك الإلكتروني، وتضيف في أول تسجيل دخول مسماك الوظيفي وقسمك، ورقم جوالك ومكتبك إن رغبت.',
-          'تُظهر هذه البيانات من فعل ماذا في المشروع، وتُستخدم لإرسال التحديثات إلى بريدك. ويراها المراجعون ومن يعملون معك على مشاريعك.',
+          'يزوّد Google الموقع باسمك وبريدك الإلكتروني، وتضيف في أول تسجيل دخول منصبك وقسمك، ورقم جوالك ومكتبك إن رغبت. ويراجع أحد المعتمِدين في الشركة منصبك قبل أن يُحتسب.',
+          'تُظهر هذه البيانات من فعل ماذا في المشروع، وتُستخدم لإرسال التحديثات إلى بريدك. ويراها المراجعون والمعتمِدون ومن يعملون معك على مشاريعك.',
           'تبقى مسجّلاً لمدة 12 ساعة، أو لمدة {remember} إن اخترت «أبقني مسجّلاً». وينهي «تسجيل الخروج من كل الأجهزة» في صفحة «بياناتك» كل الجلسات دفعة واحدة.',
           'لا يضع الموقع ملفات تعريف ارتباط للتتبع أو الإعلانات. ويحفظ متصفحك اختيارك للغة والمظهر وتسجيل دخولك.',
           'يمكنك تعديل بياناتك في أي وقت من صفحة «بياناتك».'
@@ -709,6 +763,9 @@
       pj_search: 'ابحث باسم المشروع أو رقمه أو العميل أو الشخص',
       pj_show: 'عرض', pj_f_all: 'كل المشاريع', pj_f_act: 'بانتظارك', pj_f_ready: 'جاهزة للاستخدام', pj_f_work: 'قيد العمل', pj_f_done: 'مؤكَّدة',
       pj_count: '{n} من {total}',
+      pj_pos_waiting: 'منصبك ({want}) بانتظار الاعتماد. وإلى ذلك الحين ترى مشاريعك والمشاريع المضاف إليها فقط.',
+      pj_pos_none: 'ليس لديك منصب معتمد بعد. اختر منصبك في {link}.',
+      pos_reach: 'تستطيع فتح هذا المشروع بحكم منصبك. يسجّل الموقع كل مرة تفتحه فيها أو تغيّر فيه شيئًا.',
       no_projects: 'لا توجد مشاريع بعد. اضغط «مشروع جديد» لبدء أول مشروع.', no_match: 'لا توجد مشاريع مطابقة.',
       col_project_no: 'الرقم', col_project: 'المشروع', col_sent_by: 'بدأه', col_date: 'التاريخ', col_due: 'المطلوب في', col_status: 'الحالة',
       col_confirmed: 'تاريخ التأكيد', col_deleted: 'تاريخ الحذف', col_summary: 'الملخص',
@@ -833,7 +890,7 @@
       i_list: 'الملاحظات المرسلة',
 
       team_h: 'المشاركون', team_edit: 'تعديل المشاركين', team_save: 'حفظ المشاركين', team_saved: 'حُفظ المشاركون',
-      team_only_owner: 'لا يعدّل المشاركين إلا {email} أو أحد المراجعين.',
+      team_only_owner: 'لا يعدّل المشاركين إلا {email} أو مدير قسمه أو مدير تنفيذي أو أحد المراجعين.',
 
       sh_h: 'المشاركة خارج الشركة',
       sh_intro: 'امنح مستقلاً أو شركة شريكة وصولاً إلى جزء من هذا المشروع. لا يرون إلا ما تختاره حتى التاريخ الذي تحدده، ويسجّلون الدخول برمز يُرسل إلى بريدهم.',
@@ -855,8 +912,37 @@
         'download': 'نزّل', 'guest download': 'نزّل (من خارج الشركة)', 'shared': 'شارك',
         'share ended': 'أنهى مشاركة', 'project sent': 'أرسل المشروع', 'files deleted': 'حُذفت الملفات',
         'collaborators changed': 'عدّل المشاركين',
-        'confidentiality accepted': 'تعهّد بسرية الملفات (من خارج الشركة)'
+        'confidentiality accepted': 'تعهّد بسرية الملفات (من خارج الشركة)',
+        'position access': '(بحكم منصبه)'
       },
+      ax_pos: {
+        getJob: 'فتح المشروع', viewVersion: 'فتح إصدارًا', readFile: 'فتح ملفًا أو نزّله',
+        jobAccess: 'اطّلع على من فتح الملفات', answerQuestions: 'أجاب عن الأسئلة',
+        reportIssue: 'أبلغ عن مشكلة', submitIssue: 'أبلغ عن مشكلة', startUpload: 'أضاف ملفات',
+        confirmReceipt: 'أكّد الاستلام', setTeam: 'عدّل المشاركين',
+        createShare: 'شارك خارج الشركة', revokeShare: 'أنهى مشاركة'
+      },
+
+      // الموظفون، للمعتمِدين
+      pp_title: 'الموظفون',
+      pp_intro: 'كل من سجّل الدخول إلى الموقع. لا يُحتسب المنصب إلا بعد اعتماده، وعندها يصل أصحاب مناصب المستوى 3 إلى كل مشاريع قسمهم، وأصحاب المستوى 4 إلى كل مشاريع الشركة. أما منصبك أنت فيقرّره معتمِد آخر.',
+      pp_show: 'اعرض', pp_f_pending: 'بانتظار الاعتماد', pp_f_all: 'الجميع', pp_count: '{n} من {total}',
+      pp_col_person: 'الشخص', pp_col_dept: 'القسم', pp_col_asked: 'المطلوب', pp_col_approved: 'المنصب المعتمد',
+      pp_col_status: 'الحالة', pp_col_seen: 'آخر دخول', pp_col_do: 'الإجراءات',
+      pp_st_pending: 'بانتظار الاعتماد', pp_st_approved: 'معتمد', pp_st_none: 'بلا منصب', pp_st_blocked: 'محظور',
+      pp_none: 'لم يسجّل أحد الدخول بعد.', pp_none_waiting: 'لا طلبات بانتظار الاعتماد.',
+      pp_old_title: 'المسمى الوظيفي السابق: {title}', pp_was_dept: 'معتمد في {dept}',
+      pp_last_no: 'لم يُعتمد في المرة السابقة: {why}', pp_by: '{by}، {date}', pp_never: 'لم يسجّل الدخول',
+      pp_self: 'يقرّر منصبك معتمِد آخر.',
+      pp_approve: 'اعتماد', pp_set: 'تعيين منصب آخر', pp_set_btn: 'اعتماد هذا المنصب',
+      pp_set_hint: 'يبقى في {dept}، ويُعتمد المنصب الذي تختاره فورًا.',
+      pp_reject: 'رفض', pp_reject_btn: 'رفض الطلب', pp_reason: 'سبب الرفض، ويصله بالبريد الإلكتروني',
+      pp_reason_need: 'اكتب السبب قبل الرفض.',
+      pp_block: 'حظر', pp_unblock: 'إلغاء الحظر',
+      pp_block_q: 'حظر {name}؟ سيُخرج من الموقع ولن يستطيع الدخول حتى يُلغى الحظر.',
+      pp_unblock_q: 'إلغاء حظر {name}؟ سيتمكن من الدخول مرة أخرى.',
+      pp_approved_say: 'اعتُمد منصب {name}', pp_rejected_say: 'رُفض طلب {name}',
+      pp_blocked_say: 'حُظر {name}', pp_unblocked_say: 'أُلغي حظر {name}',
 
       rv_title: 'المراجع',
       rv_wait: 'الإصدار V{n} بانتظار مراجعتك، ولا يراه الفريق إلا بعد اعتماده.',
@@ -929,6 +1015,10 @@
 
       e_not_found: 'هذا المشروع غير موجود أو لست ضمنه.',
       e_reviewer: 'هذا الإجراء متاح للمراجعين فقط.',
+      e_approver: 'هذا الإجراء متاح للمعتمِدين فقط.',
+      e_own_position: 'يقرّر منصبك وصلاحياتك معتمِد آخر.',
+      e_no_person: 'لم يسجّل هذا الشخص الدخول إلى الموقع.',
+      e_person_moved: 'تغيّر هذا الطلب منذ فتحت الصفحة. أعد تحميلها.',
       e_server: 'لم يستجب الخادم ({s}). حاول مرة أخرى بعد دقيقة.',
       e_refused: 'رُفض الطلب.',
       e_upload: 'توقف رفع {name} ({s}).',
@@ -1025,6 +1115,7 @@
     dept: (d) => pick('dept', d),
     slot: (k) => pick('slot', k),
     ax: (k) => pick('ax', k),
+    axPos: (k) => pick('ax_pos', k),
     days,
     workDays,
     locale() { return lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB'; }

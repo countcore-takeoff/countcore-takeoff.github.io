@@ -35,6 +35,31 @@ window.APP_CONFIG = {
   // Choices for "Department" on the details form shown after first sign-in.
   departments: ['Sales', 'Presales', 'Projects', 'Engineering', 'Operations', 'Management', 'Other'],
 
+  // Positions people choose on the details form, each with its level. Management edits this list, and it
+  // must stay the same as SETTINGS.positions in the backend. A new position gets a new id; an old id is
+  // never reused for something else. An approver confirms each person's position before it counts.
+  //   Level 1 and 2: their own projects and the ones they are added to.
+  //   Level 3: also every project started by anyone in their approved department.
+  //   Level 4: every project in every department.
+  positions: [
+    { id: 'sales-executive', en: 'Sales executive', ar: 'مسؤول مبيعات', level: 1 },
+    { id: 'account-manager', en: 'Account manager', ar: 'مدير حسابات', level: 1 },
+    { id: 'presales-engineer', en: 'Presales engineer', ar: 'مهندس ما قبل البيع', level: 1 },
+    { id: 'project-engineer', en: 'Project engineer', ar: 'مهندس مشاريع', level: 1 },
+    { id: 'site-engineer', en: 'Site engineer', ar: 'مهندس موقع', level: 1 },
+    { id: 'coordinator', en: 'Coordinator', ar: 'منسق', level: 1 },
+    { id: 'other-staff', en: 'Other staff', ar: 'موظف آخر', level: 1 },
+    { id: 'senior-presales-engineer', en: 'Senior presales engineer', ar: 'مهندس ما قبل البيع أول', level: 2 },
+    { id: 'senior-project-engineer', en: 'Senior project engineer', ar: 'مهندس مشاريع أول', level: 2 },
+    { id: 'team-lead', en: 'Team lead', ar: 'قائد فريق', level: 2 },
+    { id: 'sales-manager', en: 'Sales manager', ar: 'مدير المبيعات', level: 3 },
+    { id: 'presales-manager', en: 'Presales manager', ar: 'مدير ما قبل البيع', level: 3 },
+    { id: 'project-manager', en: 'Project manager', ar: 'مدير مشروع', level: 3 },
+    { id: 'department-manager', en: 'Department manager', ar: 'مدير إدارة', level: 3 },
+    { id: 'director', en: 'Director', ar: 'مدير تنفيذي', level: 4 },
+    { id: 'general-manager', en: 'General manager', ar: 'المدير العام', level: 4 }
+  ],
+
   // Company defaults shown under "Client specs". A value typed on a project replaces the default for that project only.
   specDefaults: [
     { key: 'cableRun', unit: 'm', value: 70 },

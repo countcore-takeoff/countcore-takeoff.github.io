@@ -14,6 +14,8 @@
   let homePlayed = false;
   let keepChoice = false;
   let productCache = null;
+  let directory = null;
+  const peopleState = { f: 'pending' };
   let draft = null;
   let flash = null;
   let seq = 0;
@@ -94,6 +96,12 @@
   }
   const daysUntil = (s) => Math.max(0, Math.ceil((new Date(s).getTime() - Date.now()) / DAY));
   const shortName = (email) => String(email || '').split('@')[0];
+  // A position's name in the visitor's language, from the list in config.js.
+  const posName = (id) => {
+    const pos = cfg.positions.find((x) => x.id === id);
+    return pos ? (L.lang === 'ar' ? pos.ar : pos.en) : '';
+  };
+  const posDept = (id, dept) => (id ? posName(id) + (L.lang === 'ar' ? '، ' : ', ') + L.dept(dept) : '');
   const listJoin = (arr) => arr.join(L.lang === 'ar' ? '، ' : ', ');
   const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const isDemo = () => A.isDemo();
@@ -296,6 +304,7 @@
     productCache = null;
     draft = null;
     service = null;
+    directory = null;
   }
   function signOut() {
     endSession();
@@ -317,6 +326,8 @@
         u.reviewer = !!me.reviewer;
         u.name = me.name || u.name;
         u.profile = me.profile || null;
+        u.approver = !!me.approver;
+        u.level = me.level || 1;
       } catch (err) {
         clearSession();
         if (err.key === 'e_signed_out') { user = null; api = null; render(); return; }
@@ -443,6 +454,7 @@
         user.reviewer ? ['#/check', t('nav_check'), 'check'] : null,
         ['#/records', t('nav_records'), 'records'],
         ['#/products', t('nav_products'), 'products'],
+        user.approver ? ['#/people', t('nav_people'), 'people'] : null,
         ['#/guide', t('nav_guide'), 'guide']
       ].filter(Boolean);
     }
@@ -457,6 +469,7 @@
 
     const note = flash;
     flash = null;
+    requestAnimationFrame(fitNav);
     return el('div', { class: 'page' },
       el('a', { class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); const m = document.getElementById('main'); if (m) m.focus(); }, text: t('skip') }),
       el('header', { class: 'top' },
@@ -475,6 +488,23 @@
       user && !user.guest && !bare ? serviceLine() : null,
       el('main', { id: 'main', class: 'main', tabindex: '-1' }, note, content),
       footer(bare));
+  }
+
+  // The links move to a row of their own when they do not fit beside the name and buttons. How many fit
+  // depends on the language and on how many links the person has, so it is measured, before the page paints.
+  function fitNav() {
+    const bar = document.querySelector('.top-in');
+    const nav = bar && bar.querySelector('.nav');
+    if (!nav) return;
+    bar.classList.remove('nav-row');
+    bar.classList.toggle('nav-row', nav.scrollWidth > nav.clientWidth + 1);
+    // On a phone the links scroll sideways; the current page's link is brought into view.
+    const on = nav.querySelector('.on');
+    if (!on) return;
+    const box = nav.getBoundingClientRect();
+    const link = on.getBoundingClientRect();
+    if (link.left < box.left) nav.scrollLeft -= box.left - link.left + 16;
+    else if (link.right > box.right) nav.scrollLeft += link.right - box.right + 16;
   }
 
   // The takeoff PC checks in with the backend. When it has been away too long, staff pages say so in one line.
@@ -688,7 +718,10 @@
     const mustAccept = first || again;
 
     const name = el('input', { id: 'pf-name', autocomplete: 'name', dir: 'auto', required: true, value: p.name || user.name || '' });
-    const title = el('input', { id: 'pf-title', autocomplete: 'organization-title', dir: 'auto', required: true, value: p.title || '' });
+    const position = el('select', { id: 'pf-position', required: true, 'aria-describedby': 'pf-position-hint' },
+      el('option', { value: '', text: t('pf_position_pick') }),
+      [1, 2, 3, 4].map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
+        cfg.positions.filter((x) => x.level === level).map((x) => el('option', { value: x.id, selected: p.position === x.id, text: posName(x.id) })))));
     const dept = el('select', { id: 'pf-dept', required: true },
       el('option', { value: '', text: t('pf_dept_pick') }),
       cfg.departments.map((d) => el('option', { value: d, selected: p.dept === d, text: L.dept(d) })));
@@ -698,6 +731,7 @@
     const updAct = el('input', { type: 'radio', name: 'pf-updates', value: 'action', checked: p.emailUpdates === 'action' });
     const accept = el('input', { type: 'checkbox', id: 'pf-accept' });
     const msg = el('div');
+    const statusSlot = el('div', null, first ? null : positionStatus(user.profile));
     const saveBtn = el('button', { class: 'btn', type: 'submit', text: first ? t('pf_save_first') : t('pf_save') });
 
     async function submit(e) {
@@ -706,7 +740,7 @@
       const phone = westernDigits(mobile.value).trim();
       const missing = [];
       if (!name.value.trim()) missing.push(t('pf_name'));
-      if (!title.value.trim()) missing.push(t('pf_title'));
+      if (!position.value) missing.push(t('pf_position'));
       if (!dept.value) missing.push(t('pf_dept'));
       const problems = [];
       if (missing.length) problems.push(t('pf_missing', { list: listJoin(missing) }));
@@ -717,7 +751,7 @@
         return;
       }
       const profile = {
-        name: name.value.trim(), title: title.value.trim(), dept: dept.value, mobile: phone, office: office.value.trim(),
+        name: name.value.trim(), position: position.value, dept: dept.value, mobile: phone, office: office.value.trim(),
         termsVersion: mustAccept ? cfg.termsVersion : p.termsVersion,
         acceptedOn: mustAccept ? new Date().toISOString() : p.acceptedOn,
         emailUpdates: updAct.checked ? 'action' : 'all',
@@ -734,6 +768,7 @@
           return;
         }
         msg.replaceChildren(el('p', { class: 'ok', role: 'status', text: t('pf_saved') }));
+        statusSlot.replaceChildren(positionStatus(user.profile) || '');
       } catch (err) {
         msg.replaceChildren(errorBox(err));
       } finally {
@@ -748,7 +783,7 @@
           el('span', { class: 'label', text: t('pf_email') }),
           el('p', { class: 'pf-email' }, ltr(user.email)),
           el('p', { class: 'hint', text: t('pf_from_google') })),
-        field('pf-title', t('pf_title'), title),
+        field('pf-position', t('pf_position'), position, t('pf_position_hint')),
         field('pf-dept', t('pf_dept'), dept),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
         field('pf-office', t('pf_office'), office, t('pf_office_hint'))),
@@ -775,7 +810,24 @@
     root.replaceChildren(shell('profile', el('section', { class: 'details-page', 'aria-labelledby': 'w-h' },
       el('h1', { id: 'w-h', text: t('w_title') }),
       el('p', { class: 'lede', text: first ? t('w_intro') : again ? t('w_intro_again') : t('w_edit_intro') }),
+      statusSlot,
       form, devices)));
+  }
+
+  // Where the person's position stands, in plain words. Until one is approved they work at level 1.
+  function positionStatus(p) {
+    if (!p) return null;
+    const lines = [];
+    const now = posDept(p.approved, p.approvedDept);
+    if (p.pending && p.approved) lines.push(t('ps_change', { want: posDept(p.position, p.dept), now }));
+    else if (p.pending) lines.push(t('ps_waiting', { want: posDept(p.position, p.dept) }));
+    else if (p.approved) {
+      lines.push(t('ps_approved', { now, date: fmtDate(p.approvedOn) }));
+      if (p.level >= 4) lines.push(t('ps_reach_4'));
+      else if (p.level === 3) lines.push(t('ps_reach_3', { dept: L.dept(p.approvedDept) }));
+    } else lines.push(t('ps_none'));
+    if (p.positionNote) lines.push(t('ps_rejected', { why: p.positionNote }));
+    return el('div', { class: p.approved && !p.pending ? 'pos-status' : 'pos-status pos-wait', role: 'status' }, lines.map((x) => el('p', { text: x })));
   }
 
   async function signOutEverywhere() {
@@ -798,10 +850,14 @@
     setTitle(t('pj_title'));
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading_projects') }));
+    const pp = user.profile || {};
+    const level1 = pp.approved ? null : el('p', { class: 'pos-line' },
+      pp.pending ? t('pj_pos_waiting', { want: posName(pp.position) }) : tn('pj_pos_none', { link: el('a', { href: '#/profile', text: t('nav_profile') }) }));
     root.replaceChildren(shell('projects',
       el('div', { class: 'page-head' },
         el('h1', { text: t('pj_title') }),
         el('a', { class: 'btn', href: '#/new', text: t('pj_new') })),
+      level1,
       slot));
     let jobs;
     try { jobs = await api.listJobs(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
@@ -985,12 +1041,13 @@
 
   // Step 1: who works on the project.
   function stepPeople(d, body) {
-    const teamInput = el('input', { id: 'np-team', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name' + DOMAIN, 'aria-describedby': 'np-team-hint' });
+    const teamInput = el('input', { id: 'np-team', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name' + DOMAIN, 'aria-describedby': 'np-team-hint', list: 'staff-list' });
+    const picker = staffList();
     const teamList = el('ul', { class: 'chips' });
     const teamMsg = el('div');
     function drawTeam() {
       teamList.replaceChildren(...(d.team.length ? d.team.map((m) => el('li', { class: 'chip' },
-        ltr(m),
+        personLabel(m, findStaff(m)),
         el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { d.team = d.team.filter((x) => x !== m); drawTeam(); } })))
         : [el('li', { class: 'muted', text: t('np_none_team') })]));
     }
@@ -1050,7 +1107,7 @@
         el('p', { class: 'hint', id: 'np-team-hint' }, tn('np_team_hint', { d: DOMAIN })),
         el('div', { class: 'add-row' },
           el('label', { class: 'sr-only', for: 'np-team', text: t('np_team', { company: cfg.company }) }),
-          teamInput,
+          teamInput, picker,
           el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_add'), onclick: addTeam })),
         teamMsg, teamList),
       el('section', { class: 'np-part' },
@@ -1064,6 +1121,7 @@
         outMsg, outList));
     drawTeam();
     drawOut();
+    loadDirectory().then(drawTeam);
     // Anything typed but not yet added is added when moving on.
     return () => {
       const problems = [];
@@ -1304,6 +1362,7 @@
       root.replaceChildren(shell('projects',
         backLink(),
         titleBlock(j),
+        j.access === 'position' ? el('p', { class: 'pos-line pos-note' }, t('pos_reach')) : null,
         track(j),
         queueLine(j),
         questionsBlock(j, drawJob),
@@ -1529,18 +1588,21 @@
   }
 
   function teamBlock(j, redraw) {
-    const mayEdit = j.sentBy === user.email || user.reviewer;
-    const people = el('ul', { class: 'chips' }, [j.sentBy].concat(j.team).map((m) => el('li', { class: 'chip' + (m === j.sentBy ? ' chip-owner' : '') }, ltr(m))));
+    const mayEdit = j.sentBy === user.email || user.reviewer || j.access === 'position';
+    const known = {};
+    for (const x of j.people || []) known[x.email] = x;
+    const people = el('ul', { class: 'chips' }, [j.sentBy].concat(j.team).map((m) => el('li', { class: 'chip' + (m === j.sentBy ? ' chip-owner' : '') }, personLabel(m, known[m]))));
     const area = el('div');
     const msg = el('div');
     const editBtn = mayEdit ? el('button', { type: 'button', class: 'link', text: t('team_edit'), onclick: edit }) : null;
     function edit() {
       const list = j.team.slice();
-      const input = el('input', { id: 'team-add', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name' + DOMAIN });
+      const input = el('input', { id: 'team-add', type: 'email', dir: 'ltr', autocomplete: 'off', placeholder: 'name' + DOMAIN, list: 'staff-list' });
+      const picker = staffList();
       const chips = el('ul', { class: 'chips' });
       const save = el('button', { type: 'button', class: 'btn', text: t('team_save') });
       function draw() {
-        chips.replaceChildren(...list.map((m) => el('li', { class: 'chip' }, ltr(m),
+        chips.replaceChildren(...list.map((m) => el('li', { class: 'chip' }, personLabel(m, findStaff(m) || known[m]),
           el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { list.splice(list.indexOf(m), 1); draw(); } }))));
       }
       function add() {
@@ -1560,10 +1622,11 @@
         try { redraw(await api.setTeam(j.id, list)); say(t('team_saved')); } catch (err) { msg.replaceChildren(errorBox(err)); save.disabled = false; }
       });
       draw();
+      loadDirectory().then(draw);
       editBtn.hidden = true;
       area.replaceChildren(el('div', { class: 'team-edit' },
         chips,
-        el('div', { class: 'add-row' }, el('label', { class: 'sr-only', for: 'team-add', text: t('np_team', { company: cfg.company }) }), input,
+        el('div', { class: 'add-row' }, el('label', { class: 'sr-only', for: 'team-add', text: t('np_team', { company: cfg.company }) }), input, picker,
           el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_add'), onclick: add })),
         el('p', { class: 'hint' }, tn('np_team_hint', { d: DOMAIN })),
         el('div', { class: 'send-row' }, save, el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => redraw(j) }))));
@@ -1574,6 +1637,31 @@
       people,
       mayEdit ? null : el('p', { class: 'hint' }, tn('team_only_owner', { email: ltr(j.sentBy) })),
       area, msg);
+  }
+
+  // ---------- people at the company ----------
+
+  // Names and approved positions of staff, for picking collaborators. Asked for once per sign-in.
+  async function loadDirectory() {
+    if (!directory && api.staffDirectory) {
+      try { directory = await api.staffDirectory(); } catch (err) { directory = []; }
+    }
+    return directory || [];
+  }
+  const findStaff = (email) => (directory || []).find((x) => x.email === email) || null;
+  // Suggestions under a collaborator box: each address with the name and approved position beside it.
+  function staffList() {
+    const box = el('datalist', { id: 'staff-list' });
+    loadDirectory().then((list) => box.replaceChildren(...list.filter((x) => x.email !== user.email).map((x) =>
+      el('option', { value: x.email, label: [x.name, posName(x.position)].filter(Boolean).join(L.lang === 'ar' ? '، ' : ', ') }))));
+    return box;
+  }
+  // A person in a chip: the name if known, the approved position beside it, and the address.
+  function personLabel(email, info) {
+    const pos = info && info.position ? posName(info.position) : '';
+    return el('span', { class: 'person', title: email },
+      info && info.name ? el('bdi', { class: 'person-name', text: info.name }) : ltr(email),
+      pos ? el('span', { class: 'person-pos', text: pos }) : null);
   }
 
   function partsList(s) {
@@ -1679,8 +1767,9 @@
         btn.hidden = true;
         slot.replaceChildren(rows.length ? el('ul', { class: 'log' }, rows.map((r) => el('li', null,
           el('span', { class: 'log-at', text: fmtTime(r.at) }),
-          el('span', null, r.email ? ltr(r.email) : null, ' ', L.ax(r.action), ' ',
-            r.detail && r.action !== 'confidentiality accepted' ? el('span', { class: 'muted', dir: 'ltr', text: r.detail.replace(/^(zip|file|input|page) /, '') }) : null))))
+          el('span', null, r.email ? ltr(r.email) : null, ' ',
+            r.action === 'position access' ? [L.axPos(r.detail), ' ', el('span', { class: 'muted', text: L.ax(r.action) })]
+              : [L.ax(r.action), ' ', r.detail && r.action !== 'confidentiality accepted' ? el('span', { class: 'muted', dir: 'ltr', text: r.detail.replace(/^(zip|file|input|page) /, '') }) : null]))))
           : el('p', { class: 'empty', text: t('ax_none') }));
       } catch (err) {
         btn.disabled = false;
@@ -2436,6 +2525,105 @@
 
   // ---------- records ----------
 
+  // ---------- people (approvers only) ----------
+
+  const PP_TONE = { pending: 'ask', approved: 'done', none: 'wait', blocked: 'closed' };
+
+  async function renderPeople() {
+    setTitle(t('pp_title'));
+    const live = stillHere();
+    const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
+    const f = el('select', { id: 'pp-f' }, ['pending', 'all'].map((k) => el('option', { value: k, selected: peopleState.f === k, text: t('pp_f_' + k) })));
+    const count = el('p', { class: 'count', 'aria-live': 'polite' });
+    const msg = el('div');
+    root.replaceChildren(shell('people',
+      el('section', { 'aria-labelledby': 'pp-h' },
+        el('h1', { id: 'pp-h', text: t('pp_title') }),
+        el('p', { class: 'lede', text: t('pp_intro') }),
+        el('div', { class: 'filters' }, el('div', { class: 'filter-f' }, el('label', { for: 'pp-f', text: t('pp_show') }), f), count),
+        msg, slot)));
+    let rows;
+    try { rows = await api.listPeople(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
+    if (!live()) return;
+
+    function draw() {
+      peopleState.f = f.value;
+      const list = f.value === 'all' ? rows : rows.filter((r) => r.pending && !r.blocked);
+      count.textContent = t('pp_count', { n: list.length, total: rows.length });
+      if (!list.length) { slot.replaceChildren(el('p', { class: 'empty', text: f.value === 'all' ? t('pp_none') : t('pp_none_waiting') })); return; }
+      const head = ['pp_col_person', 'pp_col_dept', 'pp_col_asked', 'pp_col_approved', 'pp_col_status', 'pp_col_seen'];
+      slot.replaceChildren(el('table', { class: 'register people' },
+        el('thead', null, el('tr', null, head.map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: t('pp_col_do') })))),
+        el('tbody', null, list.map(personRow))));
+    }
+
+    function update(r) {
+      rows = rows.map((x) => (x.email === r.email ? r : x));
+      draw();
+    }
+
+    async function act(fn, sayKey, r) {
+      msg.replaceChildren();
+      try {
+        update(await fn());
+        say(t(sayKey, { name: r.name || r.email }));
+      } catch (err) {
+        msg.replaceChildren(errorBox(err));
+      }
+    }
+
+    function personRow(r) {
+      const self = r.email === user.email;
+      const actions = el('div', { class: 'pp-actions' });
+      const form = el('div', { class: 'pp-form' });
+      if (self) actions.append(el('span', { class: 'muted', text: t('pp_self') }));
+      else {
+        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, ''), 'pp_approved_say', r) }));
+        actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: () => {
+          const pick = el('select', { id: 'pp-pos-' + r.email, 'aria-label': t('pp_set') },
+            el('option', { value: '', text: t('pf_position_pick') }),
+            [1, 2, 3, 4].map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
+              cfg.positions.filter((x) => x.level === level).map((x) => el('option', { value: x.id, selected: (r.position || r.approved) === x.id, text: posName(x.id) })))));
+          form.replaceChildren(el('p', { class: 'hint', text: t('pp_set_hint', { dept: L.dept(r.dept) }) }), el('div', { class: 'add-row' }, pick,
+            el('button', { type: 'button', class: 'btn btn-small', text: t('pp_set_btn'), onclick: () => { if (pick.value) act(() => api.approvePosition(r.email, pick.value), 'pp_approved_say', r); } }),
+            el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => form.replaceChildren() })));
+          pick.focus();
+        } }));
+        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_reject'), onclick: () => {
+          const why = el('input', { id: 'pp-why-' + r.email, dir: 'auto', maxlength: '200' });
+          form.replaceChildren(el('label', { class: 'hint', for: why.id, text: t('pp_reason') }), el('div', { class: 'add-row' }, why,
+            el('button', { type: 'button', class: 'btn btn-small btn-quiet', text: t('pp_reject_btn'), onclick: () => {
+              if (!why.value.trim()) { why.focus(); msg.replaceChildren(errorBox(new Error(t('pp_reason_need')))); return; }
+              act(() => api.rejectPosition(r.email, why.value.trim()), 'pp_rejected_say', r);
+            } }),
+            el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => form.replaceChildren() })));
+          why.focus();
+        } }));
+        actions.append(el('button', { type: 'button', class: 'link', text: r.blocked ? t('pp_unblock') : t('pp_block'), onclick: () => {
+          if (!confirm(t(r.blocked ? 'pp_unblock_q' : 'pp_block_q', { name: r.name || r.email }))) return;
+          act(() => api.blockPerson(r.email, !r.blocked), r.blocked ? 'pp_unblocked_say' : 'pp_blocked_say', r);
+        } }));
+      }
+      return el('tr', { class: r.blocked ? 'row-off' : r.pending ? 'row-ask' : null },
+        el('td', { class: 'proj', 'data-label': t('pp_col_person') },
+          r.name ? el('bdi', { class: 'pp-name', text: r.name }) : null,
+          el('span', { class: 'sub', dir: 'ltr', text: r.email }),
+          r.title ? el('span', { class: 'sub', dir: 'auto', text: t('pp_old_title', { title: r.title }) }) : null),
+        el('td', { 'data-label': t('pp_col_dept') }, L.dept(r.dept),
+          r.approvedDept && r.approvedDept !== r.dept ? el('span', { class: 'sub', text: t('pp_was_dept', { dept: L.dept(r.approvedDept) }) }) : null),
+        el('td', { 'data-label': t('pp_col_asked') }, r.pending ? posName(r.position) : el('span', { class: 'muted', text: t('none') }),
+          r.note ? el('span', { class: 'sub', dir: 'auto', text: t('pp_last_no', { why: r.note }) }) : null),
+        el('td', { 'data-label': t('pp_col_approved') }, r.approved ? posName(r.approved) : el('span', { class: 'muted', text: t('none') }),
+          r.approved ? el('span', { class: 'sub' }, tn('pp_by', { by: ltr(shortName(r.approvedBy)), date: fmtShort(r.approvedOn) })) : null),
+        el('td', { 'data-label': t('pp_col_status') }, el('span', { class: 'tag tag-' + PP_TONE[r.status] }, t('pp_st_' + r.status))),
+        el('td', { class: 'pp-seen', 'data-label': t('pp_col_seen'), text: r.lastSignIn ? fmtTime(r.lastSignIn) : t('pp_never') }),
+        el('td', { class: 'pp-do' }, actions, form));
+    }
+
+    f.addEventListener('change', draw);
+    draw();
+  }
+
   async function renderRecords() {
     setTitle(t('rec_title'));
     const live = stillHere();
@@ -2511,6 +2699,7 @@
       else if (h === '/check') renderCheck();
       else if (h === '/records') renderRecords();
       else if (h === '/products') renderProducts();
+      else if (h === '/people') renderPeople();
       else if (h === '/about') renderHome();
       else if (h === '/profile') renderDetails();
       else renderProjects();
@@ -2519,6 +2708,9 @@
   }
 
   window.addEventListener('hashchange', render);
+  window.addEventListener('resize', () => requestAnimationFrame(fitNav));
+  // The Arabic font arrives after the first paint and its words are wider, so measure again once it is in.
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => requestAnimationFrame(fitNav));
   window.addEventListener('takeoff:signedout', () => {
     const wasGuest = user && user.guest;
     clearSession();

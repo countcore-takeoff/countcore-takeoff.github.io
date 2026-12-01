@@ -3,7 +3,7 @@
 (function () {
   const cfg = window.APP_CONFIG;
   const DAY = 86400000;
-  const KEY = 'countcore-takeoff-demo-5';
+  const KEY = 'countcore-takeoff-demo-6';
   const IMPORT_BATCH = 1000;
 
   const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -36,6 +36,14 @@
     return new Date(t).toISOString().slice(0, 10);
   }
   const WAITING = ['received', 'counting', 'questions', 'checking'];
+
+  // Positions, as the backend reads them.
+  const positionOf = (id) => cfg.positions.find((x) => x.id === id) || null;
+  const levelOf = (p) => {
+    const pos = p && p.approved ? positionOf(p.approved) : null;
+    return pos ? pos.level : 1;
+  };
+  const pendingOf = (p) => !!(p && p.position && (p.position !== p.approved || p.dept !== p.approvedDept));
 
   function bytesOf(b64) {
     const bin = atob(b64);
@@ -118,9 +126,25 @@
       lines: 5
     };
 
+    // Example people at the company, each with a position at a different stage.
+    const S = (name, dept, position, approved, more) => Object.assign({
+      name, title: '', dept, position, approved, approvedDept: approved ? dept : '', approvedBy: approved ? 'faisal.example@' + cfg.allowedDomain : '',
+      approvedOn: approved ? iso(now - 30 * DAY) : '', positionNote: '', lastSignIn: iso(now - 2 * DAY), access: ''
+    }, more || {});
+    const staff = {};
+    staff[omar] = S('Omar Example', 'Projects', 'project-engineer', 'project-engineer', { lastSignIn: iso(now - 0.3 * DAY) });
+    staff[sara] = S('Sara Example', 'Presales', 'senior-presales-engineer', 'presales-engineer', { lastSignIn: iso(now - 0.1 * DAY) });
+    staff['khalid.example@' + cfg.allowedDomain] = S('Khalid Example', 'Presales', 'team-lead', 'team-lead');
+    staff['faisal.example@' + cfg.allowedDomain] = S('Faisal Example', 'Management', 'general-manager', 'general-manager', { approvedBy: me });
+    staff['layla.example@' + cfg.allowedDomain] = S('Layla Example', 'Projects', 'project-manager', '', { lastSignIn: iso(now - 0.8 * DAY) });
+    staff['nora.example@' + cfg.allowedDomain] = S('Nora Example', 'Sales', '', '', { title: 'Estimator', lastSignIn: iso(now - 12 * DAY) });
+    staff['majed.example@' + cfg.allowedDomain] = S('Majed Example', 'Engineering', 'site-engineer', 'site-engineer', { access: 'blocked', lastSignIn: iso(now - 40 * DAY) });
+
     return {
       seq: 144,
       profiles: {},
+      staff,
+      peopleLog: [],
       log: [
         { at: iso(now - 24 * DAY), email: me, action: 'download', job: 'DC-0141', detail: 'zip North depot V1 all files.zip' },
         { at: iso(now - 9 * DAY), email: 'partner@example.com', action: 'guest download', job: 'DC-0141', detail: 'file North depot BOQ v1.xlsx' },
@@ -307,6 +331,7 @@
     try {
       localStorage.removeItem('countcore-takeoff-demo-3');
       localStorage.removeItem('countcore-takeoff-demo-4');
+      localStorage.removeItem('countcore-takeoff-demo-5');
       const raw = localStorage.getItem(KEY);
       if (raw) return JSON.parse(raw);
     } catch (e) { /* storage blocked */ }
@@ -374,6 +399,34 @@
       return o;
     };
     const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
+    // The demo user's own details, and everyone else at the example company.
+    const mine = () => (db.profiles || {})[user.email] || null;
+    const withState = (p) => Object.assign({}, p, { level: levelOf(p), pending: pendingOf(p) });
+    function everyone() {
+      db.staff = db.staff || {};
+      const list = Object.keys(db.staff).map((email) => Object.assign({ email }, db.staff[email]));
+      const p = mine();
+      if (p) list.push(Object.assign({ email: user.email, lastSignIn: now() }, p));
+      return list;
+    }
+    const row = (x) => ({
+      email: x.email, name: x.name || '', title: x.title || '', dept: x.dept, position: x.position || '', approved: x.approved || '',
+      approvedDept: x.approvedDept || '', approvedBy: x.approvedBy || '', approvedOn: x.approvedOn || '', note: x.positionNote || '',
+      lastSignIn: x.lastSignIn || '', pending: pendingOf(x), blocked: x.access === 'blocked',
+      status: x.access === 'blocked' ? 'blocked' : pendingOf(x) ? 'pending' : x.approved ? 'approved' : 'none'
+    });
+    // An approver never decides their own position or access.
+    function other(email) {
+      if (email === user.email) throw fail('e_own_position');
+      const p = (db.staff || {})[email];
+      if (!p) throw fail('e_no_person');
+      return p;
+    }
+    const peopleOn = (j) => {
+      const all = {};
+      for (const x of everyone()) all[x.email] = { email: x.email, name: x.name || '', position: x.approved || '' };
+      return [j.sentBy].concat(j.team).map((email) => all[email] || { email, name: '', position: '' });
+    };
     const pubShare = (s) => Object.assign(clone(s), { follow: s.v === -1, active: !s.revoked && Date.parse(s.expires) > Date.now() });
     const dateGiven = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d : todayIso());
     const measure = (j) => {
@@ -430,19 +483,65 @@
 
     return {
       mode: 'demo',
-      async me() { return wait(Object.assign({}, user, { profile: (db.profiles || {})[user.email] || null })); },
+      async me() {
+        const p = mine();
+        return wait(Object.assign({}, user, { approver: true, level: levelOf(p), profile: p ? withState(p) : null }));
+      },
       async saveProfile(profile) {
+        if (!positionOf(profile.position)) throw fail('e_bad_request');
         db.profiles = db.profiles || {};
-        db.profiles[user.email] = Object.assign({}, profile, { savedOn: now() });
+        const old = db.profiles[user.email] || {};
+        const p = Object.assign({}, profile, {
+          savedOn: now(), title: old.title || '',
+          approved: old.approved || '', approvedDept: old.approvedDept || '', approvedBy: old.approvedBy || '', approvedOn: old.approvedOn || '',
+          positionNote: pendingOf(Object.assign({}, old, profile)) && (profile.position !== old.position || profile.dept !== old.dept) ? '' : old.positionNote || ''
+        });
+        delete p.lastSignIn;
+        if (pendingOf(p) && !pendingOf(old)) db.peopleLog.push({ at: now(), by: user.email, person: user.email, action: old.approved ? 'change requested' : 'position requested' });
+        db.profiles[user.email] = p;
         commit();
-        return wait(db.profiles[user.email]);
+        return wait(withState(p));
+      },
+      async staffDirectory() {
+        return wait(everyone().filter((x) => x.access !== 'blocked').map((x) => ({ email: x.email, name: x.name, position: x.approved })));
+      },
+      async listPeople() {
+        return wait(everyone().map(row).sort((a, b) => (a.pending === b.pending ? a.name.localeCompare(b.name) : a.pending ? -1 : 1)));
+      },
+      async approvePosition(email, position) {
+        const p = other(email);
+        const want = position || p.position;
+        if (!positionOf(want)) throw fail('e_bad_request');
+        const different = !!position && position !== p.position;
+        Object.assign(p, { position: want, approved: want, approvedDept: p.dept, approvedBy: user.email, approvedOn: now(), positionNote: '' });
+        db.peopleLog.push({ at: now(), by: user.email, person: email, action: different ? 'set a different position' : 'approved' });
+        commit();
+        return wait(row(Object.assign({ email }, p)));
+      },
+      async rejectPosition(email, reason) {
+        const p = other(email);
+        const why = String(reason || '').trim();
+        if (!why || why.length > 200) throw fail('e_bad_request');
+        if (!pendingOf(p)) throw fail('e_person_moved');
+        if (p.approved) { p.position = p.approved; p.dept = p.approvedDept || p.dept; } else p.position = '';
+        p.positionNote = why;
+        db.peopleLog.push({ at: now(), by: user.email, person: email, action: 'rejected', detail: why });
+        commit();
+        return wait(row(Object.assign({ email }, p)));
+      },
+      async blockPerson(email, blocked) {
+        const p = other(email);
+        p.access = blocked ? 'blocked' : '';
+        db.peopleLog.push({ at: now(), by: user.email, person: email, action: blocked ? 'blocked' : 'unblocked' });
+        commit();
+        return wait(row(Object.assign({ email }, p)));
       },
       async signOutAll() { return wait({ ok: true }); },
       async listJobs() { purge(); return wait(db.jobs.filter(canSee).map(pub)); },
       async getJob(id) {
         purge();
         const j = find(id);
-        return wait(Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === id).map(pubShare), queue: queueFor(j) }));
+        return wait(Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === id).map(pubShare), queue: queueFor(j), people: peopleOn(j), access: 'own' }));
       },
       // The demo's takeoff PC is always in touch.
       async serviceStatus() {
@@ -978,6 +1077,11 @@
       viewVersion: (id, v) => call('viewVersion', { id, v }),
       readBlob: (where, onProgress) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : ''),
       serviceStatus: () => call('serviceStatus'),
+      staffDirectory: () => call('staffDirectory'),
+      listPeople: () => call('listPeople', { filter: 'all' }),
+      approvePosition: (email, position) => call('approvePosition', { email, position: position || '' }),
+      rejectPosition: (email, reason) => call('rejectPosition', { email, reason }),
+      blockPerson: (email, blocked) => call('blockPerson', { email, blocked: !!blocked }),
       reportError: (body) => quietReport(user, body),
       reset() {}
     };

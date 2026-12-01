@@ -22,7 +22,16 @@ For staff, after Google sign-in with a company account and the details form:
 - Records, and for reviewers the accuracy table;
 - Products, the company list offered when a project starts, with add, change, delete and bulk import from Excel, CSV or pasted cells;
 - To check, for reviewers;
-- Your details, with email preferences and "Sign out everywhere".
+- Your details, with the position (chosen from the company list and approved before it counts), email preferences and "Sign out everywhere";
+- People, for approvers only: everyone who has signed in, with the position they asked for, the approved one, the status and the last sign-in. Approvers approve a request, set a different position, reject with a reason, and block or unblock. Nobody decides their own position.
+
+## Positions
+
+Each member of staff picks a position from `positions` in `config.js`, which must match `positions` in the backend. Management decides the list. Until an approver approves the position, the person works at level 1: their own projects and the ones they are added to. Your details says where the request stands, and the projects page says it once in a line at the top. A change keeps the approved position until the new one is approved.
+
+Levels 1 and 2 reach their own projects and the ones they are added to. Level 3 (the manager positions) also reaches every project started by anyone in their approved department, and level 4 (director and general manager) every project. Through a position the access is the same as the person who started the project, apart from the reviewer actions. The project page says when someone reaches it through their position, and each open or change shows in who opened the files. The backend setting `hierarchyAccess` turns this reach off.
+
+Where staff pick collaborators, the address box suggests colleagues with their name and approved position, and the collaborator list on a project shows the same.
 
 The company logo shows in the header and footer only while a member of staff is signed in. The home page, the guide, the terms, the sign-in page for people outside the company and the pages those people use show the application's own mark alone.
 
@@ -42,11 +51,11 @@ The font is Archivo, served from `fonts/` with its licence.
 
 ## Demo mode
 
-While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The outside-person sign-in works in the demo with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`.
+While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The outside-person sign-in works in the demo with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`. The demo user is an approver, and example colleagues show each stage of a position: approved, waiting, a change waiting, none chosen yet and blocked. The demo user's own request stays waiting, since another approver would decide it.
 
 ## Settings
 
-`config.js` holds everything that changes per company: the company name and logo, the allowed email domain, the Google client ID, the backend address, the deletion days, how long sign-in and shares last, the date of the current terms, the departments, the systems, the spec defaults, the product slots per system and the accepted file types. Several of these must match `SETTINGS` in the backend.
+`config.js` holds everything that changes per company: the company name and logo, the allowed email domain, the Google client ID, the backend address, the deletion days, how long sign-in and shares last, the date of the current terms, the departments, the positions with their levels, the systems, the spec defaults, the product slots per system and the accepted file types. Several of these must match `SETTINGS` in the backend.
 
 When the terms change, edit them in `i18n.js` and set `termsVersion` to the new date. Everyone accepts them again at their next sign-in.
 
@@ -55,7 +64,8 @@ When the terms change, edit them in `i18n.js` and set `termsVersion` to the new 
 The site posts JSON as `text/plain` to `backendUrl`: `{action, session, ...}`. Replies are `{ok: true, data}` or `{ok: false, key, params}`, where `key` names a message in `i18n.js`.
 
 - Sign-in: `signIn` takes a Google ID token and returns a session signed by the backend. `codeStart` and `codeVerify` do the same for people outside the company with a 6-digit emailed code.
-- Staff: `me`, `saveProfile`, `signOutAll`, `listJobs`, `getJob` (with `queue`: place, how many wait, days per project and the expected date), `listRecords`, `accuracy`, `jobAccess`, `createJob` (with `legend` and `rfp` in the project details), `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `submitIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `setTeam`, `createShare`, `revokeShare`, `viewVersion`, `readFile`, `listProducts`, `saveProduct`, `deleteProducts`, `importProducts` (its reply lists `warnings` for names that are one word repeated), `serviceStatus` (when the takeoff PC was last seen).
+- Staff: `me` (with `approver` and `level`; `signIn` returns both too), `saveProfile` (with `position`, the id of a position from the list), `signOutAll`, `listJobs`, `getJob` (with `queue`: place, how many wait, days per project and the expected date; `people`: the name and approved position of the starter and each collaborator; and `access`: `own`, or `position` when reached through a manager or director position), `listRecords`, `accuracy`, `jobAccess`, `createJob` (with `legend` and `rfp` in the project details), `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `submitIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `setTeam`, `createShare`, `revokeShare`, `viewVersion`, `readFile`, `listProducts`, `saveProduct`, `deleteProducts`, `importProducts` (its reply lists `warnings` for names that are one word repeated), `serviceStatus` (when the takeoff PC was last seen), `staffDirectory` (names and approved positions, for picking collaborators).
+- Approvers: `listPeople`, `approvePosition` (with an optional `position` to set a different one), `rejectPosition` (with a `reason`, sent to the person), `blockPerson`. Each refuses with `e_approver` for anyone not on the Approvers tab, and with `e_own_position` for the approver's own row.
 - Outside people: `me`, `signOutAll`, `listShared`, `acceptShare`, `viewVersion` and `readFile`, each limited to their own shares. `viewVersion` and `readFile` refuse with `e_accept_first` until `acceptShare` has been called for that share.
 - Anyone signed in: `clientError`, for errors in the browser.
 
