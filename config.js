@@ -1,7 +1,14 @@
 // Site settings, kept in one place.
 window.APP_CONFIG = {
-  appName: 'Takeoff Desk',
+  // The application's own brand. It stays the same for every company that uses the site.
+  appName: 'CountCore',
+  appMark: 'brand/app-mark.svg',
+  appMarkOnDark: 'brand/app-mark-on-dark.svg',
+
+  // The company using this copy of the site. Another company swaps these four lines and its logo files.
   company: 'Datacore',
+  companyLogo: 'brand/datacore-logo.svg',
+  companyLogoOnDark: 'brand/datacore-logo-light.svg',
   allowedDomain: 'datacore.com.sa',
 
   // Google sign-in client ID. While it is empty the site runs in demo mode.

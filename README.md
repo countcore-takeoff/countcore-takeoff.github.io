@@ -1,4 +1,4 @@
-# Takeoff Desk
+# CountCore
 
 Datacore staff send drawings here for a takeoff and get the results back: the BOQ, the completed drawings and the takeoff notes. They can answer questions about the drawings, report an issue and confirm when the output is right.
 
@@ -20,7 +20,9 @@ A reviewer can tick "Keep the drawings for testing" on a job to keep its drawing
 
 ## Settings
 
-Everything that changes per company is in `config.js`: the app name, the allowed email domain, the Google sign-in client ID, the backend address, the number of days before deletion, the scope list and the company defaults for client specs.
+The application has its own name and mark (`appName`, `brand/app-mark.svg`). The company using the site shows its logo beside it as a second logo (`company`, `brand/datacore-logo.svg` and a light copy for the dark header). Another company changes only those lines and files.
+
+Everything else that changes per company is also in `config.js`: the allowed email domain, the Google sign-in client ID, the backend address, the number of days before deletion, the scope list and the company defaults for client specs.
 
 ## Connecting it
 

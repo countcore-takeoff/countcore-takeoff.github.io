@@ -115,8 +115,11 @@
 
   // ---------- layout ----------
 
-  function mark() {
-    return el('span', { class: 'mark', 'aria-hidden': 'true' }, el('span', { class: 'mark-n', text: '1' }));
+  function mark(onDark) {
+    return el('img', { class: 'mark', src: onDark ? cfg.appMarkOnDark : cfg.appMark, alt: '' });
+  }
+  function companyLogo(onDark, cls) {
+    return el('img', { class: cls, src: onDark ? cfg.companyLogoOnDark : cfg.companyLogo, alt: cfg.company });
   }
 
   function shell(active, ...content) {
@@ -129,7 +132,9 @@
     return el('div', { class: 'page' },
       el('header', { class: 'top' },
         el('div', { class: 'top-in' },
-          el('a', { class: 'brand', href: '#/' }, mark(), el('span', { class: 'brand-co', text: cfg.company }), el('span', { class: 'brand-app', text: cfg.appName })),
+          el('div', { class: 'brand' },
+            el('a', { class: 'brand-app', href: '#/' }, mark(true), el('span', { text: cfg.appName })),
+            companyLogo(true, 'brand-co')),
           el('nav', { class: 'nav', 'aria-label': 'Main' },
             links.map(([href, label, key]) => el('a', { href, class: key === active ? 'on' : null, 'aria-current': key === active ? 'page' : null, text: label }))),
           el('div', { class: 'who' },
@@ -150,8 +155,7 @@
     if (err) msg.append(errorBox(err));
 
     const box = el('div', { class: 'signin' },
-      el('div', { class: 'signin-brand' }, mark(), el('span', { class: 'brand-co', text: cfg.company })),
-      el('h1', { text: cfg.appName }),
+      el('h1', { class: 'signin-app' }, mark(false), el('span', { text: cfg.appName })),
       el('p', { class: 'lede', text: 'Send drawings for takeoff and get the BOQ and completed drawings back.' }),
       msg,
       demo
@@ -159,7 +163,8 @@
             el('button', { class: 'btn', type: 'button', text: 'Open the demo', onclick: () => startSession({ email: 'demo.user@datacore.com.sa', name: 'Demo user', reviewer: true, demo: true }) }),
             el('p', { class: 'fine', text: 'Google sign-in is not connected yet, so the site runs as a demo. Nothing is uploaded.' }))
         : btnSlot,
-      el('p', { class: 'fine', text: 'Only @' + cfg.allowedDomain + ' accounts can sign in.' }));
+      el('p', { class: 'fine', text: 'Only @' + cfg.allowedDomain + ' accounts can sign in.' }),
+      el('div', { class: 'signin-co' }, el('span', { text: 'for' }), companyLogo(false, 'signin-co-logo')));
     root.replaceChildren(el('main', { id: 'main', class: 'signin-page' }, box));
 
     if (!demo) {
