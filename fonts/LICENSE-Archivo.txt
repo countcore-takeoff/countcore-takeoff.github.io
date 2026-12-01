@@ -1,0 +1,5 @@
+Archivo
+Copyright The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+
+This font is licensed under the SIL Open Font License, Version 1.1.
+The licence text is available at https://openfontlicense.org

@@ -6,5 +6,6 @@
 *.xlsx
 *.txt
 !robots.txt
+!fonts/LICENSE-Archivo.txt
 .DS_Store
 Thumbs.db
