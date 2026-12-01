@@ -24,6 +24,9 @@ window.APP_CONFIG = {
   guestRememberDays: 7,
   shareMaxDays: 90,
   shareDefaultDays: 30,
+  // Used by demo mode only. In live mode the backend sends its own values.
+  workerStaleHours: 2,
+  queueDaysPerProject: 2,
 
   // Date of the current terms and rules. Change it whenever the terms change, and everyone
   // is asked to read and accept them again at their next sign-in.

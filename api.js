@@ -3,7 +3,7 @@
 (function () {
   const cfg = window.APP_CONFIG;
   const DAY = 86400000;
-  const KEY = 'countcore-takeoff-demo-4';
+  const KEY = 'countcore-takeoff-demo-5';
   const IMPORT_BATCH = 1000;
 
   const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -25,6 +25,17 @@
     const d = new Date(t);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   };
+
+  // Counts n working days on from a date, Sunday to Thursday. Same rule as the backend.
+  function addWorkDays(ymd, n) {
+    let t = Date.parse(ymd + 'T00:00:00Z');
+    for (let added = 0; added < n;) {
+      t += DAY;
+      if (new Date(t).getUTCDay() <= 4) added++;
+    }
+    return new Date(t).toISOString().slice(0, 10);
+  }
+  const WAITING = ['received', 'counting', 'questions', 'checking'];
 
   function bytesOf(b64) {
     const bin = atob(b64);
@@ -113,13 +124,15 @@
       log: [
         { at: iso(now - 24 * DAY), email: me, action: 'download', job: 'DC-0141', detail: 'zip North depot V1 all files.zip' },
         { at: iso(now - 9 * DAY), email: 'partner@example.com', action: 'guest download', job: 'DC-0141', detail: 'file North depot BOQ v1.xlsx' },
+        { at: iso(now - 9.1 * DAY), email: 'partner@example.com', action: 'confidentiality accepted', job: 'DC-0141', detail: 'sdemo0001' },
         { at: iso(now - 10 * DAY), email: omar, action: 'shared', job: 'DC-0141', detail: 'partner@example.com' }
       ],
       shares: [
         {
           id: 'sdemo0001', job: 'DC-0141', email: 'partner@example.com', v: -1,
           parts: { input: [], files: [], boq: true, drawings: true, zip: false },
-          expires: endOfDay(dayIso(now + 20 * DAY)), by: omar, on: iso(now - 10 * DAY), revoked: '', note: 'For the cable schedule.'
+          expires: endOfDay(dayIso(now + 20 * DAY)), by: omar, on: iso(now - 10 * DAY), revoked: '', note: 'For the cable schedule.',
+          accepted: iso(now - 9.1 * DAY)
         }
       ],
       products: [
@@ -174,7 +187,7 @@
           scope: ['AV', 'Data and voice'], specs: { displaySize: 86, speakerSpacing: 3 },
           products: { 'av-control': { maker: 'Example AV', model: '' }, 'av-dsp': { maker: 'Example Audio', model: 'EAU-DSP12' } },
           notes: 'AV rooms: ballroom, 2 boardrooms and 9 meeting rooms. The room data sheets list the equipment per room.',
-          status: 'counting',
+          legend: 'yes', rfp: 'yes', status: 'counting',
           files: [f('Bayside IFC drawings.zip', 268000000), f('Room data sheets.pdf', 3400000, 'document'), f('AV specification.pdf', 1900000, 'document')],
           versions: [], questions: [], issues: [], keepForTesting: false,
           activity: [
@@ -187,7 +200,7 @@
           sentBy: me, team: [sara], sentOn: iso(now - 1 * DAY), due: iso(now + 6 * DAY),
           scope: ['Data and voice', 'Wi-Fi', 'Nurse call'], specs: { cableRun: 90, panelPorts: 48 }, products: {},
           notes: 'Ground and first floor only. The client wants one Wi-Fi outlet per room.',
-          status: 'questions', files: [f('Riverside clinic drawings.zip', 182400000), f('Riverside RFP.pdf', 2600000, 'document')],
+          legend: 'unsure', rfp: 'yes', status: 'questions', files: [f('Riverside clinic drawings.zip', 182400000), f('Riverside RFP.pdf', 2600000, 'document')],
           versions: [],
           questions: [
             { id: 'q1', text: 'Sheets E-201 and E-201A show the same floor. Count only E-201A, the later revision?', answer: '', answerDate: '' },
@@ -234,7 +247,7 @@
           sentBy: me, team: [], sentOn: iso(now - 2 * DAY), due: iso(now + 5 * DAY),
           scope: ['Data and voice', 'CCTV', 'AV'], specs: {}, products: {},
           notes: 'Use the client BOQ format if possible.',
-          status: 'checking', files: [f('Palm court IFC set.zip', 349000000), f('Client BOQ.xlsx', 120000, 'document')],
+          legend: 'no', rfp: 'no', status: 'checking', files: [f('Palm court IFC set.zip', 349000000), f('Client BOQ.xlsx', 120000, 'document')],
           versions: [
             {
               v: 1, issuedOn: iso(now - 0.2 * DAY), note: 'Waiting for a check before release.',
@@ -293,6 +306,7 @@
   function loadDb() {
     try {
       localStorage.removeItem('countcore-takeoff-demo-3');
+      localStorage.removeItem('countcore-takeoff-demo-4');
       const raw = localStorage.getItem(KEY);
       if (raw) return JSON.parse(raw);
     } catch (e) { /* storage blocked */ }
@@ -389,6 +403,16 @@
       if (gone.length) { db.jobs = db.jobs.filter((j) => !gone.includes(j)); commit(); }
     }
 
+    // Place in the takeoff queue and an expected date, as the backend works them out.
+    function queueFor(j) {
+      if (!WAITING.includes(j.status)) return null;
+      const list = db.jobs.filter((x) => WAITING.includes(x.status))
+        .sort((a, b) => (a.sentOn < b.sentOn ? -1 : a.sentOn > b.sentOn ? 1 : a.id < b.id ? -1 : 1));
+      const place = list.indexOf(j) + 1;
+      const days = cfg.queueDaysPerProject;
+      return { place, of: list.length, days, expected: addWorkDays(todayIso(), Math.ceil(place * days)) };
+    }
+
     function version(j, v) {
       const ver = j.versions.find((x) => x.v === v);
       if (!ver) throw fail('e_not_found');
@@ -418,8 +442,13 @@
       async getJob(id) {
         purge();
         const j = find(id);
-        return wait(Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === id).map(pubShare) }));
+        return wait(Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === id).map(pubShare), queue: queueFor(j) }));
       },
+      // The demo's takeoff PC is always in touch.
+      async serviceStatus() {
+        return wait({ worker: { seenOn: iso(Date.now() - 20 * 60000), stale: false, hours: cfg.workerStaleHours } });
+      },
+      reportError() { return Promise.resolve({ kept: false }); },
       async listRecords() {
         purge();
         return wait(db.records.filter((r) => user.reviewer || r.sentBy === user.email || (r.team || []).includes(user.email))
@@ -476,6 +505,7 @@
         db.products.forEach((p, i) => { at[key(p)] = i; });
         const seen = {};
         const skipped = [];
+        const warnings = [];
         let added = 0;
         let updated = 0;
         rows.forEach((raw, i) => {
@@ -485,6 +515,8 @@
           const k = key(c.product);
           if (seen[k]) { skipped.push({ row, why: 'p_twice' }); return; }
           seen[k] = true;
+          const odd = repeatedWord(c.product);
+          if (odd && warnings.length < 200) warnings.push({ row, why: 'p_repeated', text: odd });
           if (at[k] != null) {
             db.products[at[k]] = Object.assign({}, db.products[at[k]], c.product, { by: user.email, on: now() });
             updated++;
@@ -495,7 +527,7 @@
         });
         if (onProgress) onProgress(rows.length, rows.length);
         commit();
-        return wait({ added, updated, skipped: skipped.slice(0, 200), skippedCount: skipped.length, total: db.products.length }, 300);
+        return wait({ added, updated, skipped: skipped.slice(0, 200), skippedCount: skipped.length, warnings, total: db.products.length }, 300);
       },
 
       async createJob(meta, files, onProgress) {
@@ -507,10 +539,12 @@
           await new Promise((r) => setTimeout(r, 80));
         }
         const given = dateGiven(meta.dateGiven);
+        if (meta.legend && !['yes', 'no', 'unsure'].includes(meta.legend)) throw fail('e_bad_request');
+        if (meta.rfp && !['yes', 'no'].includes(meta.rfp)) throw fail('e_bad_request');
         const job = {
           id, project: meta.project, client: meta.client, dateGiven: given, sentBy: user.email, team: meta.team,
           sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00').toISOString() : '', scope: meta.scope, specs: meta.specs,
-          products: meta.products || {}, notes: meta.notes, status: 'received',
+          products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', status: 'received',
           files: files.map((x) => ({ name: x.file.name, size: x.file.size, kind: x.kind })),
           versions: [], questions: [], issues: [], keepForTesting: false,
           activity: [{ at: now(), kind: 'sent', by: user.email, date: given }]
@@ -617,7 +651,7 @@
         const share = {
           id: 's' + Date.now().toString(36), job: j.id, email, v,
           parts: { input, files, boq: !!p.boq, drawings: !!p.drawings, zip: !!p.zip },
-          expires: endOfDay(body.expires), by: user.email, on: now(), revoked: '', note: String(body.note || '').slice(0, 500)
+          expires: endOfDay(body.expires), by: user.email, on: now(), revoked: '', note: String(body.note || '').slice(0, 500), accepted: ''
         };
         db.shares.push(share);
         act(j, { kind: 'shared', by: user.email, to: email, v });
@@ -685,10 +719,12 @@
     const commit = () => saveDb(db);
     const active = () => db.shares.filter((s) => s.email === user.email && !s.revoked && Date.parse(s.expires) > Date.now());
     const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
-    function pick(shareId) {
+    function pick(shareId, any) {
       const s = active().find((x) => x.id === shareId);
       const j = s && db.jobs.find((x) => x.id === s.job);
       if (!s || !j) throw fail('e_not_found');
+      // Nothing opens until the person has agreed to keep the files confidential.
+      if (!any && !s.accepted) throw fail('e_accept_first');
       return { s, j };
     }
     return {
@@ -703,6 +739,7 @@
           const ver = v ? j.versions.find((x) => x.v === v) : null;
           return {
             shareId: s.id, project: j.project, jobId: j.id, v, follow: s.v === -1, expires: s.expires, by: s.by, note: s.note, parts: s.parts,
+            accepted: s.accepted || '',
             input: j.files.filter((x) => s.parts.input.includes(x.name)),
             files: ver ? ver.files.filter((x) => s.parts.files.includes(x.name)) : [],
             zip: ver && s.parts.zip ? ver.zip : null,
@@ -710,6 +747,15 @@
             pageCount: ver && s.parts.drawings ? ver.pageCount : 0
           };
         }).filter(Boolean));
+      },
+      async acceptShare(shareId) {
+        const { s, j } = pick(shareId, true);
+        if (!s.accepted) {
+          s.accepted = new Date().toISOString();
+          db.log.push({ at: s.accepted, email: user.email, action: 'confidentiality accepted', job: j.id, detail: s.id });
+          commit();
+        }
+        return wait({ accepted: s.accepted });
       },
       async viewShared(shareId) {
         const { s, j } = pick(shareId);
@@ -740,6 +786,7 @@
         if (onProgress) onProgress(1, 1);
         return demoFile(where.name || 'all files');
       },
+      reportError() { return Promise.resolve({ kept: false }); },
       reset() {}
     };
   }
@@ -764,6 +811,19 @@
     return { product: out };
   }
 
+  // A name that is one word over and over, such as "WAP WAP WAP", or the same for maker, model and
+  // name read together. Such rows are imported but flagged. Same rule as the backend.
+  function repeatedWord(p) {
+    const same = (text) => {
+      const words = String(text || '').toLowerCase().split(/\s+/).filter(Boolean);
+      return words.length > 1 && words.every((w) => w === words[0]);
+    };
+    const name = String(p.name || '').replace(/\s+/g, ' ').trim();
+    if (same(name)) return name;
+    const all = [p.maker, p.model, p.name].map((x) => String(x || '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ');
+    return same(all) ? all : '';
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Live mode. Each call posts {action, session, ...}; the backend checks the session on every call.
 
@@ -786,6 +846,12 @@
     try { out = await res.json(); } catch (e) { throw fail('e_server', { s: 'reply' }); }
     if (!out.ok) throw fail(out.key || 'e_refused', out.params);
     return out.data;
+  }
+
+  // Sends an error seen in the browser. It never signs anyone out and never throws.
+  function quietReport(user, body) {
+    if (!user.session || (user.exp && user.exp * 1000 < Date.now())) return Promise.resolve({ kept: false });
+    return post(Object.assign({ action: 'clientError', session: user.session }, body)).catch(() => ({ kept: false }));
   }
 
   function signedOut() {
@@ -864,13 +930,14 @@
       deleteProducts: (ids) => call('deleteProducts', { ids }),
       // Large lists go in batches. Only the first batch clears the list when replacing it.
       async importProducts(rows, mode, onProgress) {
-        const total = { added: 0, updated: 0, skipped: [], skippedCount: 0, total: 0 };
+        const total = { added: 0, updated: 0, skipped: [], skippedCount: 0, warnings: [], total: 0 };
         for (let i = 0; i < rows.length; i += IMPORT_BATCH) {
           const r = await call('importProducts', { rows: rows.slice(i, i + IMPORT_BATCH), mode: i === 0 ? mode : 'add' });
           total.added += r.added;
           total.updated += r.updated;
           total.skippedCount += r.skippedCount;
           total.skipped = total.skipped.concat(r.skipped).slice(0, 200);
+          total.warnings = total.warnings.concat(r.warnings || []).slice(0, 200);
           total.total = r.total;
           if (onProgress) onProgress(Math.min(i + IMPORT_BATCH, rows.length), rows.length);
         }
@@ -910,6 +977,8 @@
       revokeShare: (id, shareId) => call('revokeShare', { id, shareId }),
       viewVersion: (id, v) => call('viewVersion', { id, v }),
       readBlob: (where, onProgress) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : ''),
+      serviceStatus: () => call('serviceStatus'),
+      reportError: (body) => quietReport(user, body),
       reset() {}
     };
   }
@@ -921,8 +990,10 @@
       me: () => call('me'),
       signOutAll: () => call('signOutAll'),
       listShared: () => call('listShared'),
+      acceptShare: (shareId) => call('acceptShare', { shareId }),
       viewShared: (shareId) => call('viewVersion', { shareId }),
       readShared: (where, onProgress) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : ''),
+      reportError: (body) => quietReport(user, body),
       reset() {}
     };
   }
@@ -955,6 +1026,7 @@
     todayIso,
     isEmail,
     companyEmail,
-    cleanProduct
+    cleanProduct,
+    repeatedWord
   };
 })();

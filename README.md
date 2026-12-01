@@ -11,13 +11,13 @@ For anyone:
 - the home page, which says what comes back, how a project runs, that the counts are a working draft with no guarantee, and how accuracy will be recorded;
 - How to use it, the step-by-step guide;
 - Terms and rules;
-- Files shared with you, where people outside the company sign in with a code sent to their email.
+- Files shared with you, where people outside the company sign in with a code sent to their email. Before the first view or download of each share they tick "I will keep these files confidential and use them only for this project".
 
 For staff, after Google sign-in with a company account and the details form:
 
 - Projects, with search and filters;
-- New project in four steps: people (collaborators at the company and people outside it), the project (name, client, a date filled with today), files (drawings and documents such as the RFP), and scope (systems, client specs and preferred products);
-- the project page: status, questions, versions with View and Download all, issues, confirm receipt, collaborators, sharing, who opened the files and the activity;
+- New project in four steps: people (collaborators at the company and people outside it), the project (name, client, a date filled with today), files (drawings and documents such as the RFP, whether the set includes the legend and whether there is an RFP or specification), and scope (systems, client specs and preferred products). With no legend, the page says the count goes ahead by symbol and the names come once the legend is sent;
+- the project page: status, the place in the takeoff queue with an expected date while the project waits (marked as an estimate), questions, versions with View and Download all, issues, confirm receipt, collaborators, sharing (with whether each outside person has agreed to the confidentiality note), who opened the files and the activity;
 - the viewer for each version, with tabs for the BOQ, the completed drawings and the files;
 - Records, and for reviewers the accuracy table;
 - Products, the company list offered when a project starts, with add, change, delete and bulk import from Excel, CSV or pasted cells;
@@ -25,6 +25,12 @@ For staff, after Google sign-in with a company account and the details form:
 - Your details, with email preferences and "Sign out everywhere".
 
 Every date a person can enter is filled with today and may be changed. The site always keeps the real time beside it, and both show on the project page.
+
+When the takeoff PC has not been in touch with the backend for a while (2 hours by default), every staff page shows one line under the header saying so, because new projects wait until it is back. The site asks the backend at most every 5 minutes.
+
+## Errors in the browser
+
+A script error or an unhandled promise rejection from the site's own files is sent to the backend's Errors tab, so it can be fixed. Only the kind, the page pattern (such as `/job/:id`, never the project number) and the first 300 characters of the message go. Email addresses and anything that looks like a token are taken out first. Nothing is sent before sign-in, each message goes once, and a page load sends at most ten. The backend limits each session again and scrubs the text a second time.
 
 ## Languages, themes and screens
 
@@ -34,7 +40,7 @@ The font is Archivo, served from `fonts/` with its licence.
 
 ## Demo mode
 
-While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The outside-person sign-in works in the demo with partner@example.com and the code 123456.
+While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The outside-person sign-in works in the demo with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`.
 
 ## Settings
 
@@ -47,8 +53,9 @@ When the terms change, edit them in `i18n.js` and set `termsVersion` to the new 
 The site posts JSON as `text/plain` to `backendUrl`: `{action, session, ...}`. Replies are `{ok: true, data}` or `{ok: false, key, params}`, where `key` names a message in `i18n.js`.
 
 - Sign-in: `signIn` takes a Google ID token and returns a session signed by the backend. `codeStart` and `codeVerify` do the same for people outside the company with a 6-digit emailed code.
-- Staff: `me`, `saveProfile`, `signOutAll`, `listJobs`, `getJob`, `listRecords`, `accuracy`, `jobAccess`, `createJob`, `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `submitIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `setTeam`, `createShare`, `revokeShare`, `viewVersion`, `readFile`, `listProducts`, `saveProduct`, `deleteProducts`, `importProducts`.
-- Outside people: `me`, `signOutAll`, `listShared`, `viewVersion` and `readFile`, each limited to their own shares.
+- Staff: `me`, `saveProfile`, `signOutAll`, `listJobs`, `getJob` (with `queue`: place, how many wait, days per project and the expected date), `listRecords`, `accuracy`, `jobAccess`, `createJob` (with `legend` and `rfp` in the project details), `startUpload`, `submitJob`, `answerQuestions`, `reportIssue`, `submitIssue`, `confirmReceipt`, `releaseVersion`, `sendBack`, `setKeepForTesting`, `setTeam`, `createShare`, `revokeShare`, `viewVersion`, `readFile`, `listProducts`, `saveProduct`, `deleteProducts`, `importProducts` (its reply lists `warnings` for names that are one word repeated), `serviceStatus` (when the takeoff PC was last seen).
+- Outside people: `me`, `signOutAll`, `listShared`, `acceptShare`, `viewVersion` and `readFile`, each limited to their own shares. `viewVersion` and `readFile` refuse with `e_accept_first` until `acceptShare` has been called for that share.
+- Anyone signed in: `clientError`, for errors in the browser.
 
 Uploads go straight to Drive in 8 MB pieces through a resumable upload address from `startUpload`. Downloads come back through `readFile` in 8 MB pieces, and every piece is checked again. No file is ever shared by link.
 

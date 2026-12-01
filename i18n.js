@@ -12,6 +12,8 @@
       theme_to_dark: 'Switch to dark mode', theme_to_light: 'Switch to light mode',
       demo_banner: 'Demo mode. Nothing you send here is uploaded, and the projects shown are examples.',
       demo_reset: 'Reset the demo', demo_was_reset: 'Demo reset',
+      svc_away: 'The takeoff PC has not been in touch since {when}. New projects wait in the queue until it is back.',
+      svc_never: 'The takeoff PC has not checked in yet. New projects wait in the queue until it does.',
       foot_for: 'For {company} staff and the people they share projects with.',
 
       // home page
@@ -76,6 +78,10 @@
       g_drawings_in: 'Original drawings', g_view: 'Open', g_bad_email: 'Enter a full email address.', g_bad_code: 'The code has 6 digits.',
       g_demo_hint: 'Demo: use partner@example.com and the code 123456.',
       g_caution: 'The counts are a working draft and are not guaranteed. Please do not pass the files on.',
+      g_agree_h: 'Before you open the files',
+      g_agree_text: 'These files belong to {company} and its client. Agree to the note below once, before your first view or download.',
+      g_agree_check: 'I will keep these files confidential and use them only for this project.',
+      g_agree_btn: 'Agree and continue', g_agree_tick: 'Tick the box to agree first.', g_agreed: 'Thank you. The files are open to you now.',
 
       // details after sign-in
       w_title: 'Your details',
@@ -253,6 +259,13 @@
       docs_h: 'RFP, specifications and other documents',
       docs_hint: 'Optional. The takeoff team uses them to pick product specs, such as camera resolution or cable category. PDF, Word, Excel, CSV, text, PowerPoint or zip.',
       docs_pick: 'Add documents',
+      np_legend: 'Does the drawing set include the legend?',
+      np_legend_yes: 'Yes', np_legend_no: 'No', np_legend_unsure: 'Not sure',
+      np_legend_note_no: 'The count goes ahead by symbol. The device names come once the legend is sent, so send it when you have it.',
+      np_legend_note_unsure: 'The takeoff team looks for it first. If it is missing, the count goes by symbol and they ask you for it.',
+      np_rfp: 'Is there an RFP or a specification for this project?',
+      np_rfp_yes: 'Yes', np_rfp_no: 'No',
+      np_rfp_add: 'Add it below so the takeoff team can pick products from it.',
       remove: 'Remove', remove_file: 'Remove {name}',
       np_scope_h: 'Scope, specs and products',
       f_scope: 'Systems in scope',
@@ -269,6 +282,8 @@
       send_btn: 'Send for takeoff',
       before_next: 'Before you go on:',
       p_files: 'Add the drawings.',
+      p_legend: 'Say whether the drawing set includes the legend.',
+      p_rfp: 'Say whether there is an RFP or a specification.',
       p_type: 'These files are not a type the site takes: {list}',
       p_project: 'Give the project a name.',
       p_date: 'Enter a date within a year of today.',
@@ -296,6 +311,11 @@
       tb_specs: 'Client specs', tb_products: 'Preferred products', tb_notes: 'Notes',
       tb_files: 'Drawings sent', tb_docs: 'Documents sent', tb_status: 'Status', none: 'None', company_defaults: 'Company defaults',
       decide_rfp: 'Decided from the RFP and specs',
+      tb_legend: 'Legend in the set', tb_legend_yes: 'Yes', tb_legend_unsure: 'Not sure',
+      tb_legend_no: 'No. Counted by symbol until the legend is sent.',
+      tb_rfp: 'RFP or specification', tb_rfp_yes: 'Yes', tb_rfp_no: 'No',
+      q_line: 'Number {place} of {of} in the takeoff queue. Expected around {date}.',
+      q_estimate: 'This is an estimate, at about {days} for each project, counting Sunday to Thursday.',
 
       versions: 'Versions', v_col: 'Version', v_issued: 'Issued', v_files: 'Files', v_note: 'Note',
       v_view: 'View', v_zip: 'Download all', v_lines: '{n} BOQ lines', v_pages: '{n} pages',
@@ -341,6 +361,7 @@
       sh_end: 'End share', sh_end_q: 'End {email}\'s access now?',
       sh_state_on: 'until {date}', sh_state_ended: 'ended {date}', sh_state_ran_out: 'ran out {date}',
       sh_made: 'Shared with {email}. They have an email with the link.', sh_ended: 'Share ended',
+      sh_accepted: 'Agreed to keep the files confidential on {date}', sh_not_accepted: 'Has not agreed to the confidentiality note yet',
       sh_parts_follow: 'each released version', sh_parts_v: 'V{n}',
       sh_no_version: 'Nothing is released yet, so only the original drawings can be shared for now, or the latest version as it comes.',
 
@@ -349,7 +370,8 @@
       ax: {
         'download': 'downloaded', 'guest download': 'downloaded (outside the company)', 'shared': 'shared',
         'share ended': 'ended a share', 'project sent': 'sent the project', 'files deleted': 'files deleted',
-        'collaborators changed': 'changed the collaborators'
+        'collaborators changed': 'changed the collaborators',
+        'confidentiality accepted': 'agreed to keep the files confidential (outside the company)'
       },
 
       rv_title: 'Reviewer',
@@ -408,6 +430,9 @@
       p_system: 'the system is not one on this site', p_maker: 'the maker is missing', p_model: 'the model or part number is missing',
       p_long: 'a value is too long', p_duplicate: 'that maker and model are already on the list', p_twice: 'the same maker and model are on an earlier row', p_full: 'the list is full',
       p_bad: 'the row could not be read',
+      p_repeated: 'the name is one word repeated',
+      pd_odd: '{n} rows have a name that is one word repeated. They will be imported, but fix them on the company list:',
+      pd_odd_done: '{n} imported rows have a name that is one word repeated. Fix them on the company list:',
 
       check_title: 'To check', check_hint: 'Versions wait here until a reviewer releases them to the team.',
       check_none: 'Nothing waiting for a check.',
@@ -439,6 +464,7 @@
       e_code_locked: 'Too many wrong tries. Ask for a new code.',
       e_too_many: 'Too many codes asked for. Wait an hour and try again.',
       e_product: 'The product was not saved: {why}.',
+      e_accept_first: 'Agree to keep the files confidential before you open them.',
 
       scope: {
         'Data and voice': 'Data and voice', 'Wi-Fi': 'Wi-Fi', 'CCTV': 'CCTV', 'Access control': 'Access control',
@@ -478,6 +504,8 @@
       theme_to_dark: 'التبديل إلى الوضع الداكن', theme_to_light: 'التبديل إلى الوضع الفاتح',
       demo_banner: 'وضع تجريبي. لا يُرفع أي ملف ترسله هنا، والمشاريع المعروضة أمثلة.',
       demo_reset: 'إعادة ضبط العرض التجريبي', demo_was_reset: 'أُعيد ضبط العرض التجريبي',
+      svc_away: 'لم يتصل جهاز الحصر منذ {when}. تنتظر المشاريع الجديدة في الدور حتى يعود.',
+      svc_never: 'لم يتصل جهاز الحصر بعد. تنتظر المشاريع الجديدة في الدور حتى يتصل.',
       foot_for: 'لموظفي {company} ومن يشاركونهم المشاريع.',
 
       h_title: 'حصر الأجهزة وجداول الكميات من مخططات التيار الخفيف',
@@ -540,6 +568,10 @@
       g_drawings_in: 'المخططات الأصلية', g_view: 'فتح', g_bad_email: 'اكتب عنوان بريد كاملاً.', g_bad_code: 'الرمز من 6 أرقام.',
       g_demo_hint: 'للتجربة: استخدم partner@example.com والرمز 123456.',
       g_caution: 'الأعداد مسودة عمل وغير مضمونة. نرجو عدم تمرير الملفات لغيرك.',
+      g_agree_h: 'قبل أن تفتح الملفات',
+      g_agree_text: 'هذه الملفات ملك لشركة {company} وعميلها. وافق على التعهد أدناه مرة واحدة قبل أول فتح أو تنزيل.',
+      g_agree_check: 'أتعهد بالحفاظ على سرية هذه الملفات وعدم استخدامها إلا لهذا المشروع.',
+      g_agree_btn: 'أوافق، متابعة', g_agree_tick: 'ضع العلامة في المربع للموافقة أولاً.', g_agreed: 'شكراً لك. الملفات متاحة لك الآن.',
 
       w_title: 'بياناتك',
       w_intro: 'قبل أول مشروع، أكمل بياناتك واقرأ القواعد. يرى المراجعون ومن يعملون معك على مشاريعك هذه البيانات.',
@@ -712,6 +744,13 @@
       docs_h: 'كراسة الطلب والمواصفات والمستندات الأخرى',
       docs_hint: 'اختياري. يستخدمها فريق الحصر لاختيار مواصفات المنتجات، كدقة الكاميرا أو فئة الكابل. PDF أو Word أو Excel أو CSV أو نص أو PowerPoint أو ZIP.',
       docs_pick: 'إضافة مستندات',
+      np_legend: 'هل تتضمن مجموعة المخططات مفتاح الرموز؟',
+      np_legend_yes: 'نعم', np_legend_no: 'لا', np_legend_unsure: 'لست متأكداً',
+      np_legend_note_no: 'يمضي الحصر حسب الرمز، وتأتي أسماء الأجهزة حين يصل مفتاح الرموز، فأرسله متى توفر لديك.',
+      np_legend_note_unsure: 'يبحث فريق الحصر عنه أولاً، وإن لم يجده مضى الحصر حسب الرمز وطلبه منك.',
+      np_rfp: 'هل توجد كراسة طلب أو مواصفات لهذا المشروع؟',
+      np_rfp_yes: 'نعم', np_rfp_no: 'لا',
+      np_rfp_add: 'أضفها أدناه ليختار فريق الحصر المنتجات منها.',
       remove: 'إزالة', remove_file: 'إزالة {name}',
       np_scope_h: 'النطاق والمواصفات والمنتجات',
       f_scope: 'الأنظمة ضمن النطاق',
@@ -728,6 +767,8 @@
       send_btn: 'إرسال للحصر',
       before_next: 'قبل المتابعة:',
       p_files: 'أضف المخططات.',
+      p_legend: 'حدّد هل تتضمن مجموعة المخططات مفتاح الرموز.',
+      p_rfp: 'حدّد هل توجد كراسة طلب أو مواصفات.',
       p_type: 'هذه الملفات من نوع لا يقبله الموقع: {list}',
       p_project: 'اكتب اسم المشروع.',
       p_date: 'أدخل تاريخاً لا يبعد أكثر من سنة عن اليوم.',
@@ -754,6 +795,11 @@
       tb_specs: 'مواصفات العميل', tb_products: 'المنتجات المفضلة', tb_notes: 'ملاحظات',
       tb_files: 'المخططات المرسلة', tb_docs: 'المستندات المرسلة', tb_status: 'الحالة', none: 'لا يوجد', company_defaults: 'القيم الافتراضية للشركة',
       decide_rfp: 'تُحدَّد من كراسة الطلب والمواصفات',
+      tb_legend: 'مفتاح الرموز في المجموعة', tb_legend_yes: 'نعم', tb_legend_unsure: 'غير متأكد',
+      tb_legend_no: 'لا. يُحصر حسب الرمز حتى يصل مفتاح الرموز.',
+      tb_rfp: 'كراسة الطلب أو المواصفات', tb_rfp_yes: 'نعم', tb_rfp_no: 'لا',
+      q_line: 'رقم {place} من {of} في دور الحصر. الموعد المتوقع نحو {date}.',
+      q_estimate: 'هذا تقدير، على أساس نحو {days} لكل مشروع، من الأحد إلى الخميس.',
 
       versions: 'الإصدارات', v_col: 'الإصدار', v_issued: 'تاريخ الإصدار', v_files: 'الملفات', v_note: 'ملاحظة',
       v_view: 'عرض', v_zip: 'تنزيل الكل', v_lines: '{n} بنداً في جدول الكميات', v_pages: '{n} صفحة',
@@ -799,6 +845,7 @@
       sh_end: 'إنهاء المشاركة', sh_end_q: 'هل تريد إنهاء وصول {email} الآن؟',
       sh_state_on: 'حتى {date}', sh_state_ended: 'انتهت {date}', sh_state_ran_out: 'انقضت مدتها {date}',
       sh_made: 'تمت المشاركة مع {email}، ووصلهم بريد فيه الرابط.', sh_ended: 'انتهت المشاركة',
+      sh_accepted: 'تعهّد بسرية الملفات في {date}', sh_not_accepted: 'لم يوافق على تعهد السرية بعد',
       sh_parts_follow: 'كل إصدار معتمد', sh_parts_v: 'V{n}',
       sh_no_version: 'لم يُعتمد أي إصدار بعد، لذا لا يمكن الآن إلا مشاركة المخططات الأصلية، أو آخر إصدار عند صدوره.',
 
@@ -807,7 +854,8 @@
       ax: {
         'download': 'نزّل', 'guest download': 'نزّل (من خارج الشركة)', 'shared': 'شارك',
         'share ended': 'أنهى مشاركة', 'project sent': 'أرسل المشروع', 'files deleted': 'حُذفت الملفات',
-        'collaborators changed': 'عدّل المشاركين'
+        'collaborators changed': 'عدّل المشاركين',
+        'confidentiality accepted': 'تعهّد بسرية الملفات (من خارج الشركة)'
       },
 
       rv_title: 'المراجع',
@@ -864,6 +912,9 @@
       p_system: 'النظام ليس من أنظمة هذا الموقع', p_maker: 'الصانع غير مذكور', p_model: 'الطراز أو رقم القطعة غير مذكور',
       p_long: 'إحدى القيم أطول من اللازم', p_duplicate: 'هذا الصانع والطراز موجودان في القائمة', p_twice: 'الصانع والطراز نفسهما في صف سابق', p_full: 'القائمة ممتلئة',
       p_bad: 'تعذّرت قراءة الصف',
+      p_repeated: 'الاسم كلمة واحدة مكررة',
+      pd_odd: 'في {n} من الصفوف اسم هو كلمة واحدة مكررة. ستُستورد، لكن صحّحها في قائمة الشركة:',
+      pd_odd_done: 'في {n} من الصفوف المستوردة اسم هو كلمة واحدة مكررة. صحّحها في قائمة الشركة:',
 
       check_title: 'للمراجعة', check_hint: 'تنتظر الإصدارات هنا حتى يعتمدها أحد المراجعين ويرسلها للفريق.',
       check_none: 'لا يوجد ما ينتظر المراجعة.',
@@ -895,6 +946,7 @@
       e_code_locked: 'محاولات خاطئة كثيرة. اطلب رمزاً جديداً.',
       e_too_many: 'طلبت رموزاً كثيرة. انتظر ساعة ثم حاول مرة أخرى.',
       e_product: 'لم يُحفظ المنتج: {why}.',
+      e_accept_first: 'وافق على الحفاظ على سرية الملفات قبل فتحها.',
 
       scope: {
         'Data and voice': 'البيانات والصوت', 'Wi-Fi': 'الشبكة اللاسلكية (Wi-Fi)', 'CCTV': 'كاميرات المراقبة (CCTV)',
@@ -940,6 +992,14 @@
     return n + ' يوماً';
   }
 
+  function workDays(n) {
+    if (lang === 'en') return n === 1 ? '1 working day' : n + ' working days';
+    if (n === 1) return 'يوم عمل واحد';
+    if (n === 2) return 'يومي عمل';
+    if (n >= 3 && n <= 10) return n + ' أيام عمل';
+    return n + ' يوم عمل';
+  }
+
   const pick = (group, k) => (S[lang][group] && S[lang][group][k]) || S.en[group][k] || k;
 
   window.I18N = {
@@ -966,6 +1026,7 @@
     slot: (k) => pick('slot', k),
     ax: (k) => pick('ax', k),
     days,
+    workDays,
     locale() { return lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB'; }
   };
 })();

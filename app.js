@@ -17,6 +17,8 @@
   let draft = null;
   let flash = null;
   let seq = 0;
+  let service = null;
+  let servicePending = null;
   const listState = { q: '', f: 'all' };
   const pageUrls = new Map();
 
@@ -72,6 +74,7 @@
   const fmtShort = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short' }) : '');
   const fmtTime = (s) => new Date(s).toLocaleString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const fmtDay = (ymd) => (ymd ? new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  const fmtWeekday = (ymd) => new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
   function fmtSize(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
     if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
@@ -292,6 +295,7 @@
     api = null;
     productCache = null;
     draft = null;
+    service = null;
   }
   function signOut() {
     endSession();
@@ -467,8 +471,31 @@
       user && isDemo() ? el('div', { class: 'demo' }, el('div', { class: 'demo-in' },
         el('p', { text: t('demo_banner') }),
         bare || user.guest ? null : el('button', { class: 'link', type: 'button', text: t('demo_reset'), onclick: () => { api.reset(); productCache = null; render(); say(t('demo_was_reset')); } }))) : null,
+      user && !user.guest && !bare ? serviceLine() : null,
       el('main', { id: 'main', class: 'main', tabindex: '-1' }, note, content),
       footer(bare));
+  }
+
+  // The takeoff PC checks in with the backend. When it has been away too long, staff pages say so in one line.
+  // The answer is kept for five minutes so moving between pages does not ask again.
+  function serviceLine() {
+    if (!api || !api.serviceStatus) return null;
+    const slot = el('div');
+    const paint = () => {
+      const w = service && service.worker;
+      slot.replaceChildren(w && w.stale ? el('div', { class: 'svc', role: 'status' }, el('p', { class: 'svc-in' },
+        w.seenOn ? t('svc_away', { when: fmtTime(w.seenOn) }) : t('svc_never'))) : '');
+    };
+    if (service && Date.now() - service.at < 5 * 60000) { paint(); return slot; }
+    if (!servicePending) {
+      const mine = api;
+      servicePending = mine.serviceStatus()
+        .then((r) => { if (api === mine) service = { at: Date.now(), worker: r.worker }; })
+        .catch(() => { if (api === mine) service = { at: Date.now(), worker: null }; })
+        .then(() => { servicePending = null; });
+    }
+    servicePending.then(paint);
+    return slot;
   }
 
   function footer(bare) {
@@ -832,7 +859,7 @@
   function newDraft() {
     return {
       step: 0, reached: 0, team: [], outside: [], project: '', client: '', date: today(), due: '',
-      drawings: [], docs: [], scope: [], specs: {}, products: {}, notes: ''
+      drawings: [], docs: [], legend: '', rfp: '', scope: [], specs: {}, products: {}, notes: ''
     };
   }
 
@@ -898,6 +925,8 @@
       if (!d.project.trim()) problems.push(t('p_project'));
       if (!dateOk(d.date)) problems.push(t('p_date'));
       if (!d.drawings.length) problems.push(t('p_files'));
+      if (!d.legend) problems.push(t('p_legend'));
+      if (!d.rfp) problems.push(t('p_rfp'));
       if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
       const specs = {};
       for (const [k, v] of Object.entries(d.specs)) if (v !== '' && v != null && isFinite(Number(v))) specs[k] = Number(v);
@@ -908,7 +937,7 @@
       }
       const meta = {
         project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: d.scope.slice(), team: d.team.slice(),
-        specs, products, notes: d.notes.trim()
+        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp
       };
       const files = d.drawings.map((file) => ({ file, kind: 'drawing' })).concat(d.docs.map((file) => ({ file, kind: 'document' })));
       next.disabled = true;
@@ -1095,7 +1124,26 @@
       el('span', { class: 'f-name', dir: 'auto', text: f.name }),
       el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
       el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { arr.splice(arr.indexOf(f), 1); draw(); } }));
+    // Two questions about the set. Both need an answer before the next step.
+    function choice(name, key, options, onPick) {
+      return el('fieldset', { class: 'radios ask', id: 'np-' + name },
+        el('legend', { text: t(key) }),
+        options.map((o) => {
+          const r = el('input', { type: 'radio', name: 'np-' + name, value: o, checked: d[name] === o });
+          r.addEventListener('change', () => { d[name] = o; onPick(); });
+          return el('label', { class: 'check' }, r, el('span', { text: t(key + '_' + o) }));
+        }));
+    }
+    const legendNote = el('div');
+    const rfpNote = el('div');
+    const paintLegend = () => legendNote.replaceChildren(d.legend === 'no' ? el('p', { class: 'warn', role: 'status', text: t('np_legend_note_no') })
+      : d.legend === 'unsure' ? el('p', { class: 'hint', text: t('np_legend_note_unsure') }) : '');
+    const paintRfp = () => rfpNote.replaceChildren(d.rfp === 'yes' && !d.docs.length ? el('p', { class: 'hint', text: t('np_rfp_add') }) : '');
+    const legendAsk = choice('legend', 'np_legend', ['yes', 'no', 'unsure'], paintLegend);
+    const rfpAsk = choice('rfp', 'np_rfp', ['yes', 'no'], paintRfp);
+
     function draw() {
+      paintRfp();
       list.replaceChildren(...d.drawings.map((f) => row(f, d.drawings)));
       docList.replaceChildren(...d.docs.map((f) => row(f, d.docs)));
       drop.classList.toggle('drop-has', d.drawings.length > 0);
@@ -1113,14 +1161,21 @@
         el('h3', { id: 'zip-h', text: t('zip_advice_h') }),
         el('p', { text: t('zip_advice') })),
       input, drop, warn, list, msg,
+      legendAsk, legendNote,
       el('section', { class: 'np-part' },
         el('h3', { text: t('docs_h') }),
         el('p', { class: 'hint', text: t('docs_hint') }),
+        rfpAsk, rfpNote,
         docInput,
         el('label', { class: 'btn btn-quiet file-btn', for: 'np-docs', text: t('docs_pick') }),
         docMsg, docList));
     draw();
-    return () => (d.drawings.length ? [] : [t('p_files')]);
+    paintLegend();
+    return () => [
+      d.drawings.length ? null : t('p_files'),
+      d.legend ? null : t('p_legend'),
+      d.rfp ? null : t('p_rfp')
+    ].filter(Boolean);
   }
 
   // Step 4: systems, client specs, preferred products and notes.
@@ -1249,6 +1304,7 @@
         backLink(),
         titleBlock(j),
         track(j),
+        queueLine(j),
         questionsBlock(j, drawJob),
         versionsBlock(j),
         reviewerBlock(j, drawJob),
@@ -1297,6 +1353,8 @@
         cell(t('tb_due'), fmtDate(j.due)),
         cell(t('tb_status'), statusTag(j), 'tb-span3'),
         cell(t('tb_scope'), listJoin(j.scope.map(L.scope)), 'tb-wide'),
+        cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),
+        cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
         cell(t('tb_team'), list(j.team), 'tb-wide'),
         cell(t('tb_specs'), specsText(j.specs), 'tb-wide'),
         cell(t('tb_products'), productsText(j), 'tb-wide'),
@@ -1323,6 +1381,15 @@
     return el('ol', { class: 'track', 'aria-label': t('tr_label') }, steps.map((s, i) => el('li', {
       class: i < at ? 'past' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null
     }, el('span', { text: t(s) }), i === 1 && j.status === 'questions' ? el('span', { class: 'track-flag', text: t('tr_flag') }) : null)));
+  }
+
+  // Place in the takeoff queue while the project waits, with an expected date. It is only an estimate.
+  function queueLine(j) {
+    const q = j.queue;
+    if (!q || !q.place) return null;
+    return el('div', { class: 'queue' },
+      el('p', null, t('q_line', { place: q.place, of: q.of, date: fmtWeekday(q.expected) })),
+      el('p', { class: 'hint', text: t('q_estimate', { days: L.workDays(q.days) }) }));
   }
 
   function versionsBlock(j) {
@@ -1532,7 +1599,9 @@
       ? el('table', { class: 'register shares' },
           el('thead', null, el('tr', null, ['sh_email', 'sh_what', 'sh_which', 'sh_until'].map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: t('sh_end') })))),
           el('tbody', null, shares.slice().reverse().map((s) => el('tr', { class: s.active ? null : 'row-off' },
-            el('td', { 'data-label': t('sh_email') }, ltr(s.email), s.note ? el('span', { class: 'sub', dir: 'auto', text: s.note }) : null),
+            el('td', { 'data-label': t('sh_email') }, ltr(s.email), s.note ? el('span', { class: 'sub', dir: 'auto', text: s.note }) : null,
+              s.accepted ? el('span', { class: 'sub', text: t('sh_accepted', { date: fmtShort(s.accepted) }) })
+                : s.active ? el('span', { class: 'sub', text: t('sh_not_accepted') }) : null),
             el('td', { 'data-label': t('sh_what'), text: partsList(s) }),
             el('td', { 'data-label': t('sh_which'), text: s.v === -1 ? t('sh_follow') : s.v ? t('sh_only', { n: s.v }) : t('none') }),
             el('td', { 'data-label': t('sh_until'), text: shareState(s) }),
@@ -1610,7 +1679,7 @@
         slot.replaceChildren(rows.length ? el('ul', { class: 'log' }, rows.map((r) => el('li', null,
           el('span', { class: 'log-at', text: fmtTime(r.at) }),
           el('span', null, r.email ? ltr(r.email) : null, ' ', L.ax(r.action), ' ',
-            r.detail ? el('span', { class: 'muted', dir: 'ltr', text: r.detail.replace(/^(zip|file|input|page) /, '') }) : null))))
+            r.detail && r.action !== 'confidentiality accepted' ? el('span', { class: 'muted', dir: 'ltr', text: r.detail.replace(/^(zip|file|input|page) /, '') }) : null))))
           : el('p', { class: 'empty', text: t('ax_none') }));
       } catch (err) {
         btn.disabled = false;
@@ -1929,10 +1998,13 @@
     if (!list.length) { slot.replaceChildren(el('p', { class: 'empty', text: t('g_none') })); return; }
     slot.replaceChildren(caution('g_caution'), ...list.map((s) => {
       const hasVersionParts = s.parts.boq || s.parts.drawings || s.parts.zip || s.parts.files.length;
-      return el('section', { class: 'guest-share', 'aria-label': s.project },
+      const head = [
         el('h2', { dir: 'auto', text: s.project }),
         el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtDate(s.expires) })),
-        s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null,
+        s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null
+      ];
+      if (!s.accepted) return el('section', { class: 'guest-share', 'aria-label': s.project }, head, agreeBox(s, renderGuestList));
+      return el('section', { class: 'guest-share', 'aria-label': s.project }, head,
         s.input.length ? el('div', { class: 'g-part' },
           el('h3', { text: t('g_drawings_in') }),
           el('ul', { class: 'dl' }, s.input.map((f) => el('li', null,
@@ -1949,16 +2021,52 @@
     }));
   }
 
+  // Someone outside the company agrees to keep the files confidential before the first view or download.
+  // The backend refuses every file of the share until they have.
+  function agreeBox(s, after) {
+    const msg = el('div');
+    const box = el('input', { type: 'checkbox', id: 'agree-' + s.shareId });
+    const btn = el('button', { type: 'submit', class: 'btn', text: t('g_agree_btn') });
+    return el('form', { class: 'agree', novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      msg.replaceChildren();
+      if (!box.checked) { msg.replaceChildren(errorBox(new Error(t('g_agree_tick')))); box.focus(); return; }
+      btn.disabled = true;
+      try {
+        await api.acceptShare(s.shareId);
+        say(t('g_agreed'));
+        after();
+      } catch (err) {
+        btn.disabled = false;
+        msg.replaceChildren(errorBox(err));
+      }
+    } },
+    el('h3', { text: t('g_agree_h') }),
+    el('p', { text: t('g_agree_text', { company: cfg.company }) }),
+    el('label', { class: 'check', for: 'agree-' + s.shareId }, box, el('span', { text: t('g_agree_check') })),
+    el('div', { class: 'send-row' }, btn),
+    msg);
+  }
+
   async function renderGuestView(shareId) {
     setTitle(t('g_title'));
     const live = stillHere();
+    const back = () => el('p', { class: 'back' }, el('a', { href: '#/shared', text: t('g_title') }));
     root.replaceChildren(shell('shared', el('p', { class: 'muted', text: t('loading') })));
     let list;
     let data;
     try {
-      [list, data] = await Promise.all([api.listShared(), api.viewShared(shareId)]);
+      list = await api.listShared();
+      const first = list.find((x) => x.shareId === shareId);
+      if (first && !first.accepted) {
+        if (!live()) return;
+        root.replaceChildren(shell('shared', back(), el('section', { class: 'guest-share', 'aria-label': first.project },
+          el('h2', { dir: 'auto', text: first.project }), agreeBox(first, () => renderGuestView(shareId)))));
+        return;
+      }
+      data = await api.viewShared(shareId);
     } catch (err) {
-      if (live()) root.replaceChildren(shell('shared', el('p', { class: 'back' }, el('a', { href: '#/shared', text: t('g_title') })), errorBox(err)));
+      if (live()) root.replaceChildren(shell('shared', back(), errorBox(err)));
       return;
     }
     if (!live()) return;
@@ -2123,6 +2231,7 @@
       const missing = ['system', 'maker', 'model'].filter((k) => col[k] < 0);
       if (missing.length) { msg.replaceChildren(errorBox(new Error(t('pd_missing_cols', { list: missing.map((k) => t('pd_col_' + k)).join(', ') })))); return; }
       const problems = [];
+      const odd = [];
       ready = [];
       const seen = new Set();
       rows.slice(1).forEach((r, i) => {
@@ -2133,6 +2242,8 @@
         const key = (c.product.maker + '|' + c.product.model).toLowerCase();
         if (seen.has(key)) { problems.push({ row: raw.row, why: 'p_twice' }); return; }
         seen.add(key);
+        const same = A.repeatedWord(c.product);
+        if (same) odd.push({ row: raw.row, text: same });
         ready.push(Object.assign({ row: raw.row }, c.product));
       });
       const mode = el('fieldset', { class: 'radios' }, el('legend', { text: t('pd_mode') }),
@@ -2153,7 +2264,8 @@
           if (out) {
             out.replaceChildren(el('div', { class: 'ok', role: 'status' },
               el('p', { text: t('pd_imported', { added: r.added, updated: r.updated, skipped: r.skippedCount }) }),
-              r.skipped.length ? el('ul', null, r.skipped.slice(0, 20).map((s) => el('li', { text: t('pd_row', { row: s.row, why: t(s.why) }) }))) : null));
+              r.skipped.length ? el('ul', null, r.skipped.slice(0, 20).map((s) => el('li', { text: t('pd_row', { row: s.row, why: t(s.why) }) }))) : null),
+              r.warnings && r.warnings.length ? oddList(r.warnings, 'pd_odd_done') : null);
           }
         } catch (err) {
           progress.done();
@@ -2166,6 +2278,7 @@
         problems.length ? el('ul', { class: 'problems' },
           problems.slice(0, 10).map((p) => el('li', { text: t('pd_row', { row: p.row, why: t(p.why) }) })),
           problems.length > 10 ? el('li', { text: t('pd_more_problems', { n: problems.length - 10 }) }) : null) : null,
+        odd.length ? oddList(odd, 'pd_odd') : null,
         ready.length ? el('div', { class: 'boq-wrap imp-table' }, el('table', { class: 'boq' },
           el('thead', null, el('tr', null, ['pd_col_system', 'pd_col_category', 'pd_col_maker', 'pd_col_model', 'pd_col_name', 'pd_col_pref'].map((h) => el('th', { scope: 'col', text: t(h) })))),
           el('tbody', null, ready.slice(0, 8).map((p) => el('tr', null,
@@ -2173,6 +2286,14 @@
             el('td', { dir: 'ltr', text: p.model }), el('td', { dir: 'auto', text: p.name }), el('td', { text: p.preferred ? t('pd_pref_yes') : '' })))))) : null,
         mode,
         el('div', { class: 'send-row' }, go, progress.node)));
+    }
+
+    // Rows whose name is one word repeated, such as "WAP WAP WAP". They go in, but someone should fix them.
+    function oddList(rows, key) {
+      return el('div', { class: 'warn', role: 'status' },
+        el('p', { text: t(key, { n: rows.length }) }),
+        el('ul', null, rows.slice(0, 10).map((w) => el('li', null, tn('pd_row', { row: w.row, why: el('span', null, t('p_repeated'), ': ', ltr(w.text)) }))),
+          rows.length > 10 ? el('li', { text: t('pd_more_problems', { n: rows.length - 10 }) }) : null));
     }
 
     function template() {
@@ -2405,6 +2526,41 @@
   // Signing out in another tab signs this tab out too, when the sign-in was kept on this device.
   window.addEventListener('storage', (e) => {
     if (e.key === SESSION_KEY && !e.newValue && user && user.remember) { endSession(); render(); }
+  });
+
+  // ---------- errors in the browser ----------
+
+  // Errors from this site's own scripts go to the backend's Errors tab so they can be fixed. Only the kind,
+  // the page pattern and a short message go, with anything that looks like an address or a token taken
+  // out. At most ten a page load, each message once, and none before sign-in.
+  const reported = new Set();
+  function scrubText(v) {
+    return String(v == null ? '' : v)
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[email]')
+      .replace(/[A-Za-z0-9_+/=-]{40,}/g, '[removed]')
+      .replace(/(?=[A-Za-z_+/=-]*\d)[A-Za-z0-9_+/=-]{20,}(\.[A-Za-z0-9_+/=-]+)*/g, '[removed]')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function reportError(kind, message) {
+    if (!api || !api.reportError || reported.size >= 10) return;
+    const text = scrubText(message).slice(0, 300);
+    if (!text || reported.has(text)) return;
+    reported.add(text);
+    const page = route().replace(/^\/job\/[^/]+/, '/job/:id').replace(/\/v\/\d+$/, '/v/:n').replace(/^\/shared\/.+$/, '/shared/:id');
+    api.reportError({ kind, page, message: text });
+  }
+  const ownScript = (file) => !!file && file.indexOf(location.origin + '/') === 0;
+  window.addEventListener('error', (e) => {
+    if (!(e instanceof ErrorEvent) || !ownScript(e.filename)) return;
+    const where = e.filename.slice(location.origin.length + 1).split(/[?#]/)[0] + ':' + e.lineno;
+    reportError('error', where + ' ' + (e.message || ''));
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason;
+    if (r && r.key === 'e_signed_out') return;
+    reportError('rejection', r && r.message ? r.message : String(r));
   });
 
   const saved = loadSession();

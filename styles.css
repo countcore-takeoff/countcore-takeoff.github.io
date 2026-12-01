@@ -189,6 +189,10 @@ html[data-theme=dark] .on-dark { display: block !important; }
 }
 .demo .link { color: var(--demo-text); }
 
+/* One plain line under the header when the takeoff PC has been away too long. */
+.svc { background: var(--grey-wash); border-bottom: 1px solid var(--rule); }
+.svc-in { max-width: 1160px; margin: 0 auto; padding: 8px 24px; font-size: 14px; color: var(--ink); }
+
 .main { max-width: 1160px; margin: 0 auto; padding: 36px 24px 72px; }
 .block { margin-top: 40px; }
 .block:first-child { margin-top: 0; }
@@ -518,6 +522,20 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .radios legend { font: 500 14px/1.3 var(--sans); color: var(--ink-2); margin-bottom: 6px; padding: 0; }
 input[type=radio] { width: 17px; height: 17px; accent-color: var(--teal-ink); margin: 0; flex: none; }
 .keep { margin-top: 18px; }
+.radios.ask { flex-direction: row; flex-wrap: wrap; gap: 8px 24px; }
+.radios.ask legend { width: 100%; color: var(--ink); font-size: 15px; }
+
+/* Place in the takeoff queue on the project page. */
+.queue { margin-top: 16px; padding: 8px 14px; border-inline-start: 3px solid var(--teal); max-width: 80ch; }
+.queue .hint { margin-top: 2px; }
+
+/* The confidentiality note someone outside the company agrees to before opening the files. */
+.agree { border: 1.5px solid var(--frame); background: var(--page); padding: 14px 18px 16px; margin-top: 14px; max-width: 80ch; }
+.agree h3 { font-size: 15.5px; margin-bottom: 6px; }
+.agree > p { color: var(--ink-2); }
+.agree .check { margin-top: 12px; align-items: flex-start; }
+.agree .check input { margin-top: 3px; }
+.agree .send-row { margin-top: 12px; }
 .keep .hint { margin-top: 2px; padding-inline-start: 25px; font-size: 13px; }
 
 .progress-track { height: 6px; background: var(--rule); overflow: hidden; }
@@ -803,6 +821,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .who .btn-top { margin-inline-start: auto; }
   .who-name { max-width: 140px; }
   .demo-in { padding: 8px 16px; }
+  .svc-in { padding: 8px 16px; }
+  .agree { padding: 12px 14px 14px; }
   .main { padding: 24px 16px 56px; }
   .foot-in { padding: 20px 16px 30px; }
   .foot-links { margin-inline-start: 0; flex-basis: 100%; }
