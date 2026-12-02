@@ -105,6 +105,8 @@
   const listJoin = (arr) => arr.join(L.lang === 'ar' ? '، ' : ', ');
   const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const isDemo = () => A.isDemo();
+  // Google sign-in for people outside the company is optional and needs its own client ID.
+  const guestGoogleOn = () => !!cfg.googleClientId;
   const route = () => location.hash.replace(/^#/, '') || '/';
   const needsDetails = () => !!user && !user.guest && (!user.profile || user.profile.termsVersion !== cfg.termsVersion);
   const displayName = () => (user.profile && user.profile.name) || user.name || shortName(user.email);
@@ -129,7 +131,8 @@
     if (err && err.key && L.has(err.key)) {
       const params = Object.assign({}, err.params);
       if (err.key === 'e_product' && params.why) params.why = t(params.why);
-      return t(err.key, params);
+      // Where Google sign-in is offered to people outside the company, a few messages also point to it.
+      return t(guestGoogleOn() && L.has(err.key + '_google') ? err.key + '_google' : err.key, params);
     }
     return err && err.message ? err.message : String(err);
   }
@@ -346,11 +349,64 @@
     startSession({ email: 'demo.user' + DOMAIN, name: 'Demo user', reviewer: true, demo: true, remember: keepChoice, profile: undefined }, false);
   }
 
-  // ---------- Google sign-in ----------
+  // ---------- Microsoft sign-in for staff ----------
 
+  // Set while the code from Microsoft is on its way to the backend, so the home page says so in place of the button.
+  let msPending = false;
+
+  // The four squares of the Microsoft logo, in Microsoft's colours and layout.
+  function microsoftLogo() {
+    return svgEl('svg', { class: 'ms-logo', viewBox: '0 0 21 21', width: 21, height: 21, 'aria-hidden': 'true', focusable: 'false' },
+      svgEl('rect', { x: 1, y: 1, width: 9, height: 9, fill: '#F25022' }),
+      svgEl('rect', { x: 11, y: 1, width: 9, height: 9, fill: '#7FBA00' }),
+      svgEl('rect', { x: 1, y: 11, width: 9, height: 9, fill: '#00A4EF' }),
+      svgEl('rect', { x: 11, y: 11, width: 9, height: 9, fill: '#FFB900' }));
+  }
+
+  // "Sign in with Microsoft" as Microsoft's sign-in button guidance draws it: the logo and the words on white
+  // with a grey edge in the light theme, on dark grey in the dark theme. In the demo, the plain demo button.
+  function microsoftButton() {
+    if (isDemo()) return el('div', { class: 'gsi' }, el('button', { type: 'button', class: 'btn btn-big', text: t('demo_open'), onclick: startDemo }));
+    if (msPending) return el('div', { class: 'gsi' }, el('p', { class: 'ms-wait', role: 'status', text: t('ms_signing_in') }));
+    const msg = el('div');
+    const btn = el('button', { type: 'button', class: 'ms-btn', onclick: async () => {
+      msg.replaceChildren();
+      btn.disabled = true;
+      try {
+        location.assign(await A.microsoftStart({ remember: keepChoice, route: route() }));
+      } catch (err) {
+        msg.replaceChildren(errorBox(err));
+        btn.disabled = false;
+      }
+    } }, microsoftLogo(), el('span', { text: t('ms_sign_in') }));
+    return el('div', null, el('div', { class: 'gsi' }, btn), msg);
+  }
+  // Coming back from Microsoft's page with the browser's Back button can show this page from the cache as it was left.
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) document.querySelectorAll('.ms-btn').forEach((b) => { b.disabled = false; });
+  });
+
+  // Back from Microsoft. The address has already lost its query; the code goes to the backend once.
+  async function finishMicrosoft(back) {
+    keepChoice = back.remember;
+    if (back.error) { showSignInError(back.error, false); return; }
+    msPending = true;
+    render();
+    try {
+      const s = await back.signIn();
+      msPending = false;
+      startSession(Object.assign(s, { remember: back.remember }), true);
+    } catch (err) {
+      msPending = false;
+      showSignInError(err, false);
+    }
+  }
+
+  // ---------- Google sign-in for people outside the company ----------
+
+  // Optional, on Files shared with you only, while config.js has a Google client ID.
   let gsiPromise = null;
-  // The set-up last given to Google's library: 'staff' on the home page, 'guest' on the page for people outside.
-  let gsiFor = '';
+  let gsiReady = false;
   // Google's buttons on the page, drawn again when the theme changes.
   const gsiSlots = new Set();
   function loadGsi() {
@@ -366,8 +422,8 @@
     }
     return gsiPromise;
   }
-  // One answer for both buttons. A company account goes the staff route. Any other Google account is
-  // signed in as someone outside the company, and the backend refuses it unless something is shared with it.
+  // Any Google account is signed in as someone outside the company, and the backend refuses it unless
+  // something is shared with it. An account in a company Google Workspace still goes the staff route.
   async function onGoogleSignIn(resp) {
     const onShared = route() === '/shared';
     let claims;
@@ -380,15 +436,10 @@
       showSignInError(err, onShared);
     }
   }
-  function setUpGsi(kind) {
-    if (gsiFor === kind) return;
-    if (gsiFor) google.accounts.id.cancel();
-    const opts = { client_id: cfg.googleClientId, callback: onGoogleSignIn };
-    // Staff see only their company accounts in Google's list, and someone already signed in with one
-    // gets back in with one tap. People outside the company pick any account and press the button.
-    if (kind === 'staff') Object.assign(opts, { hd: cfg.allowedDomain, auto_select: true });
-    google.accounts.id.initialize(opts);
-    gsiFor = kind;
+  function setUpGsi() {
+    if (gsiReady) return;
+    google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: onGoogleSignIn });
+    gsiReady = true;
   }
   // Google draws its own button in the site's language. Its white outline style stands out on the graphite
   // page and its filled black style on the light one.
@@ -405,23 +456,23 @@
       else gsiSlots.delete(slot);
     }
   }
-  function mountGsi(slot, msg, kind) {
+  function mountGsi(slot, msg) {
     loadGsi().then(() => {
       if (!slot.isConnected) return;
-      setUpGsi(kind);
+      setUpGsi();
       gsiSlots.add(slot);
       paintGsi(slot);
-      if (kind === 'staff') google.accounts.id.prompt();
     }).catch(() => msg.append(errorBox(new Error(t('gsi_failed')))));
   }
 
-  // Google's button in live mode, a plain demo button otherwise. kind is 'staff' or 'guest'.
-  function googleButton(kind, onDemo) {
-    // Until a client ID is set there is no real Google sign-in, so the demo gets a plain button that says what it does.
+  // Google's button when it is set up, nothing otherwise. The demo has its plain button that signs in as
+  // the example partner.
+  function googleButton(onDemo) {
     if (isDemo()) return el('div', { class: 'gsi' }, el('button', { type: 'button', class: 'btn btn-big', text: t('demo_open'), onclick: onDemo }));
+    if (!guestGoogleOn()) return null;
     const slot = el('div', { class: 'gsi' });
     const msg = el('div');
-    mountGsi(slot, msg, kind);
+    mountGsi(slot, msg);
     return el('div', null, slot, msg);
   }
 
@@ -442,14 +493,13 @@
         const first = box.querySelector('button, input');
         if (first) first.focus({ preventScroll: true });
       }
-      if (window.google && google.accounts && google.accounts.id) google.accounts.id.prompt();
     } });
   }
 
   function signInBlock(beside) {
     const box = el('div', { class: 'signin', id: 'signin' });
     if (signInError) { box.append(errorBox(signInError)); signInError = null; }
-    box.append(el('div', { class: 'cta-row' }, googleButton('staff', startDemo), beside || null));
+    box.append(el('div', { class: 'cta-row' }, microsoftButton(), beside || null));
     if (isDemo()) box.append(el('p', { class: 'fine', text: t('demo_note') }));
     box.append(keepBox(cfg.rememberDays),
       el('p', { class: 'fine', text: t('only_domain') }),
@@ -731,9 +781,11 @@
       // Signed-out readers of the terms and the guide see no company name or address.
       app: cfg.appName, company: user ? cfg.company : t('co_generic'), Company: user ? cfg.company : t('co_generic_start'),
       acct: user ? t('acct_domain', { d: DOMAIN }) : t('acct_company'), d: DOMAIN, days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays),
-      max: L.days(cfg.shareMaxDays), remember: L.days(cfg.rememberDays)
+      max: L.days(cfg.shareMaxDays), remember: L.days(cfg.rememberDays), guest_how: guestHow()
     };
   }
+  // How people outside the company sign in, as the terms, the guide and the sharing hints put it.
+  const guestHow = () => t(guestGoogleOn() ? 'guest_how_google' : 'guest_how_code');
 
   function renderTerms() {
     setTitle(t('terms_title'));
@@ -835,7 +887,7 @@
         el('div', { class: 'field' },
           el('span', { class: 'label', text: t('pf_email') }),
           el('p', { class: 'pf-email' }, ltr(user.email)),
-          el('p', { class: 'hint', text: t('pf_from_google') })),
+          el('p', { class: 'hint', text: t('pf_from_account') })),
         field('pf-position', t('pf_position'), position, t('pf_position_hint')),
         field('pf-dept', t('pf_dept'), dept),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
@@ -1165,7 +1217,7 @@
         teamMsg, teamList),
       el('section', { class: 'np-part' },
         el('h3', { text: t('np_outside') }),
-        el('p', { class: 'hint', text: t('np_outside_hint') }),
+        el('p', { class: 'hint', text: t('np_outside_hint', { guest_how: guestHow() }) }),
         el('div', { class: 'out-add' },
           field('np-out', t('np_outside_email'), oEmail),
           el('fieldset', { class: 'out-parts' }, el('legend', { text: t('np_outside_what') }), partBoxes.map((p) => p.label)),
@@ -1805,7 +1857,7 @@
 
     return el('section', { class: 'block', 'aria-labelledby': 'sh-h' },
       el('h2', { id: 'sh-h', text: t('sh_h') }),
-      el('p', { class: 'hint lede-hint', text: t('sh_intro') }),
+      el('p', { class: 'hint lede-hint', text: t('sh_intro', { guest_how: guestHow() }) }),
       listNode,
       j.status === 'confirmed' ? null : form);
   }
@@ -2078,7 +2130,7 @@
 
   // ---------- people outside the company ----------
 
-  // The demo's Google button on this page signs in as the example partner.
+  // The demo's plain button on this page signs in as the example partner.
   async function startDemoGuest() {
     const s = await A.guestGoogle(null, keepChoice);
     startSession(Object.assign(s, { remember: keepChoice, demo: true }), true);
@@ -2090,15 +2142,15 @@
     const top = el('div');
     if (signInError) { top.append(errorBox(signInError)); signInError = null; }
     const box = el('div', { class: 'code-step' });
+    // With Google sign-in set up (or the demo's button), the button comes first and the code is the other way in.
+    const button = googleButton(startDemoGuest);
     root.replaceChildren(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
       el('h1', { id: 'g-h', text: t('g_title') }),
-      el('p', { class: 'lede', text: t('g_intro') }),
+      el('p', { class: 'lede', text: t(guestGoogleOn() ? 'g_intro_google' : 'g_intro') }),
       el('div', { class: 'guest-box' },
         top,
-        el('div', { class: 'guest-google' }, googleButton('guest', startDemoGuest)),
-        keepBox(cfg.guestRememberDays),
-        el('p', { class: 'guest-or', text: t('g_or') }),
-        box,
+        button ? [el('div', { class: 'guest-google' }, button), keepBox(cfg.guestRememberDays), el('p', { class: 'guest-or', text: t('g_or') }), box]
+          : [box, keepBox(cfg.guestRememberDays)],
         isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null),
       el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/', text: t('sign_in') })))));
     let email = '';
@@ -2839,6 +2891,11 @@
     reportError('rejection', r && r.message ? r.message : String(r));
   });
 
-  const saved = loadSession();
-  if (saved) startSession(saved, false); else render();
+  // Back from Microsoft's sign-in page, the address carries a code or an error. Otherwise the page opens as usual.
+  const back = isDemo() ? null : A.microsoftReturn();
+  if (back) finishMicrosoft(back);
+  else {
+    const saved = loadSession();
+    if (saved) startSession(saved, false); else render();
+  }
 })();

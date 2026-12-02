@@ -308,6 +308,20 @@ html[lang=ar] .hero-lede { font-size: 19px; line-height: 1.8; }
 .signin .error { margin: 0 0 16px; }
 .signin .keep { margin-top: 22px; }
 .gsi { min-height: 44px; }
+/* "Sign in with Microsoft" as Microsoft's sign-in button guidance draws it: 41px high, 12px in from the edge,
+   the 21px logo, 12px to the words, Segoe UI semibold at 15px. White with a grey edge in the light theme,
+   #2F2F2F with white words in the dark one. */
+.ms-btn {
+  display: inline-flex; align-items: center; gap: 12px; height: 41px; padding: 0 12px; margin: 0;
+  font: 600 15px/1 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color: #5E5E5E; background: #FFFFFF; border: 1px solid #8C8C8C; border-radius: 0; cursor: pointer; white-space: nowrap;
+}
+.ms-btn:hover { background: #F3F3F3; }
+html[data-theme=dark] .ms-btn { color: #FFFFFF; background: #2F2F2F; border-color: #2F2F2F; }
+html[data-theme=dark] .ms-btn:hover { background: #3B3B3B; border-color: #3B3B3B; }
+.ms-btn:disabled { cursor: progress; opacity: .75; }
+.ms-logo { display: block; flex: none; width: 21px; height: 21px; }
+.ms-wait { min-height: 41px; display: flex; align-items: center; color: var(--ink-2); }
 .hero-go { margin-top: 34px; }
 
 /* The example sheet lies on a drafting grid, tilted away like a drawing on a desk. It settles into place
