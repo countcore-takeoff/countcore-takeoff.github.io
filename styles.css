@@ -1184,6 +1184,9 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .register td.v-actions::before, .revs td.v-actions::before { display: none; }
   .v-actions > * + * { margin-inline-start: 0; }
   .acc tbody th { display: block; border: 0; padding: 8px 14px 2px; font-weight: 650; }
+  /* Labels read from the start like every other card; only the numbers sit at the end. */
+  .register td.n::before { text-align: start; }
+  .acc td { grid-template-columns: 150px minmax(0, 1fr); }
   .acc tbody tr:last-child th, .acc tbody tr:last-child td { border-top: 0; }
 
   /* Four steps fit on one row as numbers; only the current step shows its name. */
