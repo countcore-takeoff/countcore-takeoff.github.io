@@ -1512,7 +1512,7 @@
     const outMsg = el('div');
     function drawOut() {
       outList.replaceChildren(...(d.outside.length ? d.outside.map((o, i) => el('li', null,
-        el('span', { class: 'out-email', dir: 'ltr', text: o.email }),
+        Object.assign(ltr(o.email), { className: 'out-email' }),
         el('span', { class: 'out-what', text: listJoin(['input', 'boq', 'drawings', 'zip'].filter((k) => o.parts[k]).map((k) => t('part_' + k))) }),
         el('span', { class: 'out-until', text: t('sh_state_on', { date: fmtDay(o.until) }) }),
         el('button', { type: 'button', class: 'link', 'aria-label': t('np_remove', { email: o.email }), text: t('remove'), onclick: () => { d.outside.splice(i, 1); drawOut(); refocus(outList, 'button', i, oEmail); } })))
@@ -3241,7 +3241,8 @@
       return el('tr', { class: r.blocked ? 'row-off' : r.pending ? 'row-ask' : null, 'data-key': 'pp:' + r.email },
         el('td', { class: 'proj', 'data-label': t('pp_col_person') },
           r.name ? el('bdi', { class: 'pp-name', text: r.name }) : null,
-          el('span', { class: 'sub', dir: 'ltr', text: r.email }),
+          // Through ltr(), so a long address breaks after the @ before anywhere else.
+          Object.assign(ltr(r.email), { className: 'sub' }),
           r.title ? el('span', { class: 'sub', dir: 'auto', text: t('pp_old_title', { title: r.title }) }) : null),
         el('td', { 'data-label': t('pp_col_dept') }, L.dept(r.dept),
           r.approvedDept && r.approvedDept !== r.dept ? el('span', { class: 'sub', text: t('pp_was_dept', { dept: L.dept(r.approvedDept) }) }) : null),

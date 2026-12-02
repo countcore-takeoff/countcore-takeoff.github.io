@@ -121,6 +121,9 @@ body {
   font-family: var(--sans);
   font-size: 15px;
   line-height: 1.5;
+  /* A long email, file name or pasted link wraps at the edge of its box instead of running past it. This only
+     acts on a word that would not fit; it does not change how wide table columns are. */
+  overflow-wrap: break-word;
   /* The tilted example sheet and its grid reach past the page edge; clip keeps sideways scrolling away
      without breaking the sticky bar. */
   overflow-x: clip;
@@ -862,6 +865,11 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 .start-empty { background: var(--sheet); border: 1.5px dashed var(--rule-strong); padding: 28px 24px; }
 .start-empty p + p { margin-top: 8px; }
 .register .sub { display: block; color: var(--ink-3); font-size: 13.5px; margin-top: 2px; }
+/* In Arabic a name or address in Latin letters keeps to the right of its cell like the rest of the column, also
+   when it wraps; on its own it would take the left side. Number cells keep their own alignment. */
+html[dir=rtl] .register td:not(.n):not(.num) > bdi,
+html[dir=rtl] .register td:not(.n):not(.num) > [dir=ltr],
+html[dir=rtl] .register td:not(.n):not(.num) > [dir=auto] { text-align: right; }
 .row-off td { color: var(--ink-3); }
 .row-check td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
 html[dir=rtl] .row-check td:first-child { box-shadow: inset -3px 0 0 var(--ink); }
@@ -892,7 +900,7 @@ html[dir=rtl] .row-check td:first-child { box-shadow: inset -3px 0 0 var(--ink);
   .people td::before { content: attr(data-label); font: 500 13px/1.5 var(--sans); color: var(--ink-3); }
   .people td > * { grid-column: 2; }
   /* A name or email in Latin letters keeps to the value side of the card in Arabic too, as on a phone. */
-  .people td > [dir], .people td > bdi { justify-self: start; }
+  .people td > [dir], .people td > bdi { justify-self: start; max-width: 100%; }
   .people td.pp-do { display: block; padding-top: 8px; }
   .people td.pp-do::before { content: none; }
   .people .pp-seen { white-space: normal; }
@@ -1220,7 +1228,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .shares td:nth-child(2) { max-width: none; }
   .register td > .sub { grid-column: 2; }
   /* A value in the other script sits next to its label instead of at the far side of the card. */
-  .register td > [dir], .register td > bdi { justify-self: start; }
+  .register td > [dir], .register td > bdi { justify-self: start; max-width: 100%; }
   .people td { grid-template-columns: 110px minmax(0, 1fr); gap: 2px 10px; }
   .row-ask td:first-child, html[dir=rtl] .row-ask td:first-child { box-shadow: none; }
   .row-ask { border-inline-start: 3px solid var(--amber-line) !important; }
