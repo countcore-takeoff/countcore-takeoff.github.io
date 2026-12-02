@@ -8,7 +8,8 @@ The site is plain HTML, CSS and JavaScript with no build step. Serve the folder 
 
 For anyone:
 
-- the home page, which says what comes back, how a project runs, that the counts are a working draft with no guarantee, and how accuracy will be recorded;
+- the home page, which says what comes back, how a project runs (the five steps play in turn, each with a small drawing), which systems are covered, that the counts are a working draft with no guarantee, and how accuracy will be recorded;
+- Sign in, the staff sign-in page (`#/signin`), reached from the Sign in button in the bar and on the home page. It sits on the drafting grid beside the example sheet from the home page, as does Files shared with you;
 - How to use it, the step-by-step guide;
 - Terms and rules;
 - Files shared with you, where people outside the company sign in with Google, when the address the share went to is a Google account, or with a code sent to their email. Before the first view or download of each share they tick "I will keep these files confidential and use them only for this project".
@@ -49,11 +50,11 @@ Every page works in English and Arabic, light and dark, and at phone, tablet and
 
 The font is Archivo, served from `fonts/` with its licence.
 
-`motion.js` adds the small movements: blocks rising in as they reach the screen, the line through the steps, the bar that shortens on scroll, the reading progress line, the back-to-top button and the example sheet leaning towards a mouse pointer. With the file missing, or with reduced motion set in the system, every page reads the same and nothing moves.
+`motion.js` adds the small movements: blocks rising in as they reach the screen, the five steps playing in turn (the line runs to each step, a small sheet travels along it, the step's drawing plays, and a button pauses it or plays it again), the bar that shortens on scroll, the reading progress line, the back-to-top button and the example sheet leaning towards a mouse pointer. With the file missing, or with reduced motion set in the system, every page reads the same and nothing moves.
 
 ## Google sign-in
 
-With `googleClientId` set, Google draws the "Sign in with Google" button itself, in the site's theme (filled black on light pages, the white outline version on dark ones, drawn again when the theme changes) and in the site's language, so the Arabic site shows Google's Arabic text. The home page button lists company accounts only and offers one-tap sign-in to someone already signed in with one. The button on Files shared with you takes any Google account. Whichever page it comes from, a company account goes the staff route and any other account the outside route, where the backend checks for an active share.
+With `googleClientId` set, Google draws the "Sign in with Google" button itself, in the site's theme (filled black on light pages, the white outline version on dark ones, drawn again when the theme changes) and in the site's language, so the Arabic site shows Google's Arabic text. The button on the sign-in page lists company accounts only and offers one-tap sign-in to someone already signed in with one. The button on Files shared with you takes any Google account. Whichever page it comes from, a company account goes the staff route and any other account the outside route, where the backend checks for an active share.
 
 ## Demo mode
 

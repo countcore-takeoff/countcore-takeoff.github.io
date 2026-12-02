@@ -304,9 +304,33 @@ html:not([data-theme=dark]) .hero-stroke path { stroke: var(--accent-line); }
 html[lang=ar] .hero-lede { font-size: 19px; line-height: 1.8; }
 .cta-row { display: flex; align-items: center; gap: 14px 28px; flex-wrap: wrap; }
 .see-how { font-weight: 600; font-size: 17px; text-decoration-thickness: 2px; }
-.signin { margin-top: 34px; max-width: 460px; }
+.signin { margin-top: 26px; }
 .signin .error { margin: 0 0 16px; }
 .signin .keep { margin-top: 22px; }
+
+/* The sign-in pages: the panel on the left, and behind it the drafting grid and the example sheet from the
+   home page, which run to the edge of the window. */
+.sign-page {
+  position: relative; display: flex; align-items: center;
+  min-height: min(calc(100svh - 150px), 820px); padding: 24px 0 40px;
+}
+.sign-panel {
+  position: relative; z-index: 3; width: min(100%, 470px);
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 34px 34px 28px;
+}
+.sign-panel h1 { font-size: clamp(30px, 3vw, 40px); line-height: 1.1; letter-spacing: -0.02em; font-weight: 720; }
+html[lang=ar] .sign-panel h1 { letter-spacing: 0; line-height: 1.35; }
+.sign-panel .lede { font-size: 17px; margin: 12px 0 0; }
+.sign-panel .signin { margin-top: 24px; }
+.sign-panel .guest-box { background: none; border: 0; padding: 0; max-width: none; margin-top: 20px; }
+.sign-panel > .fine:last-child { margin-top: 18px; }
+.hero-stage.sign-stage {
+  position: absolute; z-index: 1; top: 0; bottom: 0; height: auto;
+  inset-inline-start: 34%; inset-inline-end: calc(-1 * var(--gutter, 32px));
+}
+.sign-stage .stage-grid { inset: -30% -60%; }
+.sign-stage .sheet3d { top: 14%; width: 104%; }
+.sign-stage .readout { display: none; }
 .gsi { min-height: 44px; }
 .hero-go { margin-top: 34px; }
 
@@ -391,36 +415,99 @@ html[lang=ar] .lead { line-height: 1.85; }
 .hb-body .after { color: var(--ink-2); }
 .home-block .tag { font-size: 14px; letter-spacing: 0; }
 
-.outs { background: transparent; border: 0; }
-.outs thead th { background: transparent; padding-inline: 0 18px; }
-.outs td { padding-inline: 0 18px; }
-.outs tbody th { text-align: start; font-size: 16px; font-weight: 600; padding: 16px 18px 16px 0; border-bottom: 1px solid var(--rule); vertical-align: top; white-space: nowrap; }
-html[dir=rtl] .outs tbody th { padding: 16px 0 16px 18px; }
-.outs tbody tr:last-child th { border-bottom: 0; }
-.outs tbody tr:hover { background: none; }
+/* A plain list without the register table's box, so every column starts on the same line as the text above.
+   The selectors carry .register as well, to win over the register table rules further down. */
+.register.outs { background: transparent; border: 0; }
+.register.outs thead th { background: transparent; padding: 0 24px 10px 0; }
+.register.outs td { padding: 16px 24px 16px 0; }
+.register.outs tbody th { text-align: start; font-size: 16px; font-weight: 600; padding: 16px 24px 16px 0; border-bottom: 1px solid var(--rule); vertical-align: top; white-space: nowrap; }
+html[dir=rtl] .register.outs thead th { padding: 0 0 10px 24px; }
+html[dir=rtl] .register.outs td, html[dir=rtl] .register.outs tbody th { padding: 16px 0 16px 24px; }
+.register.outs td:last-child { padding-inline-end: 0; }
+.register.outs tbody tr:last-child th { border-bottom: 0; }
+.register.outs tbody tr:hover { background: none; }
 .fmt { display: inline-block; font-size: 12.5px; font-weight: 650; padding: 3px 8px; border: 1.5px solid var(--accent); color: var(--accent-ink); border-radius: 3px; line-height: 1.3; }
 
-/* The five steps hang off one line that draws itself when they come into view. */
+/* The five steps hang off one line. When they come into view they play in turn (motion.js): the line runs
+   to the step, a small sheet travels along it, the step's drawing plays, and the steps to come wait dimmed. */
 .how { grid-template-columns: minmax(0, 1fr); }
 .how > h2 { position: static; }
-.steps { position: relative; list-style: none; margin: 10px 0 0; padding: 30px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 28px; }
-.steps::before, .steps::after { content: ''; position: absolute; top: 0; inset-inline: 0; height: 2px; background: var(--rule); }
-.steps::after { background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 1.4s var(--ease); }
-html[dir=rtl] .steps::after { transform-origin: 100% 50%; }
-.steps.in::after { transform: scaleX(1); }
-.steps li { position: relative; }
+.steps-wrap { position: relative; margin-top: 10px; }
+.steps { position: relative; list-style: none; margin: 0; padding: 30px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 28px; }
+.steps::before, .steps::after { content: ''; position: absolute; top: 0; inset-inline-start: 0; height: 2px; }
+.steps::before { inset-inline-end: 0; background: var(--rule); }
+.steps::after { width: var(--run-x, 0px); background: var(--accent); transition: width .9s var(--ease); }
+.steps li { position: relative; transition: opacity .45s ease; }
 .steps li::before {
   content: ''; position: absolute; top: -36px; inset-inline-start: 0; width: 10px; height: 10px; border-radius: 50%;
-  background: var(--page); border: 2px solid var(--rule-strong); transition: background .3s, border-color .3s;
+  background: var(--page); border: 2px solid var(--rule-strong); transition: background .3s .5s, border-color .3s .5s;
 }
-.steps.in li::before { background: var(--accent); border-color: var(--accent); }
-.steps.in li:nth-child(2)::before { transition-delay: .28s; }
-.steps.in li:nth-child(3)::before { transition-delay: .56s; }
-.steps.in li:nth-child(4)::before { transition-delay: .84s; }
-.steps.in li:nth-child(5)::before { transition-delay: 1.12s; }
+.steps li.on::before, .steps li.done::before, .steps.ended li::before { background: var(--accent); border-color: var(--accent); }
+.steps.playing li:not(.on):not(.done), .steps.paused li:not(.on):not(.done) { opacity: .38; }
+.steps li.on h3 { color: var(--accent-ink); }
+/* On the light page the accent text is ink, so the step being played is underlined in yellow instead. */
+html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var(--accent-line); text-underline-offset: 5px; }
+/* The drawings travel as a small sheet with a folded corner. */
+.runner {
+  position: absolute; top: -9px; inset-inline-start: var(--run-x, 0px); z-index: 2; width: 15px; height: 19px;
+  margin-inline-start: -2px; background: var(--paper); border: 1.5px solid var(--accent); border-radius: 1px;
+  clip-path: polygon(0 0, 62% 0, 100% 30%, 100% 100%, 0 100%); opacity: 0;
+  transition: inset-inline-start .9s var(--ease), top .9s var(--ease), opacity .3s;
+}
+.steps-wrap:has(.steps.playing) .runner, .steps-wrap:has(.steps.paused) .runner { opacity: 1; }
 .step-no { display: block; font-size: 15px; font-weight: 650; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.steps h3 { font-size: 18px; margin: 8px 0 8px; }
+.steps h3 { font-size: 18px; margin: 8px 0 8px; transition: color .3s; }
 .steps p { color: var(--ink-2); font-size: 15px; }
+.steps-after { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 28px; }
+.steps-play { font-weight: 600; }
+
+/* The drawings for each step. Paper and markup as on the example sheet; lines off the paper in page ink. */
+.vig { display: block; width: 100%; max-width: 230px; height: auto; margin: 0 0 14px; overflow: visible; }
+.v-paper { fill: var(--paper); stroke: var(--paper-thin); stroke-width: 1; }
+.v-wall { fill: none; stroke: var(--paper-ink); stroke-width: 2.5; stroke-linecap: square; }
+.v-thin { fill: none; stroke: var(--paper-thin); stroke-width: 2.4; stroke-linecap: round; }
+.v-sym { fill: var(--paper-ink); }
+.v-ring { fill: none; stroke: var(--paper-markup); stroke-width: 2; }
+.v-tag { fill: var(--btn-bg); stroke: var(--btn-edge); stroke-width: 1; }
+.v-tag-t { font: 700 10px var(--sans); fill: var(--btn-text); }
+.v-tag-big { font-size: 13px; }
+.v-person { fill: var(--ink-2); }
+.v-arrow { fill: none; stroke: var(--ink-2); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.v-ask-ring { fill: none; stroke: var(--amber-line); stroke-width: 2; stroke-dasharray: 3 3; }
+.v-ask { fill: var(--amber-line); }
+.v-ask-t { font: 700 12px var(--sans); fill: #1b1b1d; }
+.v-tick { fill: none; stroke: var(--btn-bg); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: .92; }
+.v-head { fill: var(--paper-ink); }
+.v-cell { stroke: var(--paper-thin); stroke-width: 4; stroke-linecap: round; }
+.v-qty { stroke: var(--paper-ink); stroke-width: 4; stroke-linecap: round; }
+.v-tray { fill: none; stroke: var(--ink-2); stroke-width: 2.5; stroke-linejoin: round; }
+.v-dl .v-arrow { stroke: var(--accent); }
+.v-btn { fill: var(--btn-bg); stroke: var(--btn-edge); stroke-width: 1.5; }
+.v-ok { fill: none; stroke: var(--btn-text); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+/* Once confirmed the files are gone; they stay as dashed outlines so the drawing still says so at rest. */
+.v-gone .v-paper { fill: none; stroke: var(--ink-3); stroke-dasharray: 4 4; }
+.v-rec { fill: var(--sheet); stroke: var(--ink-3); stroke-width: 1.5; }
+.v-rec-line { stroke: var(--ink-2); stroke-width: 3; stroke-linecap: round; }
+.v-pop, .v-press { transform-box: fill-box; transform-origin: center; }
+.v-grow { transform-box: fill-box; transform-origin: 0 50%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .steps li.on .v-drop { animation: v-drop .5s var(--ease) var(--d, 0s) both; }
+  .steps li.on .v-pop { animation: v-pop .4s var(--ease) var(--d, 0s) both; }
+  .steps li.on .v-draw { stroke-dasharray: 1 1; animation: v-draw .7s ease-out var(--d, 0s) both; }
+  .steps li.on .v-grow { animation: v-grow .45s var(--ease) var(--d, 0s) both; }
+  .steps li.on .v-dl { animation: v-dl .7s var(--ease) var(--d, 0s) both; }
+  .steps li.on .v-press { animation: v-press .7s var(--ease) var(--d, 0s) both; }
+  .steps li.on .v-gone .v-paper { animation: v-gone .9s ease var(--d, 0s) both; }
+  .steps.paused li.on * { animation-play-state: paused !important; }
+}
+@keyframes v-drop { from { opacity: 0; transform: translateY(-16px); } }
+@keyframes v-pop { from { opacity: 0; transform: scale(.3); } }
+@keyframes v-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes v-grow { from { transform: scaleX(0); } }
+@keyframes v-dl { from { opacity: 0; transform: translateY(-22px); } 60% { opacity: 1; } }
+@keyframes v-press { 0%, 45% { fill: transparent; transform: scale(1); } 60% { transform: scale(.92); fill: var(--btn-bg); } 100% { transform: scale(1); fill: var(--btn-bg); } }
+@keyframes v-gone { 0%, 35% { fill: var(--paper); stroke: var(--paper-thin); stroke-dasharray: none; opacity: 1; } 70% { opacity: .2; } 100% { opacity: 1; } }
 
 .trust .lead { font-size: clamp(19px, 1.7vw, 23px); line-height: 1.45; }
 
@@ -437,13 +524,14 @@ html[dir=rtl] .steps::after { transform-origin: 100% 50%; }
   .readout { inset-inline-start: var(--gutter); }
   .home-block { grid-template-columns: minmax(0, 1fr); margin-top: 56px; padding-top: 44px; }
   .home-block > h2 { position: static; }
+  .sign-page { display: flex; flex-direction: column; align-items: stretch; min-height: 0; padding-top: 0; }
+  .hero-stage.sign-stage {
+    position: relative; inset: auto; order: -1; height: clamp(200px, 48vw, 380px);
+    margin: -12px calc(-1 * var(--gutter)) -64px;
+  }
+  .sign-panel { width: auto; max-width: 560px; }
 }
 @media (max-width: 760px) {
-  .steps { grid-template-columns: minmax(0, 1fr); gap: 26px; padding: 0; padding-inline-start: 30px; }
-  .steps::before, .steps::after { top: 6px; bottom: 6px; inset-inline: 4px auto; width: 2px; height: auto; }
-  .steps::after { transform: scaleY(0); transform-origin: 50% 0; }
-  .steps.in::after { transform: scaleY(1); }
-  .steps li::before { top: 4px; inset-inline-start: -30px; }
   .readout { position: relative; inset-inline-start: auto; width: auto; margin: -8% var(--gutter) 0; }
   .hero-stage { height: auto; }
   .stage-tilt { position: relative; height: clamp(240px, 64vw, 420px); }
@@ -453,9 +541,10 @@ html[dir=rtl] .steps::after { transform-origin: 100% 50%; }
 
 /* The opening of the home page, played once a visit. Each piece starts visible if the animation never runs. */
 @media (prefers-reduced-motion: no-preference) {
-  .hero.intro .hero-title, .hero.intro .hero-lede, .hero.intro .signin, .hero.intro .hero-go { animation: rise .55s var(--ease) both; }
+  .hero.intro .hero-title, .hero.intro .hero-lede, .hero.intro .hero-go { animation: rise .55s var(--ease) both; }
   .hero.intro .hero-lede { animation-delay: .08s; }
-  .hero.intro .signin, .hero.intro .hero-go { animation-delay: .16s; }
+  .hero.intro .hero-go { animation-delay: .16s; }
+  .sign-panel { animation: rise .45s var(--ease) both; }
   .hero.intro .hero-stroke path { animation: draw .7s var(--ease) .38s both; }
   .main.enter { animation: page-in .35s var(--ease) both; }
   /* Blocks below the fold rise in as they reach the screen; motion.js marks them and lets them in. */
@@ -466,7 +555,7 @@ html[dir=rtl] .steps::after { transform-origin: 100% 50%; }
 @keyframes draw { from { stroke-dashoffset: 240; } to { stroke-dashoffset: 0; } }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) {
-  .stage-tilt, .sheet3d, .stage-grid, .readout, .p-ring, .p-tag, .p-num, .steps::after, .steps li::before { transition: none !important; }
+  .stage-tilt, .sheet3d, .stage-grid, .readout, .p-ring, .p-tag, .p-num, .steps::after, .steps li::before, .runner { transition: none !important; }
 }
 
 /* A thin line along the top shows how far down the page you are. */
@@ -975,8 +1064,16 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 @media (max-width: 980px) {
   .hero { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .hero-title { max-width: 16ch; }
-  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 26px; }
-  .steps li:last-child { grid-column: span 2; }
+  /* Below this the steps run down the page, the line down their side, each drawing beside its text. */
+  .steps { grid-template-columns: minmax(0, 1fr); gap: 34px; padding: 0; padding-inline-start: 34px; }
+  .steps::before, .steps::after { top: 6px; inset-inline-start: 4px; width: 2px; }
+  .steps::before { bottom: 6px; height: auto; inset-inline-end: auto; }
+  .steps::after { height: var(--run-y, 0px); transition: height .9s var(--ease); }
+  .steps li { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); column-gap: 26px; align-items: start; }
+  .steps li > :not(.vig) { grid-column: 2; }
+  .steps li .vig { grid-row: 1 / span 3; margin: 0; }
+  .steps li::before { top: 4px; inset-inline-start: -34px; }
+  .runner { top: calc(var(--run-y, 0px) - 2px); inset-inline-start: 0; margin-inline-start: -2px; }
 }
 
 @media (max-width: 860px) {
@@ -1034,10 +1131,13 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .sched th, .sched td { padding-inline: 12px; }
   .home-block { margin-top: 48px; }
   .home-block > h2 { font-size: 20px; }
-  .steps { grid-template-columns: minmax(0, 1fr); }
-  .steps li:last-child { grid-column: auto; }
+  .steps li { grid-template-columns: minmax(0, 1fr); }
+  .steps li > :not(.vig) { grid-column: 1; }
+  .steps li .vig { grid-row: auto; max-width: 220px; margin-bottom: 12px; }
   .next { padding: 16px 16px 20px; }
-  .outs tbody th { display: block; border: 0; padding: 8px 14px 2px; white-space: normal; }
+  .register.outs tbody th, html[dir=rtl] .register.outs tbody th { display: block; border: 0; padding: 8px 14px 2px; white-space: normal; }
+  .register.outs td, html[dir=rtl] .register.outs td { padding: 5px 14px; }
+  .register.outs .fmt { justify-self: start; }
 
   .details-form { padding: 2px 16px 20px; }
   .pf-grid { grid-template-columns: minmax(0, 1fr); }

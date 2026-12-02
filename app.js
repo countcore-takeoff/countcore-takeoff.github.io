@@ -307,7 +307,7 @@
   function showSignInError(err, guest) {
     endSession();
     signInError = err;
-    const to = guest ? '/shared' : '/';
+    const to = guest ? '/shared' : '/signin';
     if (route() !== to) location.hash = '#' + to;
     else render();
   }
@@ -335,7 +335,7 @@
       const h = route();
       let to = h;
       if (user.guest) to = '/shared';
-      else if (['/terms', '/about', '/guide', '/shared'].includes(h) || h.startsWith('/shared/')) to = '/';
+      else if (['/terms', '/about', '/guide', '/shared', '/signin'].includes(h) || h.startsWith('/shared/')) to = '/';
       if (to !== h) location.hash = '#' + to;
       else render();
       return;
@@ -434,16 +434,7 @@
   }
 
   function signInButton() {
-    return el('button', { type: 'button', class: 'nav-signin', text: t('sign_in'), onclick: () => {
-      if (route() !== '/') { location.hash = '#/'; return; }
-      const box = document.getElementById('signin');
-      if (box) {
-        box.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'center' });
-        const first = box.querySelector('button, input');
-        if (first) first.focus({ preventScroll: true });
-      }
-      if (window.google && google.accounts && google.accounts.id) google.accounts.id.prompt();
-    } });
+    return el('button', { type: 'button', class: 'nav-signin', text: t('sign_in'), onclick: () => { location.hash = '#/signin'; } });
   }
 
   function signInBlock(beside) {
@@ -452,9 +443,30 @@
     box.append(el('div', { class: 'cta-row' }, googleButton('staff', startDemo), beside || null));
     if (isDemo()) box.append(el('p', { class: 'fine', text: t('demo_note') }));
     box.append(keepBox(cfg.rememberDays),
-      el('p', { class: 'fine', text: t('only_domain') }),
       el('p', { class: 'fine' }, tn('outsider_link', { link: el('a', { href: '#/shared', text: t('outsider_link_text') }) })));
     return box;
+  }
+
+  // Both sign-in pages sit on the drafting grid beside the example sheet from the home page, which counts
+  // itself again in the background. The sheet is decoration here, so screen readers skip it.
+  let signPlayed = false;
+  function signScene(cls, labelId, ...content) {
+    const stage = heroStage();
+    stage.node.classList.add('sign-stage');
+    stage.node.setAttribute('aria-hidden', 'true');
+    const node = el('section', { class: 'sign-page ' + cls, 'aria-labelledby': labelId },
+      el('div', { class: 'sign-panel' }, ...content), stage.node);
+    return { node, play: () => { stage.play(!signPlayed); signPlayed = true; } };
+  }
+
+  function renderSignIn() {
+    setTitle(t('sign_in'));
+    const scene = signScene('staff-sign', 'si-h',
+      el('h1', { id: 'si-h', text: t('sign_in') }),
+      el('p', { class: 'lede', text: t('only_domain') }),
+      signInBlock(null));
+    root.replaceChildren(shell('signin', scene.node));
+    scene.play();
   }
 
   // ---------- layout ----------
@@ -476,7 +488,7 @@
       ].filter(Boolean);
     }
     let right;
-    if (!user) right = [toggles(), route() === '/shared' ? null : signInButton()];
+    if (!user) right = [toggles(), ['/shared', '/signin'].includes(route()) ? null : signInButton()];
     else {
       right = [toggles(),
         user.guest ? el('span', { class: 'who-name', dir: 'ltr', text: user.email })
@@ -667,6 +679,74 @@
     return { node, play };
   }
 
+  // A small drawing for each of the five steps. Each plays its part when its step comes up (motion.js runs
+  // them in turn) and rests in its finished state otherwise, so it reads the same with motion turned off.
+  function stepPicture(i) {
+    const s = (name, attrs, ...kids) => svgEl(name, attrs, ...kids);
+    // When each part starts, set below through the style object, which the page's security policy allows.
+    const d = (sec) => ({ 'data-d': sec });
+    const sheet = (x, y, w, h) => s('rect', { class: 'v-paper', x, y, width: w, height: h });
+    const tri = (x, y) => s('path', { class: 'v-sym', d: `M${x - 6} ${y - 4.5}H${x + 6}L${x} ${y + 5}Z` });
+    const ring = (x, y, sec) => s('circle', Object.assign({ class: 'v-ring v-draw', cx: x, cy: y, r: 11, pathLength: 1 }, d(sec)));
+    const plan = () => [sheet(10, 10, 200, 120),
+      s('path', { class: 'v-wall', d: 'M22 22H198V118H22ZM110 22V66M22 66H88M132 66H198' })];
+    const pts = [[46, 44], [84, 44], [150, 44], [60, 94], [112, 96], [168, 94]];
+    let kids;
+    if (i === 0) {
+      // Start: the drawings go into one zip, the team is added, and it is sent.
+      const person = (x, sec) => s('g', Object.assign({ class: 'v-pop v-person' }, d(sec)),
+        s('circle', { cx: x, cy: 40, r: 7 }), s('path', { d: `M${x - 12} 66A12 12 0 0 1 ${x + 12} 66Z` }));
+      kids = [
+        s('g', Object.assign({ class: 'v-drop' }, d(0)), sheet(38, 36, 70, 88)),
+        s('g', Object.assign({ class: 'v-drop' }, d(0.15)), sheet(28, 26, 70, 88)),
+        s('g', Object.assign({ class: 'v-drop' }, d(0.3)), sheet(18, 16, 70, 88),
+          s('path', { class: 'v-thin', d: 'M28 32H76M28 42H66M28 52H72M28 62H60' }),
+          s('rect', { class: 'v-tag', x: 28, y: 80, width: 32, height: 17, rx: 2 }),
+          s('text', { class: 'v-tag-t', x: 44, y: 92.5, 'text-anchor': 'middle' }, 'ZIP')),
+        person(138, 0.6), person(166, 0.75), person(194, 0.9),
+        s('path', Object.assign({ class: 'v-arrow v-draw', d: 'M112 104H204M195 96L204 104L195 112', pathLength: 1 }, d(1.2)))];
+    } else if (i === 1) {
+      // Count: each symbol is circled in turn; one that is not in the legend gets a question.
+      kids = [...plan(), ...pts.slice(0, 5).map(([x, y]) => tri(x, y)),
+        s('path', { class: 'v-sym', d: 'M168 87L175 94L168 101L161 94Z' }),
+        ...pts.slice(0, 5).map(([x, y], k) => ring(x, y, 0.2 + k * 0.22)),
+        s('g', Object.assign({ class: 'v-pop' }, d(1.5)),
+          s('circle', { class: 'v-ask-ring', cx: 168, cy: 94, r: 11 }),
+          s('rect', { class: 'v-ask', x: 178, y: 72, width: 17, height: 17, rx: 2 }),
+          s('text', { class: 'v-ask-t', x: 186.5, y: 85, 'text-anchor': 'middle' }, '?'))];
+    } else if (i === 2) {
+      // Check: the reviewer goes over the circled sheet, ticks it and it becomes V1.
+      kids = [...plan(), ...pts.map(([x, y]) => tri(x, y)),
+        ...pts.map(([x, y]) => s('circle', { class: 'v-ring', cx: x, cy: y, r: 11 })),
+        s('path', Object.assign({ class: 'v-tick v-draw', d: 'M68 74L96 100L150 38', pathLength: 1 }, d(0.3))),
+        s('g', Object.assign({ class: 'v-pop' }, d(1.1)),
+          s('rect', { class: 'v-tag', x: 152, y: 96, width: 40, height: 24, rx: 2 }),
+          s('text', { class: 'v-tag-t v-tag-big', x: 172, y: 113, 'text-anchor': 'middle' }, 'V1'))];
+    } else if (i === 3) {
+      // Use: the BOQ fills in line by line, and everything comes down as one zip.
+      const rows = [40, 54, 68, 82, 96, 110];
+      kids = [sheet(10, 10, 148, 120), s('rect', { class: 'v-head', x: 18, y: 18, width: 132, height: 12 }),
+        ...rows.map((y, k) => s('g', Object.assign({ class: 'v-grow' }, d(0.15 + k * 0.14)),
+          s('path', { class: 'v-cell', d: `M24 ${y}H${92 + (k * 17) % 22}` }),
+          s('path', { class: 'v-qty', d: `M126 ${y}H${144 - (k % 3) * 4}` }))),
+        s('path', { class: 'v-tray', d: 'M172 108V122H208V108' }),
+        s('g', Object.assign({ class: 'v-dl' }, d(1.1)),
+          s('path', { class: 'v-arrow', d: 'M190 62V110M180 100L190 110L200 100' }))];
+    } else {
+      // Confirm: receipt is confirmed, the files go after the set days, and one line stays on record.
+      kids = [
+        s('rect', Object.assign({ class: 'v-btn v-press', x: 14, y: 46, width: 84, height: 40, rx: 5 }, d(0.2))),
+        s('path', Object.assign({ class: 'v-ok v-draw', d: 'M42 66L52 76L72 56', pathLength: 1 }, d(0.5))),
+        s('g', Object.assign({ class: 'v-gone' }, d(1.3)), sheet(126, 14, 46, 58), sheet(146, 26, 46, 58)),
+        s('g', Object.assign({ class: 'v-pop' }, d(1.9)),
+          s('rect', { class: 'v-rec', x: 124, y: 100, width: 80, height: 18, rx: 2 }),
+          s('path', { class: 'v-rec-line', d: 'M132 109H178' }))];
+    }
+    const svg = s('svg', { class: 'vig', viewBox: '0 0 220 140', 'aria-hidden': 'true', focusable: 'false' }, ...kids);
+    svg.querySelectorAll('[data-d]').forEach((n) => n.style.setProperty('--d', n.getAttribute('data-d') + 's'));
+    return svg;
+  }
+
   function renderHome() {
     setTitle(user ? t('nav_about') : '');
     const days = L.days(cfg.deleteAfterDays);
@@ -683,7 +763,8 @@
           svgEl('svg', { class: 'hero-stroke', viewBox: '0 0 240 14', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
             svgEl('path', { d: 'M3 9C62 4.5 140 3.5 237 7' })),
           el('p', { class: 'hero-lede', text: t('h_lede') }),
-          user ? el('div', { class: 'hero-go cta-row' }, el('a', { class: 'btn btn-big', href: '#/', text: t('h_go_projects') }), seeHow) : signInBlock(seeHow)),
+          el('div', { class: 'hero-go cta-row' }, user ? el('a', { class: 'btn btn-big', href: '#/', text: t('h_go_projects') })
+            : el('a', { class: 'btn btn-big', href: '#/signin', text: t('sign_in') }), seeHow)),
         stage.node),
 
       block('out-h', t('h_out_title'), null,
@@ -698,19 +779,24 @@
 
       block('how-h', t('h_how_title'), 'how',
         el('p', { class: 'lead', text: t('h_start') }),
-        el('ol', { class: 'steps' }, L.get('h_steps').map(([title, text], i) => el('li', null,
-          el('span', { class: 'step-no', 'aria-hidden': 'true', text: String(i + 1) }),
-          el('h3', { text: title }),
-          el('p', { text: L.fill(text, { days, days30 }) })))),
-        el('p', { class: 'after' }, el('a', { href: '#/guide', text: t('h_guide_link') }))),
-
-      block('acc-h', t('h_acc_title'), 'trust',
-        el('p', { class: 'lead', text: t('h_acc_body') }),
-        el('p', { text: t('h_acc_body2') })),
+        el('div', { class: 'steps-wrap' },
+          el('span', { class: 'runner', 'aria-hidden': 'true' }),
+          el('ol', { class: 'steps' }, L.get('h_steps').map(([title, text], i) => el('li', null,
+            stepPicture(i),
+            el('span', { class: 'step-no', 'aria-hidden': 'true', text: String(i + 1) }),
+            el('h3', { text: title }),
+            el('p', { text: L.fill(text, { days, days30 }) }))))),
+        el('p', { class: 'after steps-after' },
+          el('button', { type: 'button', class: 'link steps-play', hidden: true }),
+          el('a', { href: '#/guide', text: t('h_guide_link') }))),
 
       block('sys-h', t('h_sys_title'), null,
         el('ul', { class: 'systems' }, cfg.scopes.map((s) => el('li', { text: L.scope(s) }))),
         el('p', { class: 'after', text: t('h_sys_note') })),
+
+      block('acc-h', t('h_acc_title'), 'trust',
+        el('p', { class: 'lead', text: t('h_acc_body') }),
+        el('p', { text: t('h_acc_body2') })),
 
       block('next-h', [el('span', { text: t('h_next_title') }), el('span', { class: 'tag tag-wait', text: t('h_next_tag') })], 'next',
         el('p', { class: 'lead', text: t('h_next_body') }),
@@ -2090,7 +2176,7 @@
     const top = el('div');
     if (signInError) { top.append(errorBox(signInError)); signInError = null; }
     const box = el('div', { class: 'code-step' });
-    root.replaceChildren(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
+    const scene = signScene('guest-page', 'g-h',
       el('h1', { id: 'g-h', text: t('g_title') }),
       el('p', { class: 'lede', text: t('g_intro') }),
       el('div', { class: 'guest-box' },
@@ -2100,7 +2186,9 @@
         el('p', { class: 'guest-or', text: t('g_or') }),
         box,
         isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null),
-      el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/', text: t('sign_in') })))));
+      el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/signin', text: t('sign_in') })));
+    root.replaceChildren(shell('shared', scene.node));
+    scene.play();
     let email = '';
     let first = true;
     const msg = el('div');
@@ -2762,6 +2850,7 @@
       if (h === '/terms') renderTerms();
       else if (h === '/guide') renderGuide();
       else if (h === '/shared' || h.startsWith('/shared/')) renderGuestSignIn();
+      else if (h === '/signin') renderSignIn();
       else renderHome();
     } else if (user.guest) {
       const m = h.match(/^\/shared\/([A-Za-z0-9]+)$/);
@@ -2769,7 +2858,8 @@
       else if (m) renderGuestView(m[1]);
       else if (h !== '/shared') location.replace('#/shared');
       else renderGuestList();
-    } else if (h === '/terms') renderTerms();
+    } else if (h === '/signin') location.replace('#/');
+    else if (h === '/terms') renderTerms();
     else if (h === '/guide') renderGuide();
     else if (needsDetails()) renderDetails();
     else {

@@ -7,6 +7,7 @@
   let lastRoute = null;
   let observers = [];
   let safety = null;
+  let stopSteps = null;
 
   // ---------- once per page ----------
 
@@ -14,6 +15,7 @@
     observers.forEach((o) => o.disconnect());
     observers = [];
     clearTimeout(safety);
+    if (stopSteps) { stopSteps(); stopSteps = null; }
     const route = location.hash || '#/';
     const main = document.querySelector('.main');
     // A short fade when moving to another page; not when the same page is drawn again with new data.
@@ -55,16 +57,92 @@
     safety = setTimeout(() => items.forEach((el) => el.classList.add('in')), 4000);
   }
 
-  // The line through the five steps draws itself once the steps are on screen.
+  // The five steps play in turn once they are on screen: the line runs to a step, the small sheet travels
+  // along it, that step's drawing plays, and the steps still to come wait dimmed. After the fifth the line
+  // runs to the end. A button pauses it, and plays it again once it has finished. With motion turned off
+  // every step shows at once in its finished state and there is nothing to play.
   function setUpSteps() {
-    const steps = document.querySelector('.steps');
-    if (!steps) return;
-    if (reduce() || !('IntersectionObserver' in window)) { steps.classList.add('in'); return; }
+    const list = document.querySelector('.steps');
+    if (!list) return;
+    const wrap = list.closest('.steps-wrap');
+    const items = Array.from(list.children);
+    const btn = document.querySelector('.steps-play');
+    if (reduce() || !('IntersectionObserver' in window)) { list.classList.add('ended'); place(items.length); return; }
+    const STEP = 3200;
+    let at = -1;
+    let timer = 0;
+    let state = 'waiting';   // waiting, playing, paused, ended
+
+    function word(key, fallback) {
+      try { return (window.I18N && window.I18N.t(key)) || fallback; } catch (e) { return fallback; }
+    }
+    function label() {
+      if (!btn) return;
+      btn.hidden = state === 'waiting';
+      btn.textContent = state === 'playing' ? word('h_pause', 'Pause') : state === 'paused' ? word('h_resume', 'Play') : word('h_replay', 'Play again');
+    }
+    // Where the line ends: at the dot of step n, or past the last step when n is the count of steps.
+    function place(n) {
+      const box = list.getBoundingClientRect();
+      const rtl = getComputedStyle(list).direction === 'rtl';
+      let x = box.width;
+      let y = box.height;
+      if (n < items.length) {
+        const li = items[n].getBoundingClientRect();
+        x = rtl ? box.right - li.right : li.left - box.left;
+        y = li.top - box.top;
+      }
+      const host = wrap || list;
+      host.style.setProperty('--run-x', Math.max(0, x).toFixed(1) + 'px');
+      host.style.setProperty('--run-y', Math.max(0, y).toFixed(1) + 'px');
+    }
+    function show(n) {
+      at = n;
+      items.forEach((li, k) => {
+        li.classList.toggle('on', k === n);
+        li.classList.toggle('done', k < n);
+      });
+      place(n);
+    }
+    function next() {
+      if (!list.isConnected) return;
+      if (at < items.length - 1) { show(at + 1); timer = setTimeout(next, STEP); return; }
+      show(items.length);
+      state = 'ended';
+      list.classList.remove('playing', 'paused');
+      list.classList.add('ended');
+      label();
+    }
+    function play() {
+      clearTimeout(timer);
+      state = 'playing';
+      list.classList.remove('ended', 'paused');
+      list.classList.add('playing');
+      at = -1;
+      next();
+      label();
+    }
+    if (btn) btn.onclick = () => {
+      if (state === 'playing') {
+        clearTimeout(timer);
+        state = 'paused';
+        list.classList.add('paused');
+      } else if (state === 'paused') {
+        state = 'playing';
+        list.classList.remove('paused');
+        timer = setTimeout(next, STEP / 2);
+      } else play();
+      label();
+    };
+    // It starts once the first step is well on screen; on a phone the whole list is taller than the screen.
     const io = new IntersectionObserver((entries) => {
-      entries.forEach((e) => { if (e.isIntersecting) { steps.classList.add('in'); io.disconnect(); } });
-    }, { threshold: 0.35 });
-    io.observe(steps);
+      entries.forEach((e) => { if (e.isIntersecting && state === 'waiting') { io.disconnect(); play(); } });
+    }, { threshold: 0.6 });
+    io.observe(items[0]);
     observers.push(io);
+    const onResize = () => place(at < 0 ? 0 : at);
+    window.addEventListener('resize', onResize);
+    stopSteps = () => { clearTimeout(timer); window.removeEventListener('resize', onResize); };
   }
 
   // Before sign-in the bar's links point at the home page's sections; the one being read is marked.
