@@ -2957,7 +2957,29 @@
       const recs = await api.listRecords();
       if (!live()) return;
       const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_confirmed', 'col_deleted', 'col_summary'];
-      slot.replaceChildren(recs.length ? el('table', { class: 'register' },
+      if (!recs.length) slot.replaceChildren(el('p', { class: 'empty', text: t('rec_none') }));
+      // Records only grow, so they can be searched by number, name, sender or anything in the summary.
+      const q = el('input', { type: 'search', id: 'rec-q', dir: 'auto', placeholder: t('rec_search'), 'aria-label': t('rec_search') });
+      const count = el('p', { class: 'count', 'aria-live': 'polite' });
+      const tableSlot = el('div');
+      const draw = () => {
+        const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const found = recs.filter((r) => {
+          const hay = [r.id, r.project, r.sentBy, r.summary].join(' ').toLowerCase();
+          return words.every((w) => hay.includes(w));
+        });
+        count.textContent = t('pj_count', { n: found.length, total: recs.length });
+        tableSlot.replaceChildren(found.length ? recTable(found) : el('p', { class: 'empty', text: t('no_match') }));
+      };
+      q.addEventListener('input', draw);
+      if (recs.length) {
+        slot.replaceChildren(el('div', { class: 'filters' }, el('div', { class: 'filter-q' }, q), count), tableSlot);
+        draw();
+      }
+    } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); }
+    function recTable(recs) {
+      const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_confirmed', 'col_deleted', 'col_summary'];
+      return el('table', { class: 'register' },
         el('thead', null, el('tr', null, head.map((h) => el('th', { scope: 'col', text: t(h) })))),
         el('tbody', null, recs.map((r) => el('tr', null,
           el('td', { class: 'num', 'data-label': t('col_project_no') }, ltr(r.id)),
@@ -2966,8 +2988,8 @@
           el('td', { 'data-label': t('col_date'), text: fmtShort(r.sentOn) }),
           el('td', { 'data-label': t('col_confirmed'), text: r.confirmedOn ? fmtShort(r.confirmedOn) : t('rec_unconfirmed') }),
           el('td', { 'data-label': t('col_deleted'), text: fmtShort(r.deletedOn) }),
-          el('td', { 'data-label': t('col_summary') }, el('details', { class: 'summary' }, el('summary', { text: t('rec_read') }), el('pre', { dir: 'auto', text: r.summary }))))))) : el('p', { class: 'empty', text: t('rec_none') }));
-    } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); }
+          el('td', { 'data-label': t('col_summary') }, el('details', { class: 'summary' }, el('summary', { text: t('rec_read') }), el('pre', { dir: 'auto', text: r.summary })))))));
+    }
     if (!user.reviewer) return;
     try {
       const acc = await api.accuracy();
