@@ -43,6 +43,7 @@
   let service = null;
   let servicePending = null;
   const listState = { q: '', f: 'all' };
+  const productState = { q: '', sys: '' };
   // A page someone asked for before signing in, opened once they are in.
   let wanted = null;
   function takeWanted(guest) {
@@ -348,6 +349,8 @@
     keepChoice = false;
     listState.q = '';
     listState.f = 'all';
+    productState.q = '';
+    productState.sys = '';
     peopleState.f = 'pending';
     viewerTab = 'boq';
     tray.replaceChildren();
@@ -974,6 +977,8 @@
         }
         msg.replaceChildren(el('p', { class: 'ok', role: 'status', text: t('pf_saved') }));
         statusSlot.replaceChildren(positionStatus(user.profile) || '');
+        document.querySelectorAll('a.who-name').forEach((a) => { a.textContent = displayName(); });
+        mobile.value = phone;
       } catch (err) {
         msg.replaceChildren(errorBox(err));
       } finally {
@@ -1003,7 +1008,7 @@
         mustAccept
           ? el('div', { class: 'accept' }, accept,
               el('label', { for: 'pf-accept' }, tn('pf_accept', { terms: el('a', { href: '#/terms', target: '_blank', rel: 'noopener', text: t('pf_terms_link') }) })))
-          : el('p', { class: 'hint', text: t('pf_accepted_on', { date: fmtDate(p.acceptedOn) }) })),
+          : p.acceptedOn ? el('p', { class: 'hint', text: t('pf_accepted_on', { date: fmtDate(p.acceptedOn) }) }) : null),
       el('div', { class: 'send-row' }, saveBtn),
       msg);
 
@@ -1290,6 +1295,7 @@
       for (const m of raw) if (!bad.includes(m) && !d.team.includes(m) && m !== user.email) d.team.push(m);
       teamInput.value = bad.join(', ');
       if (bad.length) teamMsg.replaceChildren(errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') }))));
+      if (raw.includes(user.email)) teamMsg.append(el('p', { class: 'hint', role: 'status', text: t('np_team_self') }));
       drawTeam();
       return bad;
     }
@@ -1328,6 +1334,7 @@
         const errs = problemBox(t('before_next'), problems);
         outMsg.replaceChildren(errs);
         flagFields(body, bad, errs);
+        problems.fields = bad;
         return problems;
       }
       flagFields(body, []);
@@ -1364,8 +1371,20 @@
     // Anything typed but not yet added is added when moving on.
     return () => {
       const problems = [];
-      if (teamInput.value.trim() && addTeam().length) problems.push(t('p_team', { d: DOMAIN, list: teamInput.value }));
-      if (oEmail.value.trim()) problems.push(...addOut());
+      problems.fields = [];
+      if (teamInput.value.trim() && addTeam().length) {
+        teamMsg.replaceChildren();
+        problems.push(t('p_team', { d: DOMAIN, list: teamInput.value }));
+        problems.fields.push(teamInput);
+      }
+      if (oEmail.value.trim()) {
+        const out = addOut();
+        if (out.length) {
+          outMsg.replaceChildren();
+          problems.push(...out);
+          problems.fields.push(...out.fields);
+        }
+      }
       return problems;
     };
   }
@@ -1614,7 +1633,13 @@
         open ? issueBlock(j, drawJob) : null,
         j.issues.length ? issuesList(j) : null,
         teamBlock(j, drawJob),
-        sharesBlock(j, (list) => { shares = list; job.shares = list; drawJob(job); }),
+        sharesBlock(j, async (list) => {
+          shares = list;
+          job.shares = list;
+          let fresh = job;
+          try { fresh = await api.getJob(j.id); } catch (e) { /* the new list alone still shows */ }
+          drawJob(fresh);
+        }),
         accessBlock(j),
         activityBlock(j)));
       if (!note) {
@@ -1853,6 +1878,7 @@
         for (const m of raw) if (!bad.includes(m) && !list.includes(m) && m !== j.sentBy) list.push(m);
         input.value = bad.join(', ');
         if (bad.length) msg.replaceChildren(errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') }))));
+        if (raw.includes(j.sentBy)) msg.append(el('p', { class: 'hint', role: 'status', text: t('team_owner', { email: j.sentBy }) }));
         draw();
         return bad.length === 0;
       }
@@ -1963,8 +1989,9 @@
       const bad = [];
       if (!A.isEmail(addr)) { problems.push(t('p_email', { list: addr || '...' })); bad.push(email); }
       else if (A.companyEmail(addr)) { problems.push(t('p_outside_company', { list: addr })); bad.push(email); }
-      if (!Object.values(want).some(Boolean)) { problems.push(t('p_outside_parts', { email: addr })); bad.push(parts[0].box); }
-      if (!(until.value >= addDays(today(), 1) && until.value <= addDays(today(), cfg.shareMaxDays))) { problems.push(t('p_until', { email: addr, max: L.days(cfg.shareMaxDays) })); bad.push(until); }
+      const who = A.isEmail(addr) ? addr : t('p_them');
+      if (!Object.values(want).some(Boolean)) { problems.push(t('p_outside_parts', { email: who })); bad.push(parts[0].box); }
+      if (!(until.value >= addDays(today(), 1) && until.value <= addDays(today(), cfg.shareMaxDays))) { problems.push(t('p_until', { email: who, max: L.days(cfg.shareMaxDays) })); bad.push(until); }
       const errs = problems.length ? problemBox(t('before_next'), problems) : null;
       if (errs) msg.replaceChildren(errs);
       flagFields(e.target, bad, errs);
@@ -2006,6 +2033,12 @@
   // images of a version, are said in the page's language.
   function axDetail(detail) {
     const d = detail.replace(/^(zip|file|input|page) /, '');
+    // Details the log writes in words are said in the page's language: the files in a sent project, and
+    // whether a deleted project had been confirmed (the backend writes "unconfirmed", the demo "not confirmed").
+    const count = d.match(/^(\d+) files$/);
+    if (count) return [el('span', { class: 'muted', text: count[1] === '1' ? t('ax_file_one') : t('ax_files', { n: count[1] }) })];
+    if (d === 'confirmed') return [el('span', { class: 'muted', text: t('ax_was_confirmed') })];
+    if (d === 'unconfirmed' || d === 'not confirmed') return [el('span', { class: 'muted', text: t('ax_not_confirmed') })];
     const from = d.match(/^(.*) from byte (\d+)$/);
     const pages = d.match(/^(V\d+) pages$/);
     const name = from ? from[1] : pages ? pages[1] : d;
@@ -2179,7 +2212,7 @@
       count.textContent = t('vw_rows', { n: shown.length });
       wrap.replaceChildren(el('table', { class: 'boq' },
         cap ? el('caption', { dir: 'auto', text: cap }) : null,
-        head >= 0 ? el('thead', null, el('tr', null, rows[head].map((c) => el('th', { scope: 'col', dir: 'auto', text: c })))) : null,
+        head >= 0 ? el('thead', null, el('tr', null, rows[head].map((c, i) => el('th', { scope: 'col', class: endCols[i] ? 'n' : null, dir: 'auto', text: c })))) : null,
         el('tbody', null, shown.map((r) => {
           const filled = r.filter((c) => String(c).trim()).length;
           return el('tr', { class: filled <= 2 && !r.some((c, i) => i > 0 && numeric(c)) ? 'sec' : null },
@@ -2478,8 +2511,8 @@
 
   function drawProducts(slot, data) {
     const list = data.products;
-    const q = el('input', { type: 'search', id: 'pd-q', dir: 'auto', placeholder: t('pd_search'), 'aria-label': t('pd_search') });
-    const sys = el('select', { id: 'pd-sys' }, el('option', { value: '', text: t('pd_all') }), cfg.scopes.map((s) => el('option', { value: s, text: L.scope(s) })));
+    const q = el('input', { type: 'search', id: 'pd-q', dir: 'auto', value: productState.q, placeholder: t('pd_search'), 'aria-label': t('pd_search') });
+    const sys = el('select', { id: 'pd-sys' }, el('option', { value: '', text: t('pd_all') }), cfg.scopes.map((s) => el('option', { value: s, selected: s === productState.sys, text: L.scope(s) })));
     const count = el('p', { class: 'count', 'aria-live': 'polite' });
     const tableSlot = el('div');
     const formSlot = el('div');
@@ -2491,6 +2524,8 @@
     }
 
     function draw() {
+      productState.q = q.value;
+      productState.sys = sys.value;
       const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const found = list.filter((p) => (!sys.value || p.system === sys.value)
         && words.every((w) => (p.maker + ' ' + p.model + ' ' + p.name + ' ' + p.category).toLowerCase().includes(w)))
@@ -2601,7 +2636,7 @@
       ready = [];
       const seen = new Set();
       rows.slice(1).forEach((r, i) => {
-        const raw = { row: i + 2 };
+        const raw = { row: r.n || i + 2 };
         for (const k of Object.keys(COLS)) raw[k] = col[k] >= 0 ? String(r[col[k]] == null ? '' : r[col[k]]) : '';
         const c = A.cleanProduct(raw);
         if (c.error) { problems.push({ row: raw.row, why: c.error }); return; }
@@ -2625,6 +2660,9 @@
           const r = await api.importProducts(ready, m, (a, b) => progress.set(a, b, t('pd_importing', { a, b })));
           progress.done();
           const products = (await api.listProducts()).products;
+          // The whole list shows after an import, so a search from before cannot hide the rows just imported.
+          productState.q = '';
+          productState.sys = '';
           refresh(products);
           const out = document.getElementById('imp-result');
           if (out) {
@@ -2706,10 +2744,10 @@
       else if (c === sep) { row.push(cell); cell = ''; }
       else if (c === '\n' || c === '\r') {
         if (c === '\r' && text[i + 1] === '\n') i++;
-        row.push(cell); rows.push(row); row = []; cell = '';
+        row.push(cell); row.n = rows.length + 1; rows.push(row); row = []; cell = '';
       } else cell += c;
     }
-    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    if (cell !== '' || row.length) { row.push(cell); row.n = rows.length + 1; rows.push(row); }
     return rows;
   }
 
@@ -2778,7 +2816,10 @@
         else value = v ? v.textContent : '';
         out[colIndex(c.getAttribute('r') || '')] = value;
       }
-      rows.push(Array.from(out, (x) => (x == null ? '' : x)));
+      const row = Array.from(out, (x) => (x == null ? '' : x));
+      // The sheet's own row number, so problems name the row staff see in Excel even after skipped rows.
+      row.n = Number(r.getAttribute('r')) || rows.length + 1;
+      rows.push(row);
     }
     return rows;
   }

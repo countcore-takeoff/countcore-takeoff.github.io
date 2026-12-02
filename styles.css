@@ -992,6 +992,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   border-bottom: 1.5px solid var(--rule-strong); white-space: nowrap;
 }
 .boq td.n { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.boq th.n { text-align: end; }
 .boq tr.sec td { font-weight: 650; background: var(--page); }
 
 .pg-nav, .pg-zoom { display: flex; align-items: center; gap: 6px; }

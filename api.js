@@ -496,13 +496,14 @@
           if (!had) {
             db.profiles[user.email] = {
               name: user.name || 'Demo user', position: 'presales-engineer', dept: 'Presales', mobile: '', office: '',
-              emailUpdates: 'all', termsVersion: cfg.termsVersion, savedOn: now(), title: '',
+              emailUpdates: 'all', termsVersion: cfg.termsVersion, acceptedOn: now(), savedOn: now(), title: '',
               approved: '', approvedDept: '', approvedBy: '', approvedOn: '', positionNote: ''
             };
             db.peopleLog.push({ at: now(), by: user.email, person: user.email, action: 'position requested' });
             commit();
-          } else if (had.termsVersion !== cfg.termsVersion) {
+          } else if (had.termsVersion !== cfg.termsVersion || !had.acceptedOn) {
             had.termsVersion = cfg.termsVersion;
+            had.acceptedOn = had.acceptedOn || now();
             commit();
           }
         }
