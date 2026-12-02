@@ -17,8 +17,17 @@
     if (tg) return '.toggles > :nth-child(' + (Array.prototype.indexOf.call(tg.children, a.closest('.toggles > *')) + 1) + ')';
     return '#main';
   }
+  // The last control the keyboard was on. A button that disables itself while it works, or a control that is
+  // removed, drops the focus to the page body; the redraw that follows then starts from this one instead.
+  let lastIn = null;
+  root.addEventListener('focusin', (e) => { lastIn = e.target; });
+  function focusNow() {
+    const a = document.activeElement;
+    if ((!a || a === document.body) && lastIn && (lastIn.disabled || !lastIn.isConnected)) return lastIn.isConnected ? focusKey(lastIn) : '#main';
+    return focusKey(a);
+  }
   function mount(node) {
-    const key = moved ? '#main' : focusKey(document.activeElement);
+    const key = moved ? '#main' : focusNow();
     moved = false;
     root.replaceChildren(node);
     if (!key) return;
@@ -194,7 +203,8 @@
       c.setAttribute('aria-invalid', 'true');
       c.setAttribute('aria-describedby', ((c.getAttribute('aria-describedby') || '') + ' ' + box.id).trim());
     });
-    list[0].focus();
+    const first = list[0].matches('fieldset') ? list[0].querySelector('input:checked, input') : list[0];
+    if (first) first.focus();
   }
   const revMark = (n) => el('span', { class: 'rev', dir: 'ltr', text: 'V' + n });
   const caution = (key) => el('p', { class: 'caution', text: t(key || 'v_caution') });
@@ -238,11 +248,20 @@
   // person was on another page go there too.
   const tray = el('div', { class: 'tray', role: 'status', hidden: true });
   document.body.append(tray);
-  let trayJobs = 0;
+  // Takes a line off the corner panel. If its button had the keyboard, the keyboard goes to the next line's
+  // button, or to the start of the content when it was the last line.
+  function trayRemove(line) {
+    const had = line.contains(document.activeElement);
+    const next = line.nextElementSibling || line.previousElementSibling;
+    line.remove();
+    if (!tray.children.length) tray.hidden = true;
+    if (!had) return;
+    const to = (next && next.querySelector('button')) || document.getElementById('main');
+    if (to) to.focus({ preventScroll: true });
+  }
   async function download(name, fetchBlob) {
     // Tied to the session that asked for it: a file that arrives after sign-out is dropped, not saved.
     const mine = api;
-    trayJobs++;
     const line = el('p', { class: 'tray-line' }, tn('downloading', { name, a: '0 B', b: '' }));
     tray.append(line);
     tray.hidden = false;
@@ -253,10 +272,9 @@
     } catch (err) {
       if (api !== mine) { line.remove(); return; }
       line.replaceChildren(el('span', { text: errText(err) }), ' ',
-        el('button', { type: 'button', class: 'link', text: t('remove'), onclick: () => { line.remove(); if (!tray.children.length) tray.hidden = true; } }));
+        el('button', { type: 'button', class: 'link', text: t('remove'), onclick: () => trayRemove(line) }));
       line.classList.add('tray-error');
     } finally {
-      trayJobs--;
       if (!tray.children.length) tray.hidden = true;
     }
   }
@@ -264,7 +282,7 @@
   // they close it.
   function trayNote(kids, error) {
     const line = el('p', { class: 'tray-line' + (error ? ' tray-error' : '') }, kids, ' ',
-      el('button', { type: 'button', class: 'link', text: t('dismiss'), onclick: () => { line.remove(); if (!tray.children.length) tray.hidden = true; } }));
+      el('button', { type: 'button', class: 'link', text: t('dismiss'), onclick: () => trayRemove(line) }));
     tray.append(line);
     tray.hidden = false;
   }
@@ -364,6 +382,7 @@
     forgetPages();
     if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
     user = null;
+    if (api && api.retire) api.retire();
     api = null;
     productCache = null;
     draft = null;
@@ -1156,8 +1175,11 @@
   }
 
   async function loadProducts() {
-    if (!productCache) productCache = await api.listProducts();
-    return productCache;
+    if (productCache) return productCache;
+    const mine = api;
+    const data = await mine.listProducts();
+    if (api === mine) productCache = data;
+    return data;
   }
 
   function renderNew() {
@@ -1271,7 +1293,7 @@
         // Shown on the form, wherever it is drawn now. Someone on another page also gets a note in the corner.
         d.sendError = err;
         if (draft === d && route() === '/new') renderNew();
-        else trayNote(t('send_failed_away', { project: d.project.trim() }), true);
+        else trayNote(tn('send_failed_away', { project: d.project.trim(), link: el('a', { href: '#/new', text: t('np_title') }) }), true);
         return;
       }
       if (api !== mine) return;
@@ -1279,6 +1301,7 @@
       const failed = [];
       const drawingNames = job.files.filter((f) => f.kind !== 'document').map((f) => f.name);
       for (const o of d.outside) {
+        if (api !== mine) return;
         const parts = { input: o.parts.input ? drawingNames : [], boq: o.parts.boq, drawings: o.parts.drawings, zip: o.parts.zip };
         try {
           await mine.createShare({ id: job.id, email: o.email, follow: parts.boq || parts.drawings || parts.zip, v: 0, parts, expires: o.until, note: '', lang: L.lang });
@@ -1300,7 +1323,8 @@
           failed.map(([email, why]) => el('p', { class: 'warn-line', text: t('sent_share_failed', { email, why }) })));
         location.hash = '#/job/' + job.id;
       } else {
-        trayNote(tn('sent_ok', { link: el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project })) }));
+        trayNote([tn('sent_ok', { link: el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project })) }),
+          shared.length ? [' ', t('sent_shares', { list: listJoin(shared) })] : null]);
         failed.forEach(([email, why]) => trayNote(t('sent_share_failed', { email, why }), true));
       }
     }
@@ -1364,7 +1388,8 @@
     function addOut() {
       outMsg.replaceChildren();
       const email = oEmail.value.trim().toLowerCase();
-      if (!email) { flagFields(body, []); return []; }
+      const outPart = oEmail.closest('.np-part') || body;
+      if (!email) { flagFields(outPart, []); return []; }
       const problems = [];
       const bad = [];
       const parts = {};
@@ -1376,11 +1401,11 @@
       if (problems.length) {
         const errs = problemBox(t('before_next'), problems);
         outMsg.replaceChildren(errs);
-        flagFields(body, bad, errs);
+        flagFields(outPart, bad, errs);
         problems.fields = bad;
         return problems;
       }
-      flagFields(body, []);
+      flagFields(outPart, []);
       d.outside = d.outside.filter((o) => o.email !== email).concat([{ email, parts, until: oUntil.value }]);
       oEmail.value = '';
       drawOut();
@@ -1492,8 +1517,8 @@
       el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { arr.splice(arr.indexOf(f), 1); draw(); } }));
     // Two questions about the set. Both need an answer before the next step.
     function choice(name, key, options, onPick) {
-      return el('fieldset', { class: 'radios ask', id: 'np-' + name },
-        el('legend', { text: t(key) }),
+      return el('fieldset', { class: 'radios ask', id: 'np-' + name, role: 'radiogroup', 'aria-labelledby': 'np-' + name + '-l' },
+        el('legend', { id: 'np-' + name + '-l', text: t(key) }),
         options.map((o) => {
           const r = el('input', { type: 'radio', name: 'np-' + name, value: o, checked: d[name] === o });
           r.addEventListener('change', () => { d[name] = o; onPick(); });
@@ -1541,8 +1566,8 @@
       const problems = [];
       problems.fields = [];
       if (!d.drawings.length) { problems.push(t('p_files')); problems.fields.push(input); }
-      if (!d.legend) { problems.push(t('p_legend')); problems.fields.push(legendAsk.querySelector('input')); }
-      if (!d.rfp) { problems.push(t('p_rfp')); problems.fields.push(rfpAsk.querySelector('input')); }
+      if (!d.legend) { problems.push(t('p_legend')); problems.fields.push(legendAsk); }
+      if (!d.rfp) { problems.push(t('p_rfp')); problems.fields.push(rfpAsk); }
       return problems;
     };
   }
@@ -1675,7 +1700,6 @@
       setTitle(j.id + ' ' + j.project);
       const open = j.versions.length && j.status !== 'confirmed' && j.status !== 'checking';
       if (firstNote) { flash = firstNote; firstNote = null; }
-      const note = flash;
       mount(shell('projects',
         backLink(),
         titleBlock(j),
@@ -1690,15 +1714,24 @@
         open ? issueBlock(j, drawJob) : null,
         j.issues.length ? issuesList(j) : null,
         teamBlock(j, drawJob),
-        sharesBlock(j, (list) => {
+        sharesBlock(j, (next) => {
+          // A revoke answers with the whole list; a new share is added to the list as it is now, so two share
+          // actions that overlap cannot drop or double a row.
+          const list = typeof next === 'function' ? next(shares) : next;
           shares = list;
           job.shares = list;
           drawJob(job);
+          if (!live()) return;
           // The project is read again in the background so Activity shows the share. Only that section is
-          // replaced, and only if nothing else redrew the page in the meantime.
+          // replaced, and only if nothing else redrew the page in the meantime. If the list on the server differs
+          // from the one shown, the page is drawn again from the server's.
           const at = draws;
-          api.getJob(j.id).then((fresh) => {
-            if (!live() || draws !== at || !fresh.activity) return;
+          const mine = api;
+          mine.getJob(j.id).then((fresh) => {
+            if (api !== mine || !live() || draws !== at) return;
+            const sig = (l) => JSON.stringify((l || []).map((s) => [s.id, !!s.active]));
+            if (fresh.shares && sig(fresh.shares) !== sig(shares)) { drawJob(fresh); return; }
+            if (!fresh.activity) return;
             job.activity = fresh.activity;
             const old = document.querySelector('#main section[aria-labelledby="a-h"]');
             if (old) old.replaceWith(activityBlock(job));
@@ -1993,7 +2026,11 @@
   // Names and approved positions of staff, for picking collaborators. Asked for once per sign-in.
   async function loadDirectory() {
     if (!directory && api.staffDirectory) {
-      try { directory = await api.staffDirectory(); } catch (err) { directory = []; }
+      const mine = api;
+      let list;
+      try { list = await mine.staffDirectory(); } catch (err) { list = []; }
+      if (api !== mine) return list;
+      directory = list;
     }
     return directory || [];
   }
@@ -2087,7 +2124,7 @@
       try {
         const s = await api.createShare(body);
         say(t('sh_made', { email: addr }));
-        update((j.shares || []).concat([s]));
+        update((cur) => cur.filter((x) => x.id !== s.id).concat([s]));
       } catch (err) {
         msg.replaceChildren(errorBox(err));
         btn.disabled = false;

@@ -391,7 +391,10 @@
 
   function demoApi(user) {
     let db = loadDb();
-    const commit = () => saveDb(db);
+    // After sign-out this copy of the store is out of date: anything still finishing does not write it back over
+    // what the next session has done.
+    let retired = false;
+    const commit = () => { if (!retired) saveDb(db); };
     const now = () => new Date().toISOString();
     const canSee = (j) => user.reviewer || j.sentBy === user.email || j.team.includes(user.email);
     const find = (id) => {
@@ -848,14 +851,16 @@
       },
 
       // Resets the example projects. The details you entered stay.
-      reset() { const profiles = db.profiles; db = seed(); db.profiles = profiles || {}; commit(); }
+      reset() { const profiles = db.profiles; db = seed(); db.profiles = profiles || {}; commit(); },
+      retire() { retired = true; }
     };
   }
 
   // Demo mode: someone outside the company signed in with a code.
   function demoGuestApi(user) {
     const db = loadDb();
-    const commit = () => saveDb(db);
+    let retired = false;
+    const commit = () => { if (!retired) saveDb(db); };
     const active = () => db.shares.filter((s) => s.email === user.email && !s.revoked && Date.parse(s.expires) > Date.now());
     const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
     function pick(shareId, any) {
@@ -868,6 +873,7 @@
     }
     return {
       mode: 'demo',
+      retire() { retired = true; },
       async me() { return wait(Object.assign({}, user, { profile: null })); },
       async signOutAll() { return wait({ ok: true }); },
       async listShared() {
