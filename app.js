@@ -293,7 +293,8 @@
     tray.append(line);
     tray.hidden = false;
   }
-  const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
+  // A file name that downloads the file. file-link keeps the name on paper, where other buttons are left out.
+  const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link file-link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
 
   function progressBar() {
     const bar = el('div', { class: 'progress-bar' });

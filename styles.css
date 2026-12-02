@@ -1237,3 +1237,38 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- print ---------- */
+
+/* Paper is white in both themes: the dark theme's light text prints faint or not at all, as browsers drop
+   backgrounds by default. Only the content prints, without the bars, buttons and form fields, and the BOQ
+   and page views print in full instead of the part that shows in their scroll box. */
+@media print {
+  html, html[data-theme] {
+    color-scheme: light;
+    --page: #ffffff; --sheet: #ffffff; --ink: #000000; --ink-2: #333333; --ink-3: #555555;
+    --rule: #bbbbbb; --rule-strong: #666666; --frame: #000000;
+    --accent: #000000; --accent-ink: #000000; --accent-dark: #000000; --accent-wash: transparent; --accent-line: #888888;
+    --amber: #000000; --amber-line: #888888; --amber-wash: transparent; --amber-rule: #888888;
+    --red: #b42318; --red-wash: transparent; --grey-wash: transparent; --row-hover: transparent;
+    --header: #ffffff; --header-text: #000000; --header-dim: #333333; --header-rule: #bbbbbb;
+    --markup: #c92f26; --on-markup: #ffffff; --placeholder: #888888; --demo-text: #000000;
+    --grid: transparent; --shadow: transparent;
+  }
+  html[data-theme=dark] .on-light { display: block !important; }
+  html[data-theme=dark] .on-dark { display: none !important; }
+  body { background: #ffffff; }
+  .skip, .progress, .top .nav, .top .who, .demo, .svc, .foot, .tray, .to-top, .upload-progress, .back,
+  button:not(.file-link), .btn, input, select, textarea, .date-send, .filters, .vw-filter, .pg-nav, .pg-zoom, .send-row, .add-row,
+  .np-actions, .hero-stage, section[aria-labelledby="i-h"], section[aria-labelledby="r-h"], .block-review, .share-form,
+  .team-edit, .pd-form, form.np, .guest-form, .agree, .details-form { display: none !important; }
+  .top { position: static; border-bottom: 1px solid #000000; }
+  .file-link { text-decoration: none; color: var(--ink); }
+  .boq-wrap, .pg-view, .table-scroll, .imp-table { max-height: none !important; overflow: visible !important; }
+  .boq th, .boq thead th { position: static; }
+  .pg-view img { width: 100% !important; height: auto; }
+  .rv { opacity: 1 !important; transform: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  tr, li, .tb-cell { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+}
