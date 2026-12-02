@@ -210,7 +210,12 @@
       const y = window.scrollY;
       const room = document.documentElement.scrollHeight - window.innerHeight;
       const bar = document.querySelector('.top');
-      if (bar) bar.classList.toggle('scrolled', y > 24);
+      // On past 40 px, off again under 8 px. The bar is 14 px shorter when on, so a page with little room to
+      // scroll cannot drop back under the line and start it switching back and forth.
+      if (bar) {
+        if (y > 40) bar.classList.add('scrolled');
+        else if (y < 8) bar.classList.remove('scrolled');
+      }
       const line = document.querySelector('.progress');
       if (line) line.style.setProperty('--p', room > 0 ? Math.min(1, y / room).toFixed(4) : '0');
       toTop.classList.toggle('show', y > window.innerHeight * 1.5);

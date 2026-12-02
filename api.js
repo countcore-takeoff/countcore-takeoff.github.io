@@ -16,7 +16,17 @@
   }
   const wait = (v, ms) => new Promise((r) => setTimeout(() => r(v === undefined ? v : clone(v)), ms || 120));
   const iso = (t) => new Date(t).toISOString();
-  const endOfDay = (ymd) => new Date(ymd + 'T23:59:59').toISOString();
+  // The last second of a day in the company's time zone, as the backend stores a share's end.
+  function endOfDay(ymd) {
+    const guess = Date.parse(ymd + 'T23:59:59Z');
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: cfg.timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date(guess));
+    const get = (k) => parts.find((p) => p.type === k).value;
+    const wall = Date.parse(get('year') + '-' + get('month') + '-' + get('day') + 'T' + get('hour') + ':' + get('minute') + ':' + get('second') + 'Z');
+    return new Date(guess - (wall - guess)).toISOString();
+  }
   const todayIso = () => {
     const d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');

@@ -105,6 +105,9 @@
   const fmtDate = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   const fmtShort = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short' }) : '');
   const fmtTime = (s) => new Date(s).toLocaleString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // A share ends at the last second of its day in the company's time zone. Printed in that zone, it reads as the
+  // day that was picked wherever the reader is.
+  const fmtEnd = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: cfg.timeZone || undefined }) : '');
   const fmtDay = (ymd) => (ymd ? new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   const fmtWeekday = (ymd) => new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
   function fmtSize(n) {
@@ -359,9 +362,10 @@
     directory = null;
   }
   function signOut() {
+    const home = user && user.guest ? '/shared' : '/';
     endSession();
     wanted = null;
-    if (route() !== '/') location.hash = '#/';
+    if (route() !== home) location.hash = '#' + home;
     else render();
   }
   function showSignInError(err, guest) {
@@ -1819,13 +1823,19 @@
   function issueBlock(j, redraw) {
     const files = [];
     const text = el('textarea', { id: 'issue-text', rows: '4', required: true, dir: 'auto', maxlength: '4000' });
-    const fileInput = el('input', { type: 'file', id: 'issue-files', multiple: true });
+    const fileInput = el('input', { type: 'file', id: 'issue-files', multiple: true, accept: cfg.issueFiles, 'aria-describedby': 'issue-files-hint' });
+    const fileMsg = el('div');
     const list = el('ul', { class: 'files' });
     const msg = el('div');
     const date = dateGivenField('i-date');
     const btn = el('button', { class: 'btn btn-quiet', type: 'submit', text: t('i_send') });
     fileInput.addEventListener('change', () => {
-      for (const f of fileInput.files) if (!files.some((x) => x.name === f.name)) files.push(f);
+      const refused = [];
+      for (const f of fileInput.files) {
+        if (!accepts(cfg.issueFiles, f.name)) refused.push(f.name);
+        else if (!files.some((x) => x.name === f.name)) files.push(f);
+      }
+      fileMsg.replaceChildren(refused.length ? errorBox(new Error(t('p_type', { list: refused.join(', ') }))) : '');
       fileInput.value = '';
       list.replaceChildren(...files.map((f, i) => el('li', null, el('span', { class: 'f-name', dir: 'auto', text: f.name }), el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
         el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { files.splice(i, 1); fileInput.dispatchEvent(new Event('change')); } }))));
@@ -1838,7 +1848,8 @@
       try { redraw(await api.reportIssue(j.id, text.value.trim(), files, date.box.value)); say(t('i_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
     el('div', { class: 'field' }, el('label', { for: 'issue-text', text: t('i_what') }), text, el('p', { class: 'hint', text: t('i_hint') })),
-    el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }), fileInput, list),
+    el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }), fileInput,
+      el('p', { class: 'hint', id: 'issue-files-hint', text: t('i_types', { list: cfg.issueFiles.split(',').map((x) => x.slice(1).toUpperCase()).join(' ') }) }), fileMsg, list),
     el('div', { class: 'date-send' }, date.node, btn), msg);
     return el('section', { class: 'block', 'aria-labelledby': 'i-h' }, el('h2', { id: 'i-h', text: t('i_title') }), form);
   }
@@ -1944,7 +1955,7 @@
   function shareState(s) {
     if (s.revoked) return t('sh_state_ended', { date: fmtShort(s.revoked) });
     if (!s.active) return t('sh_state_ran_out', { date: fmtShort(s.expires) });
-    return t('sh_state_on', { date: fmtDate(s.expires) });
+    return t('sh_state_on', { date: fmtEnd(s.expires) });
   }
 
   function sharesBlock(j, update) {
@@ -2398,7 +2409,7 @@
       const hasVersionParts = s.parts.boq || s.parts.drawings || s.parts.zip || s.parts.files.length;
       const head = [
         el('h2', { dir: 'auto', text: s.project }),
-        el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtDate(s.expires) })),
+        el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtEnd(s.expires) })),
         s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null
       ];
       if (!s.accepted) return el('section', { class: 'guest-share', 'aria-label': s.project }, head, agreeBox(s, renderGuestList));
@@ -2977,6 +2988,7 @@
         draw();
       }
     } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); }
+    if (!live() || !user) return;
     function recTable(recs) {
       const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_confirmed', 'col_deleted', 'col_summary'];
       return el('table', { class: 'register' },

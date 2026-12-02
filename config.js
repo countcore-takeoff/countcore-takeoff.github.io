@@ -24,6 +24,9 @@ window.APP_CONFIG = {
   guestRememberDays: 7,
   shareMaxDays: 90,
   shareDefaultDays: 30,
+  // The company's time zone. A share ends at the end of its last day here, and that day is printed in this
+  // zone so everyone reads the day that was picked.
+  timeZone: 'Asia/Riyadh',
   // Used by demo mode only. In live mode the backend sends its own values.
   workerStaleHours: 2,
   queueDaysPerProject: 2,
@@ -127,5 +130,7 @@ window.APP_CONFIG = {
   },
 
   drawingFiles: '.zip,.pdf,.dwg,.dxf,.xls,.xlsx',
-  documentFiles: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.pptx'
+  documentFiles: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.pptx',
+  // Files that can go with a reported issue (SETTINGS.issueTypes in the backend).
+  issueFiles: '.zip,.pdf,.dwg,.dxf,.xls,.xlsx,.png,.jpg,.jpeg,.docx,.txt,.csv'
 };
