@@ -124,7 +124,12 @@
   }
 
   // Latin runs (emails, project numbers, file names) keep their own direction inside Arabic text.
-  const ltr = (text) => el('span', { dir: 'ltr', text });
+  // An address may break after its @ when the space is narrow, rather than at whatever letter reaches the edge.
+  const ltr = (text) => {
+    const s = text == null ? '' : String(text);
+    const at = s.indexOf('@');
+    return at > 0 && at < s.length - 1 ? el('span', { dir: 'ltr' }, s.slice(0, at + 1), el('wbr'), s.slice(at + 1)) : el('span', { dir: 'ltr', text });
+  };
 
   // A sentence with values dropped in. Each value is isolated so mixed scripts read correctly.
   function tpl(raw, params) {
@@ -1828,7 +1833,8 @@
     const docs = j.files.filter((f) => f.kind === 'document');
     return el('section', { class: 'titleblock', 'aria-label': t('tb_label') },
       el('div', { class: 'tb-head' },
-        el('h1', { class: 'tb-project', dir: 'auto', text: j.project }),
+        // The name is isolated inside the heading, so in Arabic an English name still lines up with the page.
+        el('h1', { class: 'tb-project' }, el('bdi', { text: j.project })),
         el('div', { class: 'tb-no' }, el('span', { class: 'tb-label', text: t('tb_no') }), el('span', { class: 'tb-id', dir: 'ltr', text: j.id }))),
       el('div', { class: 'tb-grid' },
         cell(t('tb_client'), j.client ? el('bdi', { text: j.client }) : null),
@@ -2367,7 +2373,7 @@
       el('header', { class: 'vw-head' },
         el('h1', { id: 'vw-h' }, el('bdi', { text: o.project }), ' ', revMark(d.v)),
         el('p', { class: 'vw-meta' }, o.id ? ltr(o.id) : null, o.id ? ', ' : null, t('v_issued') + ' ' + fmtDate(d.issuedOn)),
-        d.note ? el('p', { class: 'vw-note', dir: 'auto', text: d.note }) : null),
+        d.note ? el('p', { class: 'vw-note' }, el('bdi', { text: d.note })) : null),
       caution(),
       el('div', { class: 'vw-tabs', role: 'tablist', 'aria-label': t('vw_title', { n: d.v }) }, tabBtns),
       panel);
@@ -2593,7 +2599,7 @@
     if (!list.length) { slot.replaceChildren(el('p', { class: 'empty', text: t('g_none') })); return; }
     slot.replaceChildren(caution('g_caution'), ...list.map((s) => {
       const head = [
-        el('h2', { dir: 'auto', text: s.project }),
+        el('h2', null, el('bdi', { text: s.project })),
         el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtEnd(s.expires) })),
         s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null
       ];
@@ -2666,7 +2672,7 @@
       if (first && !first.accepted) {
         if (!live()) return;
         mount(shell('shared', back(), el('section', { class: 'guest-share', 'aria-labelledby': 'gv-h' },
-          el('h1', { id: 'gv-h', dir: 'auto', text: first.project }), agreeBox(first, () => renderGuestView(shareId)))));
+          el('h1', { id: 'gv-h' }, el('bdi', { text: first.project })), agreeBox(first, () => renderGuestView(shareId)))));
         return;
       }
       // Nothing released yet, or only files to download: the share is shown as on the list, not as an error.
@@ -2674,7 +2680,7 @@
         if (!live()) return;
         setTitle(first.project);
         mount(shell('shared', back(), el('section', { class: 'guest-share', 'aria-labelledby': 'gv-h' },
-          el('h1', { id: 'gv-h', dir: 'auto', text: first.project }), ...guestShareBody(first))));
+          el('h1', { id: 'gv-h' }, el('bdi', { text: first.project })), ...guestShareBody(first))));
         return;
       }
       data = await api.viewShared(shareId);
@@ -2753,17 +2759,19 @@
             data.canEdit ? el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: t('pd_edit') })) : null)),
           el('tbody', null, shown.map((p) => el('tr', null,
             el('td', { 'data-label': t('pd_col_system'), text: L.scope(p.system) }),
-            el('td', { 'data-label': t('pd_col_category'), dir: 'auto', text: p.category }),
-            el('td', { 'data-label': t('pd_col_maker'), dir: 'auto', text: p.maker }),
+            // The value is isolated rather than the cell turned, so on phones the label stays on the page's side.
+            el('td', { 'data-label': t('pd_col_category') }, el('bdi', { text: p.category })),
+            el('td', { 'data-label': t('pd_col_maker') }, el('bdi', { text: p.maker })),
             el('td', { 'data-label': t('pd_col_model'), class: 'pd-model' }, ltr(p.model)),
-            el('td', { 'data-label': t('pd_col_name'), dir: 'auto', text: p.name }),
+            el('td', { 'data-label': t('pd_col_name') }, el('bdi', { text: p.name })),
             el('td', { 'data-label': t('pd_col_pref') }, p.preferred ? el('span', { class: 'tag tag-done', text: t('pd_pref_yes') }) : ''),
-            data.canEdit ? el('td', { class: 'v-actions' },
+            // The two actions stack when the table is short of width, so the column does not push Delete off the edge.
+            data.canEdit ? el('td', { class: 'v-actions' }, el('span', { class: 'acts' },
               el('button', { type: 'button', class: 'link', text: t('pd_edit'), onclick: () => editForm(p) }),
               el('button', { type: 'button', class: 'link link-danger', text: t('pd_delete'), onclick: async () => {
                 if (!confirm(t('pd_delete_q', { name: p.maker + ' ' + p.model }))) return;
                 try { refresh(await api.deleteProducts([p.id])); say(t('pd_deleted')); } catch (err) { msg.replaceChildren(errorBox(err)); }
-              } })) : null))))),
+              } }))) : null))))),
         found.length > PD_SHOW ? el('p', { class: 'hint', text: t('pd_more', { n: PD_SHOW }) }) : null)
         : el('p', { class: 'empty', text: list.length ? t('no_match') : t('pd_none') }));
     }

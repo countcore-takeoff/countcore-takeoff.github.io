@@ -202,7 +202,9 @@ html[data-theme=dark] .on-dark { display: block !important; }
 }
 .top.scrolled .top-in { min-height: 58px; }
 .top.scrolled .nav a { padding-block: 17px 15px; }
-.nav-jump { justify-content: flex-end; }
+/* Pushed to the end with a margin, not justify-content: links that do not fit then overflow on the side the bar
+   can scroll to, and app.js sees it and gives them their own row. */
+.nav-jump > :first-child { margin-inline-start: auto; }
 .nav-signin {
   font: 500 15.5px/1 var(--sans); color: var(--header-text); background: none; cursor: pointer;
   border: 1px solid var(--header-rule); border-radius: 999px; padding: 9px 16px; transition: border-color .15s, background .15s;
@@ -214,6 +216,8 @@ html[data-theme=dark] .on-dark { display: block !important; }
 .who {
   display: flex; align-items: center; gap: 14px; margin-inline-start: auto;
   font-size: 14px; color: var(--header-dim);
+  /* Allowed to be narrower than its content, so a long address is cut short instead of pushing Sign out off the bar. */
+  min-width: 0;
 }
 .who-name { color: var(--header-text); text-decoration: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Sign out stays on one line; on the narrowest phones the name gives way instead. */
@@ -233,6 +237,7 @@ html[data-theme=dark] .on-dark { display: block !important; }
 @media (min-width: 721px) {
   .top-in.nav-row { padding-top: 12px; row-gap: 4px; }
   .top-in.nav-row .nav { order: 4; flex-basis: 100%; margin-inline-start: -12px; }
+  .top-in.nav-row .nav-jump > :first-child { margin-inline-start: 0; }
 }
 
 .demo { background: var(--amber-wash); border-bottom: 1px solid var(--amber-rule); }
@@ -746,6 +751,8 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
   border: 1.5px solid var(--ink); font-variant-numeric: tabular-nums;
 }
 .rev-cell { width: 80px; }
+/* On phones each cell is a grid, which would stretch the mark across the card. */
+.rev-cell .rev { justify-self: start; }
 .revs td:nth-child(2) { white-space: nowrap; }
 .dl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dl li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
@@ -977,6 +984,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .v-files .dl { margin-top: 8px; }
 .v-actions { text-align: end; white-space: nowrap; }
 .v-actions > * + * { margin-inline-start: 8px; }
+.v-actions .acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
+@media (min-width: 1000px) { .v-actions .acts { flex-wrap: nowrap; } }
 .revs .v-actions .btn { vertical-align: middle; }
 .date-send { display: flex; align-items: flex-start; gap: 14px 18px; flex-wrap: wrap; margin-top: 8px; }
 .date-send .field { margin-top: 0; flex: 0 1 260px; }
@@ -1072,6 +1081,9 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .products-page .lede { max-width: 72ch; }
 .table-scroll { overflow-x: auto; }
 .pd-table .pd-model { font-weight: 600; overflow-wrap: anywhere; }
+/* In the table a model code stays whole; split at its hyphen it reads as two codes. The table scrolls if it must. */
+@media (min-width: 721px) { .pd-table .pd-model { white-space: nowrap; overflow-wrap: normal; } }
+@media (min-width: 721px) and (max-width: 900px) { .pd-table th, .pd-table td { padding-inline: 8px; } }
 .pd-table td { font-size: 14.5px; }
 .pd-edit { margin-top: 18px; }
 .pd-form { background: var(--sheet); border: 2px solid var(--frame); padding: 16px 20px 20px; }
@@ -1121,7 +1133,9 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .grid3 .field:first-child { grid-column: span 2; }
   .spec-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .tb-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .tb-wide, .tb-span3 { grid-column: 1 / -1; }
+  .tb-wide { grid-column: 1 / -1; }
+  /* Status sits beside Needed by, so that row has no empty half. */
+  .tb-span3 { grid-column: auto; }
   .out-add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .out-add .out-parts { grid-column: 1 / -1; order: 2; }
   .out-add .field:nth-of-type(2) { order: 3; }
@@ -1192,7 +1206,11 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .register tr, .revs tr { display: block; background: var(--sheet); border: 1px solid var(--rule); margin-bottom: 10px; padding: 6px 0; }
   .register td, .revs td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; border: 0; padding: 5px 14px; }
   .register td::before, .revs td::before { content: attr(data-label); font: 500 13px/1.5 var(--sans); color: var(--ink-3); }
+  /* The desktop width cap would squeeze the value beside its label into a narrow strip. */
+  .shares td:nth-child(2) { max-width: none; }
   .register td > .sub { grid-column: 2; }
+  /* A value in the other script sits next to its label instead of at the far side of the card. */
+  .register td > [dir], .register td > bdi { justify-self: start; }
   .people td { grid-template-columns: 110px minmax(0, 1fr); gap: 2px 10px; }
   .row-ask td:first-child, html[dir=rtl] .row-ask td:first-child { box-shadow: none; }
   .row-ask { border-inline-start: 3px solid var(--amber-line) !important; }
