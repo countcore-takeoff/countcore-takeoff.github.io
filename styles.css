@@ -865,11 +865,14 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 .start-empty { background: var(--sheet); border: 1.5px dashed var(--rule-strong); padding: 28px 24px; }
 .start-empty p + p { margin-top: 8px; }
 .register .sub { display: block; color: var(--ink-3); font-size: 13.5px; margin-top: 2px; }
-/* In Arabic a name or address in Latin letters keeps to the right of its cell like the rest of the column, also
-   when it wraps; on its own it would take the left side. Number cells keep their own alignment. */
-html[dir=rtl] .register td:not(.n):not(.num) > bdi,
-html[dir=rtl] .register td:not(.n):not(.num) > [dir=ltr],
-html[dir=rtl] .register td:not(.n):not(.num) > [dir=auto] { text-align: right; }
+/* A name or address in the other script (Latin in Arabic, Arabic in English) keeps to the page's side of its cell
+   like the rest of the column, also when it wraps; on its own it would take its own script's side. Number cells
+   keep their own alignment. */
+html[dir=rtl] .register td:not(.n):not(.num) > :is(bdi, [dir]) { text-align: right; }
+html[dir=ltr] .register td:not(.n):not(.num) > :is(bdi, [dir]) { text-align: left; }
+/* The same for a bdi that is a block of its own elsewhere, such as the project name in the viewer's heading. */
+html[dir=rtl] bdi { text-align: right; }
+html[dir=ltr] bdi { text-align: left; }
 .row-off td { color: var(--ink-3); }
 .row-check td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
 html[dir=rtl] .row-check td:first-child { box-shadow: inset -3px 0 0 var(--ink); }
