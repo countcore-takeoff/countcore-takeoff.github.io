@@ -108,6 +108,9 @@
   // A share ends at the last second of its day in the company's time zone. Printed in that zone, it reads as the
   // day that was picked wherever the reader is.
   const fmtEnd = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: cfg.timeZone || undefined }) : '');
+  // The needed-by date is a day, kept as midnight UTC by the backend, so it is printed in UTC to stay that day
+  // for readers in any time zone.
+  const fmtDue = (s, year) => (s ? new Date(s).toLocaleDateString(L.locale(), year === false ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
   const fmtDay = (ymd) => (ymd ? new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   const fmtWeekday = (ymd) => new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
   function fmtSize(n) {
@@ -1119,7 +1122,7 @@
           j.client ? el('span', { class: 'sub', dir: 'auto', text: j.client }) : null),
         el('td', { 'data-label': t('col_sent_by') }, j.sentBy === user.email ? t('you') : ltr(shortName(j.sentBy))),
         el('td', { 'data-label': t('col_date'), text: j.dateGiven ? fmtDay(j.dateGiven) : fmtShort(j.sentOn) }),
-        el('td', { 'data-label': t('col_due'), text: fmtShort(j.due) }),
+        el('td', { 'data-label': t('col_due'), text: fmtDue(j.due, false) }),
         el('td', { 'data-label': t('col_status') }, statusTag(j))))));
   }
 
@@ -1680,7 +1683,7 @@
         cell(t('tb_sent_by'), ltr(j.sentBy)),
         cell(t('tb_date'), j.dateGiven ? fmtDay(j.dateGiven) : null),
         cell(t('tb_recorded'), fmtTime(j.sentOn)),
-        cell(t('tb_due'), fmtDate(j.due)),
+        cell(t('tb_due'), fmtDue(j.due)),
         cell(t('tb_status'), statusTag(j), 'tb-span3'),
         cell(t('tb_scope'), listJoin(j.scope.map(L.scope)), 'tb-wide'),
         cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),

@@ -677,7 +677,7 @@
         if (meta.rfp && !['yes', 'no'].includes(meta.rfp)) throw fail('e_bad_request');
         const job = {
           id, project: meta.project, client: meta.client, dateGiven: given, sentBy: user.email, team: meta.team,
-          sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00').toISOString() : '', scope: meta.scope, specs: meta.specs,
+          sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00Z').toISOString() : '', scope: meta.scope, specs: meta.specs,
           products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', status: 'received',
           files: files.map((x) => ({ name: x.file.name, size: x.file.size, kind: x.kind })),
           versions: [], questions: [], issues: [], keepForTesting: false,
