@@ -741,6 +741,7 @@
         el('button', { class: 'link', type: 'button', onclick: signOut, text: t('sign_out') })];
     }
 
+    const brandTo = user ? (user.guest ? '#/shared' : '#/about') : '#/';
     const note = flash;
     flash = null;
     requestAnimationFrame(fitNav);
@@ -749,8 +750,14 @@
       el('div', { class: 'progress', 'aria-hidden': 'true' }),
       el('header', { class: 'top' },
         el('div', { class: 'top-in' },
+          // The name always leads to the home page, also once signed in; the projects are one link away in the
+          // bar. People outside the company have only their shared list, so it leads there.
           el('div', { class: 'brand' },
-            el('a', { class: 'brand-app', href: user && user.guest ? '#/shared' : '#/' }, wordmark())),
+            el('a', { class: 'brand-app', href: brandTo, onclick: (e) => {
+              // Already there: back to the top of the page instead of nothing happening.
+              if (route() === brandTo.slice(1)) { e.preventDefault(); window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' }); }
+            } }, wordmark()),
+            user && isDemo() ? el('span', { class: 'brand-demo', text: t('demo_tag') }) : null),
           // Before sign-in the links jump to the home page's sections; the guide and terms are in the footer.
           !links ? el('nav', { class: 'nav nav-jump', 'aria-label': t('nav_main') },
             JUMPS.map(([id, key]) => el('a', { href: '#/', 'data-jump': id, onclick: (e) => { e.preventDefault(); jumpTo(id); }, text: t(key) })))

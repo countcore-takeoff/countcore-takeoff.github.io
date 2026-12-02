@@ -192,6 +192,11 @@ html[data-theme=dark] .on-dark { display: block !important; }
 .wordmark b { font-weight: 700; }
 .mark { width: 28px; height: 28px; display: block; flex: none; }
 .mark img { width: 100%; height: 100%; display: block; }
+/* Inside the demo the name carries a tag in the app's yellow, the same in both themes. */
+.brand-demo {
+  font: 600 12px/1 var(--sans); color: #1f1f21; background: #f5d13f; border: 1px solid #f5d13f;
+  border-radius: var(--radius); padding: 4px 7px; white-space: nowrap;
+}
 .brand-co {
   height: 26px; width: auto; display: block; box-sizing: content-box;
   padding-inline-start: 18px; border-inline-start: 1px solid var(--header-rule);
