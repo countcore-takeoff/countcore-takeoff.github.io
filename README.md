@@ -72,7 +72,7 @@ The site posts JSON as `text/plain` to `backendUrl`: `{action, session, ...}`. R
 - Outside people: `me`, `signOutAll`, `listShared`, `acceptShare`, `viewVersion` and `readFile`, each limited to their own shares. `viewVersion` and `readFile` refuse with `e_accept_first` until `acceptShare` has been called for that share.
 - Anyone signed in: `clientError`, for errors in the browser.
 
-Uploads go straight to Drive in 8 MB pieces through a resumable upload address from `startUpload`. Downloads come back through `readFile` in 8 MB pieces, and every piece is checked again. No file is ever shared by link.
+Uploads go straight to Drive in 8 MB pieces through a resumable upload address from `startUpload`. Downloads come back through `readFile` in 8 MB pieces, and every piece is checked again. No file is ever shared by link. The access log gets a `download` row for each read from byte 0, and for the first read of a file in 6 hours that starts part way through (its detail ends with "from byte N"). `viewVersion`, and the first page image read of a version, add one `view` row per person and version in 6 hours (`guest view` for outside people).
 
 The backend and the worker live in a separate private repository with their setup guide.
 

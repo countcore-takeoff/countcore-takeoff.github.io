@@ -381,6 +381,7 @@
       ax_none: 'Nobody has opened or downloaded the files yet.',
       ax: {
         'download': 'downloaded', 'guest download': 'downloaded (outside the company)', 'shared': 'shared',
+        'view': 'opened a version in the viewer', 'guest view': 'opened a version in the viewer (outside the company)',
         'share ended': 'ended a share', 'project sent': 'sent the project', 'files deleted': 'files deleted',
         'collaborators changed': 'changed the collaborators',
         'confidentiality accepted': 'agreed to keep the files confidential (outside the company)',
@@ -913,6 +914,7 @@
       ax_none: 'لم يفتح أحد الملفات أو ينزّلها بعد.',
       ax: {
         'download': 'نزّل', 'guest download': 'نزّل (من خارج الشركة)', 'shared': 'شارك',
+        'view': 'فتح إصدارًا في العارض', 'guest view': 'فتح إصدارًا في العارض (من خارج الشركة)',
         'share ended': 'أنهى مشاركة', 'project sent': 'أرسل المشروع', 'files deleted': 'حُذفت الملفات',
         'collaborators changed': 'عدّل المشاركين',
         'confidentiality accepted': 'تعهّد بسرية الملفات (من خارج الشركة)',

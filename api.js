@@ -779,6 +779,11 @@
       async viewVersion(id, v) {
         const j = find(id);
         const ver = version(j, v);
+        // Like the backend, the access log gets one row for each person's view of a version.
+        if (!db.log.some((x) => x.email === user.email && x.action === 'view' && x.job === j.id && x.detail === 'V' + ver.v)) {
+          logIt('view', j.id, 'V' + ver.v);
+          commit();
+        }
         return wait({
           v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
           boq: ver.preview ? { sheets: ver.preview.sheets } : null,
@@ -866,6 +871,10 @@
         const { s, j } = pick(shareId);
         const ver = j.versions.find((x) => x.v === shareV(s, j));
         if (!ver) throw fail('e_not_found');
+        if (!db.log.some((x) => x.email === user.email && x.action === 'guest view' && x.job === j.id && x.detail === 'V' + ver.v)) {
+          db.log.push({ at: new Date().toISOString(), email: user.email, action: 'guest view', job: j.id, detail: 'V' + ver.v });
+          commit();
+        }
         return wait({
           v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
           boq: s.parts.boq && ver.preview ? { sheets: ver.preview.sheets } : null,
