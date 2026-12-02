@@ -44,6 +44,7 @@
   let servicePending = null;
   const listState = { q: '', f: 'all' };
   const productState = { q: '', sys: '' };
+  const recState = { q: '' };
   // A page someone asked for before signing in, opened once they are in.
   let wanted = null;
   function takeWanted(guest) {
@@ -107,7 +108,9 @@
   const fmtTime = (s) => new Date(s).toLocaleString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   // A share ends at the last second of its day in the company's time zone. Printed in that zone, it reads as the
   // day that was picked wherever the reader is.
-  const fmtEnd = (s) => (s ? new Date(s).toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: cfg.timeZone || undefined }) : '');
+  const fmtEnd = (s, year) => (s ? new Date(s).toLocaleDateString(L.locale(), year === false
+    ? { day: 'numeric', month: 'short', timeZone: cfg.timeZone || undefined }
+    : { day: 'numeric', month: 'short', year: 'numeric', timeZone: cfg.timeZone || undefined }) : '');
   // The needed-by date is a day, kept as midnight UTC by the backend, so it is printed in UTC to stay that day
   // for readers in any time zone.
   const fmtDue = (s, year) => (s ? new Date(s).toLocaleDateString(L.locale(), year === false ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
@@ -231,20 +234,24 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
-  // Downloads show their progress in one bar at the foot of the window.
+  // Downloads show their progress in one bar at the foot of the window. Notes about work that finished while the
+  // person was on another page go there too.
   const tray = el('div', { class: 'tray', role: 'status', hidden: true });
   document.body.append(tray);
   let trayJobs = 0;
   async function download(name, fetchBlob) {
+    // Tied to the session that asked for it: a file that arrives after sign-out is dropped, not saved.
+    const mine = api;
     trayJobs++;
     const line = el('p', { class: 'tray-line' }, tn('downloading', { name, a: '0 B', b: '' }));
     tray.append(line);
     tray.hidden = false;
     try {
       const blob = await fetchBlob((a, b) => line.replaceChildren(...tn('downloading', { name, a: fmtSize(a), b: fmtSize(b) })));
-      saveBlob(blob, isDemo() ? name + ' (demo).txt' : name);
+      if (api === mine) saveBlob(blob, isDemo() ? name + ' (demo).txt' : name);
       line.remove();
     } catch (err) {
+      if (api !== mine) { line.remove(); return; }
       line.replaceChildren(el('span', { text: errText(err) }), ' ',
         el('button', { type: 'button', class: 'link', text: t('remove'), onclick: () => { line.remove(); if (!tray.children.length) tray.hidden = true; } }));
       line.classList.add('tray-error');
@@ -252,6 +259,14 @@
       trayJobs--;
       if (!tray.children.length) tray.hidden = true;
     }
+  }
+  // A note in the corner panel for something that finished while the person was on another page. It stays until
+  // they close it.
+  function trayNote(kids, error) {
+    const line = el('p', { class: 'tray-line' + (error ? ' tray-error' : '') }, kids, ' ',
+      el('button', { type: 'button', class: 'link', text: t('dismiss'), onclick: () => { line.remove(); if (!tray.children.length) tray.hidden = true; } }));
+    tray.append(line);
+    tray.hidden = false;
   }
   const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
 
@@ -357,6 +372,7 @@
     listState.f = 'all';
     productState.q = '';
     productState.sys = '';
+    recState.q = '';
     peopleState.f = 'pending';
     viewerTab = 'boq';
     tray.replaceChildren();
@@ -373,7 +389,9 @@
   }
   function showSignInError(err, guest) {
     const was = route();
+    const keep = !user && keepChoice;
     endSession();
+    keepChoice = keep;
     signInError = err;
     // A session that ran out comes back to the page it was on.
     if (!['/', '/signin', '/shared', '/terms', '/guide', '/about'].includes(was)) wanted = was;
@@ -1237,41 +1255,54 @@
       back.disabled = true;
       d.sending = true;
       d.prog = null;
+      // Everything below belongs to the session that pressed Send. If that person signs out meanwhile, the rest is
+      // dropped: no shares made with another session, no message, no move.
+      const mine = api;
       let job;
       try {
-        job = await api.createJob(meta, files, (a, b) => {
+        job = await mine.createJob(meta, files, (a, b) => {
           d.prog = [a, b];
           if (d.bar && d.bar.node.isConnected) d.bar.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) }));
         });
       } catch (err) {
+        if (api !== mine) return;
         d.sending = false;
         d.prog = null;
-        // Shown on the form, wherever it is drawn now; if the person has gone elsewhere they see it when they come back.
+        // Shown on the form, wherever it is drawn now. Someone on another page also gets a note in the corner.
         d.sendError = err;
         if (draft === d && route() === '/new') renderNew();
+        else trayNote(t('send_failed_away', { project: d.project.trim() }), true);
         return;
       }
+      if (api !== mine) return;
       const shared = [];
       const failed = [];
       const drawingNames = job.files.filter((f) => f.kind !== 'document').map((f) => f.name);
       for (const o of d.outside) {
         const parts = { input: o.parts.input ? drawingNames : [], boq: o.parts.boq, drawings: o.parts.drawings, zip: o.parts.zip };
         try {
-          await api.createShare({ id: job.id, email: o.email, follow: parts.boq || parts.drawings || parts.zip, v: 0, parts, expires: o.until, note: '', lang: L.lang });
+          await mine.createShare({ id: job.id, email: o.email, follow: parts.boq || parts.drawings || parts.zip, v: 0, parts, expires: o.until, note: '', lang: L.lang });
           shared.push(o.email);
         } catch (err) {
           failed.push([o.email, errText(err)]);
         }
       }
-      draft = null;
+      if (api !== mine) return;
+      const here = draft === d && route() === '/new';
+      if (draft === d) draft = null;
       say(t('sent_say'));
-      flash = el('div', { class: 'ok flash', role: 'status' },
-        el('p', null, tn('sent_ok', { link: el('span', null, ltr(job.id), ' ', el('bdi', { text: job.project })) })),
-        shared.length ? el('p', { text: t('sent_shares', { list: listJoin(shared) }) }) : null,
-        failed.map(([email, why]) => el('p', { class: 'warn-line', text: t('sent_share_failed', { email, why }) })));
-      // Only someone still on the form is taken to the new project; anyone who moved on stays where they are.
-      if (route() === '/new') location.hash = '#/job/' + job.id;
-      else render();
+      // Someone still on the form is taken to the new project with the message on top. Anyone who moved on stays
+      // where they are, undisturbed, and gets the message in the corner with a link to the project.
+      if (here) {
+        flash = el('div', { class: 'ok flash', role: 'status' },
+          el('p', null, tn('sent_ok', { link: el('span', null, ltr(job.id), ' ', el('bdi', { text: job.project })) })),
+          shared.length ? el('p', { text: t('sent_shares', { list: listJoin(shared) }) }) : null,
+          failed.map(([email, why]) => el('p', { class: 'warn-line', text: t('sent_share_failed', { email, why }) })));
+        location.hash = '#/job/' + job.id;
+      } else {
+        trayNote(tn('sent_ok', { link: el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project })) }));
+        failed.forEach(([email, why]) => trayNote(t('sent_share_failed', { email, why }), true));
+      }
     }
 
     mount(shell('projects',
@@ -1328,7 +1359,7 @@
     function addOut() {
       outMsg.replaceChildren();
       const email = oEmail.value.trim().toLowerCase();
-      if (!email) return [];
+      if (!email) { flagFields(body, []); return []; }
       const problems = [];
       const bad = [];
       const parts = {};
@@ -1411,7 +1442,11 @@
         field('f-client', t('f_client'), client, t('optional')),
         field('f-date', t('f_date'), date, t('f_date_hint')),
         field('f-due', t('f_due'), due, t('optional'))));
-    setTimeout(() => { if (!project.value) project.focus(); }, 0);
+    setTimeout(() => {
+      const a = document.activeElement;
+      const arriving = !a || a === document.body || a.id === 'main' || a.matches('.np-body h2');
+      if (!project.value && arriving) project.focus();
+    }, 0);
     return () => {
       keep();
       const problems = [];
@@ -1615,10 +1650,12 @@
     }
     if (!live()) return;
     let shares = job.shares || [];
+    let draws = 0;
     drawJob(job);
 
     function drawJob(j) {
       if (!live()) return;
+      draws++;
       if (j.shares) shares = j.shares;
       j.shares = shares;
       job = j;
@@ -1640,19 +1677,22 @@
         open ? issueBlock(j, drawJob) : null,
         j.issues.length ? issuesList(j) : null,
         teamBlock(j, drawJob),
-        sharesBlock(j, async (list) => {
+        sharesBlock(j, (list) => {
           shares = list;
           job.shares = list;
-          let fresh = job;
-          try { fresh = await api.getJob(j.id); } catch (e) { /* the new list alone still shows */ }
-          drawJob(fresh);
+          drawJob(job);
+          // The project is read again in the background so Activity shows the share. Only that section is
+          // replaced, and only if nothing else redrew the page in the meantime.
+          const at = draws;
+          api.getJob(j.id).then((fresh) => {
+            if (!live() || draws !== at || !fresh.activity) return;
+            job.activity = fresh.activity;
+            const old = document.querySelector('#main section[aria-labelledby="a-h"]');
+            if (old) old.replaceWith(activityBlock(job));
+          }).catch(() => { /* the new list alone still shows */ });
         }),
         accessBlock(j),
         activityBlock(j)));
-      if (!note) {
-        const main = document.getElementById('main');
-        if (main) main.focus({ preventScroll: true });
-      }
     }
   }
 
@@ -1805,12 +1845,12 @@
       try { redraw(await api.confirmReceipt(j.id, date.box.value)); say(t('r_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } });
     const by = unconfirmedDeleteOn(j);
-    const left = by ? Math.max(1, daysUntil(by)) : 0;
+    const left = by ? daysUntil(by) : 0;
     return el('section', { class: 'block block-receipt', 'aria-labelledby': 'r-h' },
       el('h2', { id: 'r-h', text: t('r_title') }),
       el('p', null, tn('r_body', { n, days })),
       by ? el('p', { class: left <= 7 ? 'clock clock-near' : 'clock' },
-        tn('r_clock', { date: fmtDate(by), days: L.days(cfg.unconfirmedDeleteDays), n, left: L.days(left) })) : null,
+        tn(left <= 0 ? 'r_clock_today' : 'r_clock', { date: fmtDate(by), days: L.days(cfg.unconfirmedDeleteDays), n, left: L.days(left) })) : null,
       el('div', { class: 'date-send' }, date.node, btn), msg);
   }
 
@@ -1845,8 +1885,11 @@
     });
     const form = el('form', { class: 'issue', novalidate: true, onsubmit: async (e) => {
       e.preventDefault();
-      if (!text.value.trim()) { msg.replaceChildren(errorBox(new Error(t('i_empty')))); return; }
-      if (!dateOk(date.box.value)) { msg.replaceChildren(errorBox(new Error(t('p_date')))); return; }
+      const bad = !text.value.trim() ? [text, t('i_empty')] : !dateOk(date.box.value) ? [date.box, t('p_date')] : null;
+      const errs = bad ? errorBox(new Error(bad[1])) : null;
+      msg.replaceChildren(errs || '');
+      flagFields(e.target, bad ? [bad[0]] : [], errs);
+      if (bad) return;
       btn.disabled = true;
       try { redraw(await api.reportIssue(j.id, text.value.trim(), files, date.box.value)); say(t('i_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
@@ -1957,7 +2000,7 @@
 
   function shareState(s) {
     if (s.revoked) return t('sh_state_ended', { date: fmtShort(s.revoked) });
-    if (!s.active) return t('sh_state_ran_out', { date: fmtShort(s.expires) });
+    if (!s.active) return t('sh_state_ran_out', { date: fmtEnd(s.expires, false) });
     return t('sh_state_on', { date: fmtEnd(s.expires) });
   }
 
@@ -2045,14 +2088,14 @@
 
   // A file name or version stays left to right. A read that started part way through a file, and the page
   // images of a version, are said in the page's language.
-  function axDetail(detail) {
+  function axDetail(detail, action) {
     const d = detail.replace(/^(zip|file|input|page) /, '');
     // Details the log writes in words are said in the page's language: the files in a sent project, and
     // whether a deleted project had been confirmed (the backend writes "unconfirmed", the demo "not confirmed").
-    const count = d.match(/^(\d+) files$/);
+    const count = action === 'project sent' && d.match(/^(\d+) files$/);
     if (count) return [el('span', { class: 'muted', text: count[1] === '1' ? t('ax_file_one') : t('ax_files', { n: count[1] }) })];
-    if (d === 'confirmed') return [el('span', { class: 'muted', text: t('ax_was_confirmed') })];
-    if (d === 'unconfirmed' || d === 'not confirmed') return [el('span', { class: 'muted', text: t('ax_not_confirmed') })];
+    if (action === 'files deleted' && d === 'confirmed') return [el('span', { class: 'muted', text: t('ax_was_confirmed') })];
+    if (action === 'files deleted' && (d === 'unconfirmed' || d === 'not confirmed')) return [el('span', { class: 'muted', text: t('ax_not_confirmed') })];
     const from = d.match(/^(.*) from byte (\d+)$/);
     const pages = d.match(/^(V\d+) pages$/);
     const name = from ? from[1] : pages ? pages[1] : d;
@@ -2072,7 +2115,7 @@
           el('span', { class: 'log-at', text: fmtTime(r.at) }),
           el('span', null, r.email ? ltr(r.email) : null, ' ',
             r.action === 'position access' ? [L.axPos(r.detail), ' ', el('span', { class: 'muted', text: L.ax(r.action) })]
-              : [L.ax(r.action), ' ', r.detail && r.action !== 'confidentiality accepted' ? axDetail(r.detail) : null]))))
+              : [L.ax(r.action), ' ', r.detail && r.action !== 'confidentiality accepted' ? axDetail(r.detail, r.action) : null]))))
           : el('p', { class: 'empty', text: t('ax_none') }));
       } catch (err) {
         btn.disabled = false;
@@ -2961,7 +3004,7 @@
     setTitle(t('rec_title'));
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
-    const accSlot = el('div');
+    const accSlot = el('div', { class: 'holder' });
     mount(shell('records',
       el('section', { class: 'block', 'aria-labelledby': 'rec-h' },
         el('h1', { id: 'rec-h', text: t('rec_title') }),
@@ -2973,10 +3016,11 @@
       const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_confirmed', 'col_deleted', 'col_summary'];
       if (!recs.length) slot.replaceChildren(el('p', { class: 'empty', text: t('rec_none') }));
       // Records only grow, so they can be searched by number, name, sender or anything in the summary.
-      const q = el('input', { type: 'search', id: 'rec-q', dir: 'auto', placeholder: t('rec_search'), 'aria-label': t('rec_search') });
+      const q = el('input', { type: 'search', id: 'rec-q', dir: 'auto', value: recState.q, placeholder: t('rec_search'), 'aria-label': t('rec_search') });
       const count = el('p', { class: 'count', 'aria-live': 'polite' });
       const tableSlot = el('div');
       const draw = () => {
+        recState.q = q.value;
         const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const found = recs.filter((r) => {
           const hay = [r.id, r.project, r.sentBy, r.summary].join(' ').toLowerCase();
@@ -3037,6 +3081,7 @@
     }
     if (!user) {
       if (h.startsWith('/shared/') || /^\/(job\/|new$|check$|records$|products$|people$|profile$)/.test(h)) wanted = h;
+      else if (h === '/') wanted = null;
       if (h === '/terms') renderTerms();
       else if (h === '/guide') renderGuide();
       else if (h === '/shared' || h.startsWith('/shared/')) renderGuestSignIn();
