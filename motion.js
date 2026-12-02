@@ -28,6 +28,12 @@
     onScroll();
   });
 
+  // A block that takes the keyboard before it has risen in shows at once, so the focused link is never faint.
+  document.addEventListener('focusin', (e) => {
+    const b = e.target.closest && e.target.closest('.rv:not(.in)');
+    if (b) { b.style.transition = 'none'; b.classList.add('in'); }
+  });
+
   // Blocks that start below the fold and fit on one screen rise in as they arrive. Anything already on
   // screen stays as first painted, and a block taller than the screen is never hidden. Whatever the
   // observer misses is shown after a few seconds, so nothing can stay invisible.

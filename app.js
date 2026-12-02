@@ -15,25 +15,56 @@
     if (a.id) return '#' + CSS.escape(a.id);
     const tg = a.closest('.toggles');
     if (tg) return '.toggles > :nth-child(' + (Array.prototype.indexOf.call(tg.children, a.closest('.toggles > *')) + 1) + ')';
+    // A control with no id of its own is found again in its section by its kind, its text and its place among
+    // the same ones. If it is gone (a form that closed after saving), the section's heading takes the focus.
+    const sec = a.closest('section[aria-labelledby]');
+    if (sec) {
+      const label = (a.textContent || '').trim();
+      const same = Array.prototype.filter.call(sec.querySelectorAll(a.tagName), (n) => (n.textContent || '').trim() === label);
+      return { head: sec.getAttribute('aria-labelledby'), tag: a.tagName, label, at: Math.max(0, same.indexOf(a)) };
+    }
     return '#main';
   }
-  // The last control the keyboard was on. A button that disables itself while it works, or a control that is
-  // removed, drops the focus to the page body; the redraw that follows then starts from this one instead.
+  function findKey(key) {
+    if (typeof key === 'string') return root.querySelector(key);
+    const sec = root.querySelector('section[aria-labelledby="' + CSS.escape(key.head) + '"]');
+    if (!sec) return null;
+    const same = Array.prototype.filter.call(sec.querySelectorAll(key.tag), (n) => (n.textContent || '').trim() === key.label && !n.disabled && !n.closest('[hidden]'));
+    if (same.length) return same[Math.min(key.at, same.length - 1)];
+    const head = sec.querySelector('#' + CSS.escape(key.head));
+    if (head && !head.hasAttribute('tabindex')) head.setAttribute('tabindex', '-1');
+    return head;
+  }
+  // The last control the keyboard was on, and where to find it again. A button that disables itself while it
+  // works, or a control that is removed, drops the focus to the page body; the redraw that follows then starts
+  // from this one instead.
   let lastIn = null;
-  root.addEventListener('focusin', (e) => { lastIn = e.target; });
+  let lastKey = null;
+  root.addEventListener('focusin', (e) => { lastIn = e.target; lastKey = focusKey(e.target); });
+  const focusLost = () => { const a = document.activeElement; return !a || a === document.body; };
   function focusNow() {
-    const a = document.activeElement;
-    if ((!a || a === document.body) && lastIn && (lastIn.disabled || !lastIn.isConnected)) return lastIn.isConnected ? focusKey(lastIn) : '#main';
-    return focusKey(a);
+    if (focusLost() && lastIn && (lastIn.disabled || !lastIn.isConnected)) return lastKey || '#main';
+    return focusKey(document.activeElement);
   }
   function mount(node) {
     const key = moved ? '#main' : focusNow();
     moved = false;
     root.replaceChildren(node);
     if (!key) return;
-    const target = root.querySelector(key) || document.getElementById('main');
+    const target = findKey(key) || document.getElementById('main');
     if (target) target.focus({ preventScroll: true });
   }
+  // Without a redraw: a button enabled again after a failed request takes back the focus it lost when it was
+  // disabled, and a control that removed itself hands the focus on in its section.
+  new MutationObserver((list) => {
+    if (!focusLost() || !lastIn) return;
+    if (lastIn.isConnected) {
+      if (!lastIn.disabled && list.some((m) => m.target === lastIn)) lastIn.focus({ preventScroll: true });
+      return;
+    }
+    const to = lastKey ? findKey(lastKey) : null;
+    if (to) to.focus({ preventScroll: true });
+  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
   const announcer = document.getElementById('announce');
   const SESSION_KEY = 'countcore-takeoff-session';
   const DOMAIN = '@' + cfg.allowedDomain;
@@ -207,6 +238,12 @@
     if (first) first.focus();
   }
   const revMark = (n) => el('span', { class: 'rev', dir: 'ltr', text: 'V' + n });
+  // After a row is taken off a list, the keyboard goes to the same place in the list, or to the box for adding.
+  function refocus(list, sel, i, fallback) {
+    const all = list.querySelectorAll(sel);
+    const to = all[Math.min(i, all.length - 1)] || fallback;
+    if (to) to.focus();
+  }
   const caution = (key) => el('p', { class: 'caution', text: t(key || 'v_caution') });
 
   const STATUS_TONE = { received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed' };
@@ -224,8 +261,16 @@
     document.title = page ? page + ' | ' + cfg.appName : cfg.appName;
   }
 
-  const field = (id, label, control, hint) => el('div', { class: 'field' },
-    el('label', { for: id, text: label }), control, hint ? el('p', { class: 'hint', id: id + '-hint', text: hint }) : null);
+  function field(id, label, control, hint) {
+    // The hint is read with the field: its id is added to the control's description.
+    const box = control && control.id === id ? control : control && control.querySelector ? control.querySelector('#' + CSS.escape(id)) : null;
+    if (hint && box) {
+      const ids = (box.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+      if (!ids.includes(id + '-hint')) box.setAttribute('aria-describedby', ids.concat([id + '-hint']).join(' '));
+    }
+    return el('div', { class: 'field' },
+      el('label', { for: id, text: label }), control, hint ? el('p', { class: 'hint', id: id + '-hint', text: hint }) : null);
+  }
 
   // A date box filled with today. The site keeps the real time beside whatever date is entered.
   function dateBox(id, value) {
@@ -338,7 +383,7 @@
     paintThemeButton(themeBtn);
     const other = L.lang === 'ar' ? 'en' : 'ar';
     const langBtn = el('button', {
-      type: 'button', class: 'toggle', lang: other, 'aria-label': t('lang_switch_label'), text: t('lang_switch'),
+      type: 'button', class: 'toggle', lang: other, title: t('lang_switch_label'), text: t('lang_switch'),
       onclick: () => { L.set(other); render(); }
     });
     return el('div', { class: 'toggles' }, langBtn, themeBtn);
@@ -447,6 +492,8 @@
     api = a;
     saveSession(user);
     if (fresh) {
+      moved = true;
+      say(t('signed_in_say'));
       const h = route();
       let to = h;
       const w = takeWanted(!!user.guest);
@@ -544,11 +591,11 @@
   }
 
   function keepBox(days) {
-    const box = el('input', { type: 'checkbox', id: 'keep-signed-in', onchange: () => { keepChoice = box.checked; } });
+    const box = el('input', { type: 'checkbox', id: 'keep-signed-in', 'aria-describedby': 'keep-signed-in-hint', onchange: () => { keepChoice = box.checked; } });
     box.checked = keepChoice;
     return el('div', { class: 'keep' },
       el('label', { class: 'check' }, box, el('span', { text: t('keep_signed_in', { days: L.days(days) }) })),
-      el('p', { class: 'hint', text: t('keep_hint') }));
+      el('p', { class: 'hint', id: 'keep-signed-in-hint', text: t('keep_hint') }));
   }
 
   // Until real sign-in is set up, the way in for staff is the demo, and the buttons say so.
@@ -657,10 +704,21 @@
 
   // The links move to a row of their own when they do not fit beside the name and buttons. How many fit
   // depends on the language and on how many links the person has, so it is measured, before the page paints.
+  // The sticky bar's height, kept in --top-h so the page scrolls a focused control clear of it.
+  const topWatch = window.ResizeObserver ? new ResizeObserver((list) => {
+    const h = list[0] && list[0].target.offsetHeight;
+    if (h) document.documentElement.style.setProperty('--top-h', h + 'px');
+  }) : null;
   function fitNav() {
     const bar = document.querySelector('.top-in');
+    const top = bar && bar.closest('.top');
+    if (topWatch && top) { topWatch.disconnect(); topWatch.observe(top); }
     const nav = bar && bar.querySelector('.nav');
     if (!nav) return;
+    if (!nav.dataset.watch) {
+      nav.dataset.watch = '1';
+      nav.addEventListener('focusin', (e) => { if (e.target.scrollIntoView) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+    }
     bar.classList.remove('nav-row');
     bar.classList.toggle('nav-row', nav.scrollWidth > nav.clientWidth + 1);
     // On a phone the links scroll sideways; the current page's link is brought into view.
@@ -1355,7 +1413,7 @@
     function drawTeam() {
       teamList.replaceChildren(...(d.team.length ? d.team.map((m) => el('li', { class: 'chip' },
         personLabel(m, findStaff(m)),
-        el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { d.team = d.team.filter((x) => x !== m); drawTeam(); } })))
+        el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { const at = d.team.indexOf(m); d.team = d.team.filter((x) => x !== m); drawTeam(); refocus(teamList, '.chip-x', at, teamInput); } })))
         : [el('li', { class: 'muted', text: t('np_none_team') })]));
     }
     function addTeam() {
@@ -1390,7 +1448,7 @@
         el('span', { class: 'out-email', dir: 'ltr', text: o.email }),
         el('span', { class: 'out-what', text: listJoin(['input', 'boq', 'drawings', 'zip'].filter((k) => o.parts[k]).map((k) => t('part_' + k))) }),
         el('span', { class: 'out-until', text: t('sh_state_on', { date: fmtDay(o.until) }) }),
-        el('button', { type: 'button', class: 'link', 'aria-label': t('np_remove', { email: o.email }), text: t('remove'), onclick: () => { d.outside.splice(i, 1); drawOut(); } })))
+        el('button', { type: 'button', class: 'link', 'aria-label': t('np_remove', { email: o.email }), text: t('remove'), onclick: () => { d.outside.splice(i, 1); drawOut(); refocus(outList, 'button', i, oEmail); } })))
         : [el('li', { class: 'muted', text: t('np_none_outside') })]));
     }
     function addOut() {
@@ -1691,7 +1749,7 @@
     try {
       job = await api.getJob(id);
     } catch (err) {
-      if (live()) mount(shell('projects', backLink(), errorBox(err)));
+      if (live()) mount(shell('projects', backLink(), el('h1', { dir: 'ltr', text: id }), errorBox(err)));
       return;
     }
     if (!live()) return;
@@ -1926,7 +1984,7 @@
 
   function issueBlock(j, redraw) {
     const files = [];
-    const text = el('textarea', { id: 'issue-text', rows: '4', required: true, dir: 'auto', maxlength: '4000' });
+    const text = el('textarea', { id: 'issue-text', rows: '4', required: true, dir: 'auto', maxlength: '4000', 'aria-describedby': 'issue-text-hint' });
     const fileInput = el('input', { type: 'file', id: 'issue-files', multiple: true, accept: cfg.issueFiles, 'aria-describedby': 'issue-files-hint' });
     const fileMsg = el('div');
     const list = el('ul', { class: 'files' });
@@ -1954,7 +2012,7 @@
       btn.disabled = true;
       try { redraw(await api.reportIssue(j.id, text.value.trim(), files, date.box.value)); say(t('i_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
-    el('div', { class: 'field' }, el('label', { for: 'issue-text', text: t('i_what') }), text, el('p', { class: 'hint', text: t('i_hint') })),
+    el('div', { class: 'field' }, el('label', { for: 'issue-text', text: t('i_what') }), text, el('p', { class: 'hint', id: 'issue-text-hint', text: t('i_hint') })),
     el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }), fileInput,
       el('p', { class: 'hint', id: 'issue-files-hint', text: t('i_types', { list: cfg.issueFiles.split(',').map((x) => x.slice(1).toUpperCase()).join(' ') }) }), fileMsg, list),
     el('div', { class: 'date-send' }, date.node, btn), msg);
@@ -1987,7 +2045,7 @@
       const save = el('button', { type: 'button', class: 'btn', text: t('team_save') });
       function draw() {
         chips.replaceChildren(...list.map((m) => el('li', { class: 'chip' }, personLabel(m, findStaff(m) || known[m]),
-          el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { list.splice(list.indexOf(m), 1); draw(); } }))));
+          el('button', { type: 'button', class: 'chip-x', 'aria-label': t('np_remove', { email: m }), text: '×', onclick: () => { const at = list.indexOf(m); list.splice(at, 1); draw(); refocus(chips, '.chip-x', at, input); } }))));
       }
       function add() {
         msg.replaceChildren();
@@ -2023,7 +2081,7 @@
       input.focus();
     }
     return el('section', { class: 'block', 'aria-labelledby': 'team-h' },
-      el('h2', { id: 'team-h' }, el('span', { text: t('team_h') }), editBtn),
+      el('div', { class: 'block-head' }, el('h2', { id: 'team-h', text: t('team_h') }), editBtn),
       people,
       mayEdit ? null : el('p', { class: 'hint' }, tn('team_only_owner', { email: ltr(j.sentBy) })),
       area, msg);
@@ -2180,6 +2238,7 @@
       slot.replaceChildren(el('p', { class: 'muted', text: t('loading') }));
       try {
         const rows = await api.jobAccess(j.id);
+        const had = document.activeElement === btn || focusLost();
         btn.hidden = true;
         slot.replaceChildren(rows.length ? el('ul', { class: 'log' }, rows.map((r) => el('li', null,
           el('span', { class: 'log-at', text: fmtTime(r.at) }),
@@ -2187,6 +2246,8 @@
             r.action === 'position access' ? [L.axPos(r.detail), ' ', el('span', { class: 'muted', text: L.ax(r.action) })]
               : [L.ax(r.action), ' ', r.detail && r.action !== 'confidentiality accepted' ? axDetail(r.detail, r.action) : null]))))
           : el('p', { class: 'empty', text: t('ax_none') }));
+        const head = document.getElementById('ax-h');
+        if (had && head) { head.setAttribute('tabindex', '-1'); head.focus({ preventScroll: true }); }
       } catch (err) {
         btn.disabled = false;
         slot.replaceChildren(errorBox(err));
@@ -2251,7 +2312,7 @@
     try {
       [job, data] = await Promise.all([api.getJob(id), api.viewVersion(id, v)]);
     } catch (err) {
-      if (live()) mount(shell('projects', backLink(), errorBox(err)));
+      if (live()) mount(shell('projects', backLink(), el('h1', { dir: 'ltr', text: id + ' V' + v }), errorBox(err)));
       return;
     }
     if (!live()) return;
@@ -2319,7 +2380,7 @@
   function boqPanel(boq) {
     const sheets = boq.sheets;
     let at = 0;
-    const wrap = el('div', { class: 'boq-wrap', tabindex: '0' });
+    const wrap = el('div', { class: 'boq-wrap', tabindex: '0', role: 'region', 'aria-label': t('vw_boq') });
     const filter = el('input', { type: 'search', id: 'boq-q', dir: 'auto', placeholder: t('vw_filter'), 'aria-label': t('vw_filter') });
     const count = el('span', { class: 'count', 'aria-live': 'polite' });
     const sheetBtns = sheets.length > 1 ? el('div', { class: 'sheet-tabs', role: 'group', 'aria-label': t('vw_sheet') },
@@ -2361,7 +2422,7 @@
     let zoom = 0;
     const img = el('img', { class: 'pg-img', alt: '' });
     const status = el('p', { class: 'muted pg-status', role: 'status' });
-    const view = el('div', { class: 'pg-view', tabindex: '0', 'aria-label': t('vw_drawings') }, img, status);
+    const view = el('div', { class: 'pg-view', tabindex: '0', role: 'region', 'aria-label': t('vw_drawings') }, img, status);
     const pick = el('select', { id: 'pg-pick' },
       pages.map((p, i) => el('option', { value: String(i), text: (i + 1) + '. ' + (p.label || p.name) })));
     const label = el('span', { class: 'pg-count' });
@@ -2378,26 +2439,30 @@
       if (e.key === bwd && zoom === 0) { e.preventDefault(); go(at - 1); }
     });
 
+    // A button that is about to be disabled under the keyboard hands it to its partner first.
+    const handOff = (from, to, off) => { if (off && document.activeElement === from) to.focus(); from.disabled = off; };
     function setZoom(z) {
       zoom = Math.max(0, Math.min(ZOOMS.length - 1, z));
       img.style.width = (ZOOMS[zoom] * 100) + '%';
       view.classList.toggle('zoomed', zoom > 0);
-      zoomOut.disabled = zoom === 0;
-      zoomIn.disabled = zoom === ZOOMS.length - 1;
+      handOff(zoomOut, zoomIn, zoom === 0);
+      handOff(zoomIn, zoomOut, zoom === ZOOMS.length - 1);
     }
     async function url(i) {
       const key = o.key + '|' + pages[i].name;
       if (!pageUrls.has(key)) pageUrls.set(key, URL.createObjectURL(await o.page(pages[i].name)));
       return pageUrls.get(key);
     }
-    async function go(i) {
+    async function go(i, quiet) {
       if (i < 0 || i >= pages.length) return;
       at = i;
       pick.value = String(i);
       label.textContent = t('vw_page', { i: i + 1, n: pages.length });
-      prev.disabled = i === 0;
-      next.disabled = i === pages.length - 1;
+      handOff(prev, next, i === 0);
+      handOff(next, prev, i === pages.length - 1);
       img.alt = pages[i].label || pages[i].name;
+      view.setAttribute('aria-label', t('vw_drawings') + ', ' + label.textContent);
+      if (!quiet) say(label.textContent + ', ' + img.alt);
       status.textContent = t('vw_loading_page');
       img.classList.add('loading');
       try {
@@ -2413,7 +2478,7 @@
       }
     }
     setZoom(0);
-    go(0);
+    go(0, true);
     return el('div', { class: 'pg-panel' },
       el('div', { class: 'vw-bar' },
         el('div', { class: 'pg-nav' }, prev, el('label', { class: 'sr-only', for: 'pg-pick', text: t('vw_drawings') }), pick, next),
@@ -2497,12 +2562,15 @@
           if (!/^\d{6}$/.test(code)) { const errs = errorBox(new Error(t('g_bad_code'))); msg.replaceChildren(errs); flagFields(e.target, [input], errs); return; }
           flagFields(e.target, []);
           btn.disabled = true;
+          const form = e.target;
           try {
             const s = await A.codeVerify(email, code, keepChoice);
             startSession(Object.assign(s, { remember: keepChoice, demo: isDemo() || undefined }), true);
           } catch (err) {
-            msg.replaceChildren(errorBox(err));
+            const errs = errorBox(err);
+            msg.replaceChildren(errs);
             btn.disabled = false;
+            flagFields(form, [input], errs);
           }
         } },
         field('g-code', t('g_code'), input),
@@ -2524,14 +2592,23 @@
     if (!live()) return;
     if (!list.length) { slot.replaceChildren(el('p', { class: 'empty', text: t('g_none') })); return; }
     slot.replaceChildren(caution('g_caution'), ...list.map((s) => {
-      const hasVersionParts = s.parts.boq || s.parts.drawings || s.parts.zip || s.parts.files.length;
       const head = [
         el('h2', { dir: 'auto', text: s.project }),
         el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtEnd(s.expires) })),
         s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null
       ];
       if (!s.accepted) return el('section', { class: 'guest-share', 'aria-label': s.project }, head, agreeBox(s, renderGuestList));
-      return el('section', { class: 'guest-share', 'aria-label': s.project }, head,
+      return el('section', { class: 'guest-share', 'aria-label': s.project }, head[0], ...guestShareBody(s));
+    }));
+  }
+
+  // What one share holds once it is agreed to: who shared it and until when, the original drawings, and the
+  // released version's parts, or a line saying nothing is released yet.
+  function guestShareBody(s) {
+    const hasVersionParts = s.parts.boq || s.parts.drawings || s.parts.zip || s.parts.files.length;
+    return [
+        el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtEnd(s.expires) })),
+        s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null,
         s.input.length ? el('div', { class: 'g-part' },
           el('h3', { text: t('g_drawings_in') }),
           el('ul', { class: 'dl' }, s.input.map((f) => el('li', null,
@@ -2544,8 +2621,7 @@
             s.zip ? dlButton(el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(s.zip.size) })), s.zip.name,
               (p) => api.readShared({ shareId: s.shareId, part: 'zip', name: s.zip.name }, p), 'btn btn-quiet') : null,
             s.files.map((f) => dlButton(f.name, f.name, (p) => api.readShared({ shareId: s.shareId, part: 'file', name: f.name }, p))))
-            : el('p', { class: 'empty' }, tn('g_waiting', { by: ltr(shortName(s.by)) }))) : null);
-    }));
+            : el('p', { class: 'empty' }, tn('g_waiting', { by: ltr(shortName(s.by)) }))) : null];
   }
 
   // Someone outside the company agrees to keep the files confidential before the first view or download.
@@ -2589,13 +2665,21 @@
       const first = list.find((x) => x.shareId === shareId);
       if (first && !first.accepted) {
         if (!live()) return;
-        mount(shell('shared', back(), el('section', { class: 'guest-share', 'aria-label': first.project },
-          el('h2', { dir: 'auto', text: first.project }), agreeBox(first, () => renderGuestView(shareId)))));
+        mount(shell('shared', back(), el('section', { class: 'guest-share', 'aria-labelledby': 'gv-h' },
+          el('h1', { id: 'gv-h', dir: 'auto', text: first.project }), agreeBox(first, () => renderGuestView(shareId)))));
+        return;
+      }
+      // Nothing released yet, or only files to download: the share is shown as on the list, not as an error.
+      if (first && (!first.v || !(first.boq || first.pageCount))) {
+        if (!live()) return;
+        setTitle(first.project);
+        mount(shell('shared', back(), el('section', { class: 'guest-share', 'aria-labelledby': 'gv-h' },
+          el('h1', { id: 'gv-h', dir: 'auto', text: first.project }), ...guestShareBody(first))));
         return;
       }
       data = await api.viewShared(shareId);
     } catch (err) {
-      if (live()) mount(shell('shared', back(), errorBox(err)));
+      if (live()) mount(shell('shared', back(), el('h1', { text: t('g_title') }), errorBox(err)));
       return;
     }
     if (!live()) return;
