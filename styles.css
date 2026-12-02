@@ -269,6 +269,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select 
 }
 select { padding-block: 8px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent-ink); }
+input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--red); }
 input::placeholder, textarea::placeholder { color: var(--placeholder); }
 textarea { resize: vertical; }
 input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent-ink); margin: 0; flex: none; }

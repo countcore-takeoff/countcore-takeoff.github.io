@@ -4,6 +4,27 @@
   const A = window.TakeoffApi;
   const t = L.t;
   const root = document.getElementById('app');
+  // Moving to another page puts the keyboard at the start of the new page's content, where a screen reader
+  // reads it from. A page drawn again in place (after loading, or in the other language) keeps the focus on
+  // the same control when it is still there, or else puts it at the start of the content. The first page
+  // after loading takes no focus.
+  let shownRoute = null;
+  let moved = false;
+  function focusKey(a) {
+    if (!a || a === document.body || !root.contains(a)) return null;
+    if (a.id) return '#' + CSS.escape(a.id);
+    const tg = a.closest('.toggles');
+    if (tg) return '.toggles > :nth-child(' + (Array.prototype.indexOf.call(tg.children, a.closest('.toggles > *')) + 1) + ')';
+    return '#main';
+  }
+  function mount(node) {
+    const key = moved ? '#main' : focusKey(document.activeElement);
+    moved = false;
+    root.replaceChildren(node);
+    if (!key) return;
+    const target = root.querySelector(key) || document.getElementById('main');
+    if (target) target.focus({ preventScroll: true });
+  }
   const announcer = document.getElementById('announce');
   const SESSION_KEY = 'countcore-takeoff-session';
   const DOMAIN = '@' + cfg.allowedDomain;
@@ -146,6 +167,24 @@
   }
   function problemBox(head, items) {
     return el('div', { class: 'error', role: 'alert' }, el('p', { text: head }), el('ul', null, items.map((p) => el('li', null, p))));
+  }
+  // A failed check marks the controls it found wrong, points each at the message that says why, and moves the
+  // keyboard to the first of them. Called with no controls, it takes the marks off again.
+  let errIds = 0;
+  function flagFields(scope, bad, box) {
+    scope.querySelectorAll('[aria-invalid]').forEach((c) => {
+      c.removeAttribute('aria-invalid');
+      const ids = (c.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && !x.startsWith('err-'));
+      if (ids.length) c.setAttribute('aria-describedby', ids.join(' ')); else c.removeAttribute('aria-describedby');
+    });
+    const list = (bad || []).filter(Boolean);
+    if (!list.length || !box) return;
+    if (!box.id) box.id = 'err-' + (++errIds);
+    list.forEach((c) => {
+      c.setAttribute('aria-invalid', 'true');
+      c.setAttribute('aria-describedby', ((c.getAttribute('aria-describedby') || '') + ' ' + box.id).trim());
+    });
+    list[0].focus();
   }
   const revMark = (n) => el('span', { class: 'rev', dir: 'ltr', text: 'V' + n });
   const caution = (key) => el('p', { class: 'caution', text: t(key || 'v_caution') });
@@ -491,7 +530,7 @@
       el('h1', { id: 'si-h', text: t('sign_in') }),
       el('p', { class: 'lede', text: t('only_domain') }),
       signInBlock(null));
-    root.replaceChildren(shell('signin', scene.node));
+    mount(shell('signin', scene.node));
     scene.play();
   }
 
@@ -783,7 +822,7 @@
     // Each section: the heading on one side, what it says on the other.
     const block = (id, title, cls, ...body) => el('section', { class: 'home-block' + (cls ? ' ' + cls : ''), 'aria-labelledby': id },
       el('h2', { id }, ...[].concat(title)), el('div', { class: 'hb-body' }, ...body));
-    root.replaceChildren(shell('about',
+    mount(shell('about',
       el('section', { class: homePlayed ? 'hero' : 'hero intro', 'aria-labelledby': 'h-title' },
         el('div', { class: 'hero-copy' },
           el('h1', { id: 'h-title', class: 'hero-title', text: t('h_title') }),
@@ -850,7 +889,7 @@
   function renderTerms() {
     setTitle(t('terms_title'));
     const params = textParams();
-    root.replaceChildren(shell('terms', el('article', { class: 'terms', 'aria-labelledby': 'terms-h' },
+    mount(shell('terms', el('article', { class: 'terms', 'aria-labelledby': 'terms-h' },
       el('h1', { id: 'terms-h', text: t('terms_title') }),
       el('p', { class: 'terms-date', text: t('terms_updated', { date: fmtDay(cfg.termsVersion) }) }),
       el('p', { class: 'terms-intro' }, tn('terms_intro', params)),
@@ -862,7 +901,7 @@
   function renderGuide() {
     setTitle(t('gd_title'));
     const params = textParams();
-    root.replaceChildren(shell('guide', el('article', { class: 'terms guide', 'aria-labelledby': 'gd-h' },
+    mount(shell('guide', el('article', { class: 'terms guide', 'aria-labelledby': 'gd-h' },
       el('h1', { id: 'gd-h', text: t('gd_title') }),
       el('p', { class: 'terms-intro', text: t('gd_intro') }),
       el('ol', { class: 'clauses' }, L.get('guide').map((sec) => el('li', null,
@@ -904,17 +943,18 @@
       msg.replaceChildren();
       const phone = westernDigits(mobile.value).trim();
       const missing = [];
-      if (!name.value.trim()) missing.push(t('pf_name'));
-      if (!position.value) missing.push(t('pf_position'));
-      if (!dept.value) missing.push(t('pf_dept'));
+      const bad = [];
+      if (!name.value.trim()) { missing.push(t('pf_name')); bad.push(name); }
+      if (!position.value) { missing.push(t('pf_position')); bad.push(position); }
+      if (!dept.value) { missing.push(t('pf_dept')); bad.push(dept); }
       const problems = [];
       if (missing.length) problems.push(t('pf_missing', { list: listJoin(missing) }));
-      if (phone && !/^\+?[0-9 ]{7,20}$/.test(phone)) problems.push(t('pf_mobile_bad'));
-      if (mustAccept && !accept.checked) problems.push(t('pf_must_accept'));
-      if (problems.length) {
-        msg.replaceChildren(el('div', { class: 'error', role: 'alert' }, problems.map((x) => el('p', { text: x }))));
-        return;
-      }
+      if (phone && !/^\+?[0-9 ]{7,20}$/.test(phone)) { problems.push(t('pf_mobile_bad')); bad.push(mobile); }
+      if (mustAccept && !accept.checked) { problems.push(t('pf_must_accept')); bad.push(accept); }
+      const errs = problems.length ? el('div', { class: 'error', role: 'alert' }, problems.map((x) => el('p', { text: x }))) : null;
+      if (errs) msg.replaceChildren(errs);
+      flagFields(e.target, bad, errs);
+      if (errs) return;
       const profile = {
         name: name.value.trim(), position: position.value, dept: dept.value, mobile: phone, office: office.value.trim(),
         termsVersion: mustAccept ? cfg.termsVersion : p.termsVersion,
@@ -947,7 +987,7 @@
         el('div', { class: 'field' },
           el('span', { class: 'label', text: t('pf_email') }),
           el('p', { class: 'pf-email' }, ltr(user.email)),
-          el('p', { class: 'hint', text: t('pf_from_google') })),
+          el('p', { class: 'hint', text: t('pf_from_account') })),
         field('pf-position', t('pf_position'), position, t('pf_position_hint')),
         field('pf-dept', t('pf_dept'), dept),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
@@ -972,7 +1012,7 @@
       el('p', { text: t('pf_devices_body') }),
       el('p', { class: 'send-row' }, el('button', { type: 'button', class: 'btn btn-quiet', text: t('pf_sign_out_all'), onclick: signOutEverywhere })));
 
-    root.replaceChildren(shell('profile', el('section', { class: 'details-page', 'aria-labelledby': 'w-h' },
+    mount(shell('profile', el('section', { class: 'details-page', 'aria-labelledby': 'w-h' },
       el('h1', { id: 'w-h', text: t('w_title') }),
       el('p', { class: 'lede', text: first ? t('w_intro') : again ? t('w_intro_again') : t('w_edit_intro') }),
       statusSlot,
@@ -1018,7 +1058,7 @@
     const pp = user.profile || {};
     const level1 = pp.approved ? null : el('p', { class: 'pos-line' },
       pp.pending ? t('pj_pos_waiting', { want: posName(pp.position) }) : tn('pj_pos_none', { link: el('a', { href: '#/profile', text: t('nav_profile') }) }));
-    root.replaceChildren(shell('projects',
+    mount(shell('projects',
       el('div', { class: 'page-head' },
         el('h1', { text: t('pj_title') }),
         el('a', { class: 'btn', href: '#/new', text: t('pj_new') })),
@@ -1128,17 +1168,22 @@
     const builders = [stepPeople, stepProject, stepFiles, stepScope];
     const check = builders[d.step](d, body);
 
+    function stop(problems) {
+      const box = problemBox(t('before_next'), problems);
+      msg.replaceChildren(box);
+      flagFields(body, problems.fields, box);
+    }
     function go(i, validate) {
       msg.replaceChildren();
       if (validate) {
         // Every step up to the one asked for must pass.
         for (let s = d.step; s < i; s++) {
           const problems = s === d.step ? check() : [];
-          if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+          if (problems.length) { stop(problems); return; }
         }
       } else if (i > d.step) {
         const problems = check();
-        if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+        if (problems.length) { stop(problems); return; }
       } else {
         check();
       }
@@ -1217,7 +1262,7 @@
       else render();
     }
 
-    root.replaceChildren(shell('projects',
+    mount(shell('projects',
       el('p', { class: 'back' }, el('a', { href: '#/', text: t('all_projects') })),
       el('div', { class: 'np-head' },
         el('h1', { text: t('np_title') }),
@@ -1272,13 +1317,20 @@
       const email = oEmail.value.trim().toLowerCase();
       if (!email) return [];
       const problems = [];
+      const bad = [];
       const parts = {};
       for (const p of partBoxes) parts[p.k] = p.box.checked;
-      if (!A.isEmail(email)) problems.push(t('p_email', { list: email }));
-      else if (A.companyEmail(email)) problems.push(t('p_outside_company', { list: email }));
-      if (!Object.values(parts).some(Boolean)) problems.push(t('p_outside_parts', { email }));
-      if (!(oUntil.value >= addDays(today(), 1) && oUntil.value <= addDays(today(), cfg.shareMaxDays))) problems.push(t('p_until', { email, max: L.days(cfg.shareMaxDays) }));
-      if (problems.length) { outMsg.replaceChildren(problemBox(t('before_next'), problems)); return problems; }
+      if (!A.isEmail(email)) { problems.push(t('p_email', { list: email })); bad.push(oEmail); }
+      else if (A.companyEmail(email)) { problems.push(t('p_outside_company', { list: email })); bad.push(oEmail); }
+      if (!Object.values(parts).some(Boolean)) { problems.push(t('p_outside_parts', { email })); bad.push(partBoxes[0].box); }
+      if (!(oUntil.value >= addDays(today(), 1) && oUntil.value <= addDays(today(), cfg.shareMaxDays))) { problems.push(t('p_until', { email, max: L.days(cfg.shareMaxDays) })); bad.push(oUntil); }
+      if (problems.length) {
+        const errs = problemBox(t('before_next'), problems);
+        outMsg.replaceChildren(errs);
+        flagFields(body, bad, errs);
+        return problems;
+      }
+      flagFields(body, []);
       d.outside = d.outside.filter((o) => o.email !== email).concat([{ email, parts, until: oUntil.value }]);
       oEmail.value = '';
       drawOut();
@@ -1337,9 +1389,10 @@
     return () => {
       keep();
       const problems = [];
-      if (!d.project.trim()) problems.push(t('p_project'));
-      if (!dateOk(d.date)) problems.push(t('p_date'));
-      if (!dueOk(d.due)) problems.push(t('p_due'));
+      problems.fields = [];
+      if (!d.project.trim()) { problems.push(t('p_project')); problems.fields.push(project); }
+      if (!dateOk(d.date)) { problems.push(t('p_date')); problems.fields.push(date); }
+      if (!dueOk(d.due)) { problems.push(t('p_due')); problems.fields.push(due); }
       return problems;
     };
   }
@@ -1526,12 +1579,12 @@
     // A message from the page before (such as "sent") waits for the project, not the loading line.
     let firstNote = flash;
     flash = null;
-    root.replaceChildren(shell('projects', el('p', { class: 'muted', text: t('loading_project') })));
+    mount(shell('projects', el('p', { class: 'muted', text: t('loading_project') })));
     let job;
     try {
       job = await api.getJob(id);
     } catch (err) {
-      if (live()) root.replaceChildren(shell('projects', backLink(), errorBox(err)));
+      if (live()) mount(shell('projects', backLink(), errorBox(err)));
       return;
     }
     if (!live()) return;
@@ -1547,7 +1600,7 @@
       const open = j.versions.length && j.status !== 'confirmed' && j.status !== 'checking';
       if (firstNote) { flash = firstNote; firstNote = null; }
       const note = flash;
-      root.replaceChildren(shell('projects',
+      mount(shell('projects',
         backLink(),
         titleBlock(j),
         j.access === 'position' ? el('p', { class: 'pos-line pos-note' }, t('pos_reach')) : null,
@@ -1907,11 +1960,15 @@
       const want = {};
       for (const p of parts) want[p.k] = p.box.checked;
       const problems = [];
-      if (!A.isEmail(addr)) problems.push(t('p_email', { list: addr || '...' }));
-      else if (A.companyEmail(addr)) problems.push(t('p_outside_company', { list: addr }));
-      if (!Object.values(want).some(Boolean)) problems.push(t('p_outside_parts', { email: addr }));
-      if (!(until.value >= addDays(today(), 1) && until.value <= addDays(today(), cfg.shareMaxDays))) problems.push(t('p_until', { email: addr, max: L.days(cfg.shareMaxDays) }));
-      if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+      const bad = [];
+      if (!A.isEmail(addr)) { problems.push(t('p_email', { list: addr || '...' })); bad.push(email); }
+      else if (A.companyEmail(addr)) { problems.push(t('p_outside_company', { list: addr })); bad.push(email); }
+      if (!Object.values(want).some(Boolean)) { problems.push(t('p_outside_parts', { email: addr })); bad.push(parts[0].box); }
+      if (!(until.value >= addDays(today(), 1) && until.value <= addDays(today(), cfg.shareMaxDays))) { problems.push(t('p_until', { email: addr, max: L.days(cfg.shareMaxDays) })); bad.push(until); }
+      const errs = problems.length ? problemBox(t('before_next'), problems) : null;
+      if (errs) msg.replaceChildren(errs);
+      flagFields(e.target, bad, errs);
+      if (errs) return;
       const follow = which.value === 'follow';
       const body = {
         id: j.id, email: addr, follow, v: follow ? 0 : Number(which.value), expires: until.value, note: note.value.trim(), lang: L.lang,
@@ -2026,18 +2083,18 @@
   async function renderViewer(id, v) {
     setTitle(id + ' V' + v);
     const live = stillHere();
-    root.replaceChildren(shell('projects', el('p', { class: 'muted', text: t('loading') })));
+    mount(shell('projects', el('p', { class: 'muted', text: t('loading') })));
     let job;
     let data;
     try {
       [job, data] = await Promise.all([api.getJob(id), api.viewVersion(id, v)]);
     } catch (err) {
-      if (live()) root.replaceChildren(shell('projects', backLink(), errorBox(err)));
+      if (live()) mount(shell('projects', backLink(), errorBox(err)));
       return;
     }
     if (!live()) return;
     setTitle(job.project + ' V' + v);
-    root.replaceChildren(shell('projects', viewer({
+    mount(shell('projects', viewer({
       key: id + '|' + v,
       project: job.project,
       id: job.id,
@@ -2236,7 +2293,7 @@
         box,
         isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null),
       el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/signin', text: entryLabel() })));
-    root.replaceChildren(shell('shared', scene.node));
+    mount(shell('shared', scene.node));
     scene.play();
     let email = '';
     let first = true;
@@ -2249,7 +2306,8 @@
         e.preventDefault();
         msg.replaceChildren();
         const v = input.value.trim().toLowerCase();
-        if (!A.isEmail(v)) { msg.replaceChildren(errorBox(new Error(t('g_bad_email')))); return; }
+        if (!A.isEmail(v)) { const errs = errorBox(new Error(t('g_bad_email'))); msg.replaceChildren(errs); flagFields(e.target, [input], errs); return; }
+        flagFields(e.target, []);
         btn.disabled = true;
         try {
           await A.codeStart(v, L.lang);
@@ -2274,7 +2332,8 @@
           e.preventDefault();
           msg.replaceChildren();
           const code = westernDigits(input.value).replace(/\s/g, '');
-          if (!/^\d{6}$/.test(code)) { msg.replaceChildren(errorBox(new Error(t('g_bad_code')))); return; }
+          if (!/^\d{6}$/.test(code)) { const errs = errorBox(new Error(t('g_bad_code'))); msg.replaceChildren(errs); flagFields(e.target, [input], errs); return; }
+          flagFields(e.target, []);
           btn.disabled = true;
           try {
             const s = await A.codeVerify(email, code, keepChoice);
@@ -2296,7 +2355,7 @@
     setTitle(t('g_title'));
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
-    root.replaceChildren(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
+    mount(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
       el('h1', { id: 'g-h', text: t('g_title') }), slot)));
     let list;
     try { list = await api.listShared(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
@@ -2359,7 +2418,7 @@
     setTitle(t('g_title'));
     const live = stillHere();
     const back = () => el('p', { class: 'back' }, el('a', { href: '#/shared', text: t('g_title') }));
-    root.replaceChildren(shell('shared', el('p', { class: 'muted', text: t('loading') })));
+    mount(shell('shared', el('p', { class: 'muted', text: t('loading') })));
     let list;
     let data;
     try {
@@ -2367,19 +2426,19 @@
       const first = list.find((x) => x.shareId === shareId);
       if (first && !first.accepted) {
         if (!live()) return;
-        root.replaceChildren(shell('shared', back(), el('section', { class: 'guest-share', 'aria-label': first.project },
+        mount(shell('shared', back(), el('section', { class: 'guest-share', 'aria-label': first.project },
           el('h2', { dir: 'auto', text: first.project }), agreeBox(first, () => renderGuestView(shareId)))));
         return;
       }
       data = await api.viewShared(shareId);
     } catch (err) {
-      if (live()) root.replaceChildren(shell('shared', back(), errorBox(err)));
+      if (live()) mount(shell('shared', back(), errorBox(err)));
       return;
     }
     if (!live()) return;
     const s = list.find((x) => x.shareId === shareId) || { project: '' };
     setTitle(s.project + ' V' + data.v);
-    root.replaceChildren(shell('shared', viewer({
+    mount(shell('shared', viewer({
       key: 'g|' + shareId + '|' + data.v,
       project: s.project,
       id: '',
@@ -2407,7 +2466,7 @@
     setTitle(t('pd_title'));
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
-    root.replaceChildren(shell('products', el('section', { class: 'products-page', 'aria-labelledby': 'pd-h' },
+    mount(shell('products', el('section', { class: 'products-page', 'aria-labelledby': 'pd-h' },
       el('h1', { id: 'pd-h', text: t('pd_title') }),
       el('p', { class: 'lede', text: t('pd_intro') }),
       slot)));
@@ -2731,7 +2790,7 @@
     setTitle(t('check_title'));
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
-    root.replaceChildren(shell('check', el('section', { class: 'block', 'aria-labelledby': 'c-h' },
+    mount(shell('check', el('section', { class: 'block', 'aria-labelledby': 'c-h' },
       el('h1', { id: 'c-h', text: t('check_title') }),
       el('p', { class: 'hint lede-hint', text: t('check_hint') }), slot)));
     try {
@@ -2753,7 +2812,7 @@
     const f = el('select', { id: 'pp-f' }, ['pending', 'all'].map((k) => el('option', { value: k, selected: peopleState.f === k, text: t('pp_f_' + k) })));
     const count = el('p', { class: 'count', 'aria-live': 'polite' });
     const msg = el('div');
-    root.replaceChildren(shell('people',
+    mount(shell('people',
       el('section', { 'aria-labelledby': 'pp-h' },
         el('h1', { id: 'pp-h', text: t('pp_title') }),
         el('p', { class: 'lede', text: t('pp_intro') }),
@@ -2848,7 +2907,7 @@
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
     const accSlot = el('div');
-    root.replaceChildren(shell('records',
+    mount(shell('records',
       el('section', { class: 'block', 'aria-labelledby': 'rec-h' },
         el('h1', { id: 'rec-h', text: t('rec_title') }),
         el('p', { class: 'hint lede-hint', text: t('rec_hint') }), slot),
@@ -2893,6 +2952,8 @@
   function render() {
     seq++;
     const h = route();
+    moved = shownRoute !== null && shownRoute !== h;
+    shownRoute = h;
     if (!h.startsWith('/job/') || !h.includes('/v/')) {
       if (!h.startsWith('/shared/')) forgetPages();
     }
