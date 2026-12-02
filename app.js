@@ -433,8 +433,10 @@
       el('p', { class: 'hint', text: t('keep_hint') }));
   }
 
+  // Until real sign-in is set up, the way in for staff is the demo, and the buttons say so.
+  const entryLabel = () => (isDemo() ? t('demo_access', { company: cfg.company }) : t('sign_in'));
   function signInButton() {
-    return el('button', { type: 'button', class: 'nav-signin', text: t('sign_in'), onclick: () => { location.hash = '#/signin'; } });
+    return el('button', { type: 'button', class: 'nav-signin', text: entryLabel(), onclick: () => { location.hash = '#/signin'; } });
   }
 
   function signInBlock(beside) {
@@ -765,7 +767,7 @@
             svgEl('path', { d: 'M3 9C62 4.5 140 3.5 237 7' })),
           el('p', { class: 'hero-lede', text: t('h_lede') }),
           el('div', { class: 'hero-go cta-row' }, user ? el('a', { class: 'btn btn-big', href: '#/', text: t('h_go_projects') })
-            : el('a', { class: 'btn btn-big', href: '#/signin', text: t('sign_in') }), seeHow)),
+            : el('a', { class: 'btn btn-big', href: '#/signin', text: entryLabel() }), seeHow)),
         stage.node),
 
       block('out-h', t('h_out_title'), null,
@@ -2187,7 +2189,7 @@
         el('p', { class: 'guest-or', text: t('g_or') }),
         box,
         isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null),
-      el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/signin', text: t('sign_in') })));
+      el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/signin', text: entryLabel() })));
     root.replaceChildren(shell('shared', scene.node));
     scene.play();
     let email = '';
