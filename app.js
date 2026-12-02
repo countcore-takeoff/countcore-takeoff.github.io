@@ -423,24 +423,10 @@
     }).catch(() => msg.append(errorBox(new Error(t('gsi_failed')))));
   }
 
-  // Demo mode has no Google client. This stands in for Google's button, drawn to Google's published
-  // sign-in branding: the four-colour G, Google's own words, white with a grey edge on light pages and
-  // near-black on dark ones. It never contacts Google.
-  function googleMark() {
-    return svgEl('svg', { class: 'gbtn-mark', viewBox: '0 0 48 48', width: '20', height: '20', 'aria-hidden': 'true', focusable: 'false' },
-      svgEl('path', { fill: '#EA4335', d: 'M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z' }),
-      svgEl('path', { fill: '#4285F4', d: 'M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z' }),
-      svgEl('path', { fill: '#FBBC05', d: 'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z' }),
-      svgEl('path', { fill: '#34A853', d: 'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z' }));
-  }
-  function googleLookAlike(onclick) {
-    return el('button', { type: 'button', class: 'gbtn', onclick },
-      el('span', { class: 'gbtn-state', 'aria-hidden': 'true' }),
-      el('span', { class: 'gbtn-in' }, googleMark(), el('span', { class: 'gbtn-text', text: t('google_sign_in') })));
-  }
-  // Google's button in live mode, the stand-in in the demo. kind is 'staff' or 'guest'.
+  // Google's button in live mode, a plain demo button otherwise. kind is 'staff' or 'guest'.
   function googleButton(kind, onDemo) {
-    if (isDemo()) return el('div', { class: 'gsi' }, googleLookAlike(onDemo));
+    // Until a client ID is set there is no real Google sign-in, so the demo gets a plain button that says what it does.
+    if (isDemo()) return el('div', { class: 'gsi' }, el('button', { type: 'button', class: 'btn', text: t('demo_open'), onclick: onDemo }));
     const slot = el('div', { class: 'gsi' });
     const msg = el('div');
     mountGsi(slot, msg, kind);
@@ -474,8 +460,8 @@
     box.append(googleButton('staff', startDemo));
     if (isDemo()) box.append(el('p', { class: 'fine', text: t('demo_note') }));
     box.append(keepBox(cfg.rememberDays),
-      el('p', { class: 'fine' }, tn('only_domain', { d: DOMAIN })),
-      el('p', { class: 'fine' }, tn('outsider_link', { company: cfg.company, link: el('a', { href: '#/shared', text: t('outsider_link_text') }) })));
+      el('p', { class: 'fine', text: t('only_domain') }),
+      el('p', { class: 'fine' }, tn('outsider_link', { link: el('a', { href: '#/shared', text: t('outsider_link_text') }) })));
     return box;
   }
 
@@ -572,7 +558,8 @@
     const staff = user && !user.guest && !bare;
     return el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
       user && !user.guest ? companyLogo('foot-logo') : null,
-      el('p', { class: 'foot-for' }, tn('foot_for', { company: cfg.company })),
+      // The company is named only to people who are signed in.
+      user ? el('p', { class: 'foot-for' }, tn('foot_for', { company: cfg.company })) : null,
       el('p', { class: 'foot-links' },
         el('a', { href: user && !user.guest ? '#/about' : '#/', text: t('nav_about') }),
         user && user.guest ? null : el('a', { href: '#/guide', text: t('nav_guide') }),
@@ -716,7 +703,9 @@
 
   function textParams() {
     return {
-      app: cfg.appName, company: cfg.company, d: DOMAIN, days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays),
+      // Signed-out readers of the terms and the guide see no company name or address.
+      app: cfg.appName, company: user ? cfg.company : t('co_generic'), Company: user ? cfg.company : t('co_generic_start'),
+      acct: user ? t('acct_domain', { d: DOMAIN }) : t('acct_company'), d: DOMAIN, days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays),
       max: L.days(cfg.shareMaxDays), remember: L.days(cfg.rememberDays)
     };
   }
@@ -2078,7 +2067,7 @@
     const box = el('div', { class: 'code-step' });
     root.replaceChildren(shell('shared', el('section', { class: 'guest-page', 'aria-labelledby': 'g-h' },
       el('h1', { id: 'g-h', text: t('g_title') }),
-      el('p', { class: 'lede' }, tn('g_intro', { company: cfg.company })),
+      el('p', { class: 'lede', text: t('g_intro') }),
       el('div', { class: 'guest-box' },
         top,
         el('div', { class: 'guest-google' }, googleButton('guest', startDemoGuest)),
@@ -2086,7 +2075,7 @@
         el('p', { class: 'guest-or', text: t('g_or') }),
         box,
         isDemo() ? el('p', { class: 'fine', text: t('g_demo_hint') }) : null),
-      el('p', { class: 'fine' }, tn('g_staff', { company: cfg.company }), ' ', el('a', { href: '#/', text: t('sign_in') })))));
+      el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/', text: t('sign_in') })))));
     let email = '';
     let first = true;
     const msg = el('div');

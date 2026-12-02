@@ -19,11 +19,13 @@
       // home page
       h_title: 'Counts and BOQs from ELV drawings',
       h_lede: 'Start a project, add the people working on it and send the drawings. Every device on the sheets is counted, circled and numbered, and the BOQ, the completed drawings and the takeoff notes come back as V1. You can read them on the site or download them all in one zip.',
-      google_sign_in: 'Sign in with Google',
-      demo_note: 'Google sign-in is not connected yet, so this button opens a demo as an example member of staff and does not contact Google. Nothing is uploaded.',
-      only_domain: 'Staff sign in with their {d} Google account.',
-      outsider_link: 'Not at {company}? If someone shared files with you, {link}.',
+      demo_open: 'Open the demo',
+      demo_note: 'Google sign-in is not connected yet. The demo opens as an example member of staff and does not contact Google. Nothing is uploaded.',
+      only_domain: 'Staff sign in with their company Google account.',
+      outsider_link: 'If someone shared project files with you, {link}.',
       outsider_link_text: 'sign in here',
+      co_generic: 'the company', co_generic_start: 'The company',
+      acct_domain: 'a Google account ending in {d}', acct_company: 'a company Google account',
       keep_signed_in: 'Keep me signed in on this device for {days}',
       keep_hint: 'Leave it unticked on a shared computer.',
       h_go_projects: 'Go to your projects',
@@ -66,12 +68,12 @@
 
       // people outside the company
       g_title: 'Files shared with you',
-      g_intro: 'Someone at {company} shared part of a project with you. Sign in with the email address their invitation went to: with Google if that address is a Google account, or with a 6-digit code we email to it.',
+      g_intro: 'Someone shared part of a project with you. Sign in with the email address their invitation went to: with Google if that address is a Google account, or with a 6-digit code we email to it.',
       g_or: 'Or get a 6-digit code by email',
       g_email: 'Your email address', g_send_code: 'Email me a code',
       g_code_sent: 'If anything is shared with {email}, a code is on its way. It works for 10 minutes. Check the spam folder if it does not arrive.',
       g_code: 'Code from the email', g_verify: 'Sign in', g_other_email: 'Use another address',
-      g_staff: 'Staff at {company} sign in with Google on the home page.',
+      g_staff: 'Staff sign in with Google on the home page.',
       g_none: 'Nothing is shared with you right now. A share ends on the date the sender set, or earlier if they end it.',
       g_until: 'Shared by {by} until {date}', g_note: 'Note from {by}:',
       g_follow: 'The latest released version', g_version: 'V{n}', g_waiting: 'No version released yet. Come back when you get word from {by}.',
@@ -128,7 +130,7 @@
       terms_intro: 'These terms apply to everyone who signs in to {app}. Staff accept them when they confirm their details at first sign-in, and again whenever they change.',
       terms: [
         { h: 'Who can use the site', items: [
-          'The site is for {company} staff with a {d} Google account, and for people outside the company that staff share part of a project with.',
+          'The site is for staff of {company} with {acct}, and for people outside the company that staff share part of a project with.',
           'Sign in with your own account. Do not share it or let someone else work in your session.',
           'Access ends when you leave the company, and can be removed at any time if these rules are broken.'
         ] },
@@ -142,9 +144,9 @@
         ] },
         { h: 'The output', items: [
           'The BOQ, the completed drawings and the takeoff notes are a working draft for the person preparing the quotation.',
-          'The counts are not guaranteed. {company} gives no warranty that they are complete or correct.',
+          'The counts are not guaranteed. {Company} gives no warranty that they are complete or correct.',
           'Counts follow the drawings as they were sent. Read the takeoff notes for the calls made where the drawings were unclear.',
-          'Check the output against the drawings before pricing it or sending it to a client. {company} stays responsible for every quotation and submittal.',
+          'Check the output against the drawings before pricing it or sending it to a client. {Company} stays responsible for every quotation and submittal.',
           'The needed-by date sets the order of the queue and is a target date only.'
         ] },
         { h: 'Questions, issues and versions', items: [
@@ -560,11 +562,13 @@
 
       h_title: 'حصر الأجهزة وجداول الكميات من مخططات التيار الخفيف',
       h_lede: 'أنشئ مشروعاً، وأضف من يعملون عليه، وأرسل المخططات. يُحصر كل جهاز على اللوحات ويُحاط بدائرة ويُرقَّم، ثم يعود إليك جدول الكميات والمخططات بعد الحصر وملاحظات الحصر في الإصدار V1. يمكنك قراءتها في الموقع أو تنزيلها كلها في ملف ZIP واحد.',
-      google_sign_in: 'تسجيل الدخول باستخدام Google',
-      demo_note: 'تسجيل الدخول عبر Google غير مفعّل بعد، لذا يفتح هذا الزر عرضاً تجريبياً باسم موظف افتراضي دون الاتصال بـ Google، ولا يُرفع أي ملف.',
-      only_domain: 'يسجّل الموظفون الدخول بحساب Google الذي ينتهي بـ {d}.',
-      outsider_link: 'لست من {company}؟ إن شاركك أحد ملفات، {link}.',
+      demo_open: 'افتح العرض التجريبي',
+      demo_note: 'تسجيل الدخول عبر Google غير مفعّل بعد. يفتح العرض التجريبي باسم موظف افتراضي دون الاتصال بـ Google، ولا يُرفع أي شيء.',
+      only_domain: 'يسجّل الموظفون الدخول بحساب Google الخاص بالشركة.',
+      outsider_link: 'إن شاركك أحد ملفات مشروع، {link}.',
       outsider_link_text: 'سجّل الدخول من هنا',
+      co_generic: 'الشركة', co_generic_start: 'الشركة',
+      acct_domain: 'حسابات Google التي تنتهي بـ {d}', acct_company: 'حسابات Google الخاصة بالشركة',
       keep_signed_in: 'أبقني مسجّلاً على هذا الجهاز لمدة {days}',
       keep_hint: 'لا تضع العلامة على جهاز مشترك.',
       h_go_projects: 'انتقل إلى مشاريعك',
@@ -606,12 +610,12 @@
       gsi_failed: 'تعذّر تحميل تسجيل الدخول عبر Google. تحقق من الاتصال ثم أعد تحميل الصفحة.',
 
       g_title: 'ملفات شوركت معك',
-      g_intro: 'شاركك أحد موظفي {company} جزءاً من مشروع. سجّل الدخول بعنوان البريد الذي وصلته الدعوة: عبر Google إن كان هذا العنوان حساب Google، أو برمز من 6 أرقام نرسله إليه.',
+      g_intro: 'شاركك أحدهم جزءاً من مشروع. سجّل الدخول بعنوان البريد الذي وصلته الدعوة: عبر Google إن كان هذا العنوان حساب Google، أو برمز من 6 أرقام نرسله إليه.',
       g_or: 'أو اطلب رمزاً من 6 أرقام بالبريد',
       g_email: 'بريدك الإلكتروني', g_send_code: 'أرسل لي رمزاً',
       g_code_sent: 'إن كان هناك ما شورك مع {email} فالرمز في طريقه إليك، وهو صالح لمدة 10 دقائق. راجع مجلد الرسائل غير المرغوب فيها إن لم يصل.',
       g_code: 'الرمز الوارد في البريد', g_verify: 'تسجيل الدخول', g_other_email: 'استخدم عنواناً آخر',
-      g_staff: 'يسجّل موظفو {company} الدخول عبر Google من الصفحة الرئيسية.',
+      g_staff: 'يسجّل الموظفون الدخول عبر Google من الصفحة الرئيسية.',
       g_none: 'لا يوجد ما شورك معك الآن. تنتهي المشاركة في التاريخ الذي حدده المرسِل، أو قبله إن أنهاها.',
       g_until: 'شاركه {by} حتى {date}', g_note: 'ملاحظة من {by}:',
       g_follow: 'آخر إصدار معتمد', g_version: 'V{n}', g_waiting: 'لم يُعتمد أي إصدار بعد. عد عندما يبلغك {by}.',
@@ -666,7 +670,7 @@
       terms_intro: 'تسري هذه الشروط على كل من يسجّل الدخول إلى {app}. ويوافق عليها الموظفون عند تأكيد بياناتهم في أول تسجيل دخول، ثم كلما تغيّرت.',
       terms: [
         { h: 'من يحق له استخدام الموقع', items: [
-          'الموقع مخصص لموظفي {company} أصحاب حسابات Google التي تنتهي بـ {d}، ولمن يشاركهم الموظفون جزءاً من مشروع من خارج الشركة.',
+          'الموقع مخصص لموظفي {company} أصحاب {acct}، ولمن يشاركهم الموظفون جزءاً من مشروع من خارج الشركة.',
           'سجّل الدخول بحسابك الخاص، ولا تشاركه ولا تسمح لغيرك بالعمل في جلستك.',
           'ينتهي الوصول عند مغادرتك الشركة، ويمكن سحبه في أي وقت عند مخالفة هذه القواعد.'
         ] },
