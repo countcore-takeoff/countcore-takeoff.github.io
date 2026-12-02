@@ -45,17 +45,19 @@ A script error or an unhandled promise rejection from the site's own files is se
 
 ## Languages, themes and screens
 
-Every page works in English and Arabic, light and dark, and at phone, tablet and desktop widths. All text is in `i18n.js`; the Arabic still needs a native reader's check. On a first visit the site follows the browser language and the system theme, then keeps the visitor's choice. `theme.js` sets both before the page paints.
+Every page works in English and Arabic, light and dark, and at phone, tablet and desktop widths. All text is in `i18n.js`; the Arabic still needs a native reader's check. On a first visit the site follows the browser language and opens in the dark theme, then keeps the visitor's choice. `theme.js` sets both before the page paints.
 
 The font is Archivo, served from `fonts/` with its licence.
 
+`motion.js` adds the small movements: blocks rising in as they reach the screen, the line through the steps, the bar that shortens on scroll, the reading progress line, the back-to-top button and the example sheet leaning towards a mouse pointer. With the file missing, or with reduced motion set in the system, every page reads the same and nothing moves.
+
 ## Google sign-in
 
-With `googleClientId` set, Google draws the "Sign in with Google" button itself, in the site's theme (outline on light pages, filled black on dark ones, drawn again when the theme changes) and in the site's language, so the Arabic site shows Google's Arabic text. The home page button lists company accounts only and offers one-tap sign-in to someone already signed in with one. The button on Files shared with you takes any Google account. Whichever page it comes from, a company account goes the staff route and any other account the outside route, where the backend checks for an active share.
+With `googleClientId` set, Google draws the "Sign in with Google" button itself, in the site's theme (filled black on light pages, the white outline version on dark ones, drawn again when the theme changes) and in the site's language, so the Arabic site shows Google's Arabic text. The home page button lists company accounts only and offers one-tap sign-in to someone already signed in with one. The button on Files shared with you takes any Google account. Whichever page it comes from, a company account goes the staff route and any other account the outside route, where the backend checks for an active share.
 
 ## Demo mode
 
-While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. The sign-in buttons look like Google's, drawn to Google's branding rules in a light and a dark version, but they never contact Google: on the home page the button opens the demo as an example member of staff, and on Files shared with you it signs in as partner@example.com. The code sign-in works with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`. The demo user is an approver, and example colleagues show each stage of a position: approved, waiting, a change waiting, none chosen yet and blocked. The demo user's own request stays waiting, since another approver would decide it.
+While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. In place of Google's button there is a plain "Open the demo" button that never contacts Google: on the home page it opens the demo as an example member of staff, and on Files shared with you it signs in as partner@example.com. The code sign-in works with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`. The demo user is an approver, and example colleagues show each stage of a position: approved, waiting, a change waiting, none chosen yet and blocked. The demo user's own request stays waiting, since another approver would decide it.
 
 ## Settings
 

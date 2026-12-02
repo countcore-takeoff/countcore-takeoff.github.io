@@ -235,14 +235,6 @@
     b.textContent = dark ? t('theme_light') : t('theme_dark');
     b.setAttribute('aria-label', dark ? t('theme_to_light') : t('theme_to_dark'));
   }
-  // Follow the system setting until the person picks a theme themselves.
-  if (window.matchMedia) {
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-      let chosen = null;
-      try { chosen = localStorage.getItem('cc-theme'); } catch (err) { /* storage blocked */ }
-      if (!chosen) setTheme(e.matches ? 'dark' : 'light', false);
-    });
-  }
 
   function toggles() {
     const themeBtn = el('button', { type: 'button', class: 'toggle theme-btn', onclick: () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark', true) });
@@ -398,12 +390,12 @@
     google.accounts.id.initialize(opts);
     gsiFor = kind;
   }
-  // Google draws its own button in the site's theme and language: outline on light pages, filled black on
-  // dark ones, and Google's Arabic text on the Arabic site.
+  // Google draws its own button in the site's language. Its white outline style stands out on the graphite
+  // page and its filled black style on the light one.
   function paintGsi(slot) {
     slot.replaceChildren();
     google.accounts.id.renderButton(slot, {
-      type: 'standard', theme: currentTheme() === 'dark' ? 'filled_black' : 'outline', size: 'large',
+      type: 'standard', theme: currentTheme() === 'dark' ? 'outline' : 'filled_black', size: 'large',
       text: 'signin_with', shape: 'rectangular', width: 280, locale: L.lang === 'ar' ? 'ar' : 'en'
     });
   }
@@ -426,7 +418,7 @@
   // Google's button in live mode, a plain demo button otherwise. kind is 'staff' or 'guest'.
   function googleButton(kind, onDemo) {
     // Until a client ID is set there is no real Google sign-in, so the demo gets a plain button that says what it does.
-    if (isDemo()) return el('div', { class: 'gsi' }, el('button', { type: 'button', class: 'btn', text: t('demo_open'), onclick: onDemo }));
+    if (isDemo()) return el('div', { class: 'gsi' }, el('button', { type: 'button', class: 'btn btn-big', text: t('demo_open'), onclick: onDemo }));
     const slot = el('div', { class: 'gsi' });
     const msg = el('div');
     mountGsi(slot, msg, kind);
@@ -442,7 +434,7 @@
   }
 
   function signInButton() {
-    return el('button', { type: 'button', class: 'btn btn-top', text: t('sign_in'), onclick: () => {
+    return el('button', { type: 'button', class: 'nav-signin', text: t('sign_in'), onclick: () => {
       if (route() !== '/') { location.hash = '#/'; return; }
       const box = document.getElementById('signin');
       if (box) {
@@ -454,10 +446,10 @@
     } });
   }
 
-  function signInBlock() {
+  function signInBlock(beside) {
     const box = el('div', { class: 'signin', id: 'signin' });
     if (signInError) { box.append(errorBox(signInError)); signInError = null; }
-    box.append(googleButton('staff', startDemo));
+    box.append(el('div', { class: 'cta-row' }, googleButton('staff', startDemo), beside || null));
     if (isDemo()) box.append(el('p', { class: 'fine', text: t('demo_note') }));
     box.append(keepBox(cfg.rememberDays),
       el('p', { class: 'fine', text: t('only_domain') }),
@@ -470,7 +462,7 @@
   function shell(active, ...content) {
     const bare = needsDetails();
     let links;
-    if (!user) links = [['#/', t('nav_about'), 'about'], ['#/guide', t('nav_guide'), 'guide'], ['#/terms', t('nav_terms'), 'terms']];
+    if (!user) links = null;
     else if (user.guest) links = [['#/shared', t('nav_shared'), 'shared']];
     else if (bare) links = [];
     else {
@@ -497,12 +489,16 @@
     requestAnimationFrame(fitNav);
     return el('div', { class: 'page' },
       el('a', { class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); const m = document.getElementById('main'); if (m) m.focus(); }, text: t('skip') }),
+      el('div', { class: 'progress', 'aria-hidden': 'true' }),
       el('header', { class: 'top' },
         el('div', { class: 'top-in' },
           el('div', { class: 'brand' },
-            el('a', { class: 'brand-app', href: user && user.guest ? '#/shared' : '#/' }, el('span', { class: 'mark' }, el('img', { src: cfg.appMarkOnDark, alt: '' })), wordmark())),
-          links.length ? el('nav', { class: 'nav', 'aria-label': t('nav_main') },
-            links.map(([href, label, key]) => el('a', { href, class: key === active ? 'on' : null, 'aria-current': key === active ? 'page' : null, text: label }))) : null,
+            el('a', { class: 'brand-app', href: user && user.guest ? '#/shared' : '#/' }, wordmark())),
+          // Before sign-in the links jump to the home page's sections; the guide and terms are in the footer.
+          !links ? el('nav', { class: 'nav nav-jump', 'aria-label': t('nav_main') },
+            JUMPS.map(([id, key]) => el('a', { href: '#/', 'data-jump': id, onclick: (e) => { e.preventDefault(); jumpTo(id); }, text: t(key) })))
+            : links.length ? el('nav', { class: 'nav', 'aria-label': t('nav_main') },
+              links.map(([href, label, key]) => el('a', { href, class: key === active ? 'on' : null, 'aria-current': key === active ? 'page' : null, text: label }))) : null,
           el('div', { class: 'who' }, right),
           // The company logo shows only while a member of staff is signed in, at the far end of the bar,
           // apart from the application name. Signed-out pages and people outside the company see the app alone.
@@ -513,6 +509,17 @@
       user && !user.guest && !bare ? serviceLine() : null,
       el('main', { id: 'main', class: 'main', tabindex: '-1' }, note, content),
       footer(bare));
+  }
+
+  // The home page's sections that the links before sign-in jump to, by heading id.
+  const JUMPS = [['how-h', 'nav_how'], ['sys-h', 'nav_systems'], ['acc-h', 'nav_accuracy'], ['files-h', 'nav_security']];
+  let pendingJump = null;
+  function jumpTo(id) {
+    const head = document.getElementById(id);
+    if (!head) { pendingJump = id; location.hash = '#/'; return; }
+    head.closest('section').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+    head.setAttribute('tabindex', '-1');
+    head.focus({ preventScroll: true });
   }
 
   // The links move to a row of their own when they do not fit beside the name and buttons. How many fit
@@ -569,13 +576,16 @@
 
   // ---------- home page ----------
 
-  // A small floor plan with each device circled and numbered, the way the completed drawings come back.
-  function planSheet() {
+  // The example sheet: a floor plan on paper, tilted like a drawing on a desk, where each device is circled
+  // and numbered the way the completed drawings come back, with the count beside it.
+  function heroStage() {
     const syms = [
-      ['data', 30, 110], ['data', 150, 30], ['data', 320, 30], ['data', 400, 150], ['data', 570, 110], ['data', 160, 350], ['data', 450, 350],
-      ['ap', 115, 115], ['ap', 505, 115], ['ap', 300, 290],
-      ['cam', 38, 236], ['cam', 562, 236, true], ['cam', 300, 352]
-    ];
+      ['data', 60, 80], ['data', 160, 200], ['ap', 110, 140], ['data', 200, 70], ['cam', 255, 70], ['data', 310, 200],
+      ['data', 350, 200], ['ap', 400, 140], ['data', 450, 70], ['data', 590, 90], ['cam', 590, 205, true], ['data', 500, 200],
+      ['cam', 62, 255], ['ap', 320, 255],
+      ['data', 60, 450], ['data', 180, 300], ['ap', 120, 380], ['data', 222, 450], ['cam', 292, 450], ['data', 360, 300],
+      ['data', 440, 450], ['ap', 440, 370], ['data', 590, 300], ['data', 522, 450], ['cam', 590, 450, true]
+    ].sort((a, b) => a[1] - b[1] || a[2] - b[2]);
 
     function symbol(kind, x, y, flip) {
       if (kind === 'data') return svgEl('path', { class: 'p-sym', d: `M${x - 8} ${y - 6}H${x + 8}L${x} ${y + 7}Z` });
@@ -592,20 +602,29 @@
     const counter = { data: 0, ap: 0, cam: 0 };
     const marks = syms.map(([kind, x, y]) => {
       const n = ++counter[kind];
-      const tx = x > 540 ? x - 33 : x + 15;
-      const ty = y - 25;
+      const tx = x > 560 ? x - 34 : x + 14;
+      const ty = y - 26;
       const g = svgEl('g', { class: 'p-mark' },
         svgEl('circle', { class: 'p-ring', cx: x, cy: y, r: 17 }),
-        svgEl('rect', { class: 'p-tag', x: tx, y: ty, width: 18, height: 14 }),
-        svgEl('text', { class: 'p-num', x: tx + 9, y: ty + 10.5, 'text-anchor': 'middle' }, String(n)));
+        svgEl('rect', { class: 'p-tag', x: tx, y: ty, width: 20, height: 14 }),
+        svgEl('text', { class: 'p-num', x: tx + 10, y: ty + 10.5, 'text-anchor': 'middle' }, String(n)));
       return { kind, g };
     });
 
-    const svg = svgEl('svg', { class: 'plan', viewBox: '0 0 600 380', role: 'img', 'aria-label': t('h_plan_label') },
+    const ticks = [40, 180, 330, 470, 610].map((x) => `M${x} 28V40`).join('');
+    const svg = svgEl('svg', { class: 'plan', viewBox: '0 0 800 520', role: 'img', 'aria-label': t('h_plan_label') },
+      svgEl('rect', { class: 'p-paper', x: 0, y: 0, width: 800, height: 520 }),
+      svgEl('rect', { class: 'p-frame', x: 16, y: 16, width: 768, height: 488 }),
+      svgEl('path', { class: 'p-thin', d: `M40 34H610${ticks}M630 16V504M630 380H784M630 420H784M630 460H784M700 420V460M642 480H770M642 492H738` }),
+      svgEl('text', { class: 'p-tb', x: 642, y: 405 }, t('h_sheet')),
+      svgEl('text', { class: 'p-tb', x: 642, y: 446 }, 'E-101'),
+      svgEl('text', { class: 'p-tb', x: 712, y: 446 }, '1:100'),
       svgEl('g', { class: 'p-wall' },
-        svgEl('rect', { x: 10, y: 10, width: 580, height: 360 }),
-        svgEl('path', { d: 'M220 10V210M420 10V210M10 210H90M130 210H290M330 210H480M520 210H590' })),
-      svgEl('path', { class: 'p-door', d: 'M90 210V170A40 40 0 0 1 130 210M290 210V170A40 40 0 0 1 330 210M480 210V170A40 40 0 0 1 520 210' }),
+        svgEl('rect', { x: 40, y: 50, width: 570, height: 420 }),
+        svgEl('path', { d: 'M180 50V230M330 50V230M470 50V230M200 280V470M380 280V470M500 280V470' +
+          'M40 230H90M130 230H230M270 230H380M420 230H520M560 230H610M40 280H100M140 280H270M310 280H420M460 280H530M570 280H610' })),
+      svgEl('path', { class: 'p-door', d: 'M90 230V194A36 36 0 0 1 126 230M230 230V194A36 36 0 0 1 266 230M380 230V194A36 36 0 0 1 416 230M520 230V194A36 36 0 0 1 556 230' +
+        'M100 280V316A36 36 0 0 0 136 280M270 280V316A36 36 0 0 0 306 280M420 280V316A36 36 0 0 0 456 280M530 280V316A36 36 0 0 0 566 280' }),
       syms.map(([kind, x, y, flip]) => symbol(kind, x, y, flip)),
       marks.map((m) => m.g));
 
@@ -619,14 +638,17 @@
     });
     const total = el('span', { class: 'sheet-total' });
 
-    const node = el('figure', { class: 'sheet' },
-      el('div', { class: 'sheet-draw', dir: 'ltr' }, svg),
-      el('div', { class: 'sheet-strip' }, el('span', { text: t('h_sheet') }), total),
-      el('table', { class: 'sched' },
-        el('caption', { text: t('h_sched') }),
-        el('thead', null, el('tr', null, el('td'), el('th', { scope: 'col', text: t('h_item') }), el('th', { scope: 'col', class: 'qty', text: t('h_qty') }))),
-        el('tbody', null, rows)),
-      el('figcaption', { text: t('h_plan_note') }));
+    const node = el('figure', { class: 'hero-stage' },
+      el('div', { class: 'stage-tilt' },
+        el('div', { class: 'stage-grid', 'aria-hidden': 'true' }),
+        el('div', { class: 'sheet3d', dir: 'ltr' }, svg)),
+      el('div', { class: 'readout' },
+        el('div', { class: 'sheet-strip' }, el('span', { text: t('h_sched') }), total),
+        el('table', { class: 'sched' },
+          el('caption', { class: 'sr-only', text: t('h_sched') }),
+          el('thead', { class: 'sr-only' }, el('tr', null, el('td'), el('th', { scope: 'col', text: t('h_item') }), el('th', { scope: 'col', class: 'qty', text: t('h_qty') }))),
+          el('tbody', null, rows))),
+      el('figcaption', { class: 'sr-only', text: t('h_plan_note') }));
 
     function play(animate) {
       const seen = { data: 0, ap: 0, cam: 0 };
@@ -638,8 +660,9 @@
         total.textContent = t('h_counted', { n: shown });
       };
       total.textContent = t('h_counted', { n: 0 });
-      if (!animate || reduceMotion()) { while (shown < marks.length) step(); return; }
-      marks.forEach((m, i) => setTimeout(() => { if (node.isConnected && shown < marks.length) step(); }, 450 + i * 140));
+      if (!animate || reduceMotion()) { node.classList.add('settled'); while (shown < marks.length) step(); return; }
+      requestAnimationFrame(() => requestAnimationFrame(() => node.classList.add('settled')));
+      marks.forEach((m, i) => setTimeout(() => { if (node.isConnected && shown < marks.length) step(); }, 1000 + i * 85));
     }
     return { node, play };
   }
@@ -648,17 +671,23 @@
     setTitle(user ? t('nav_about') : '');
     const days = L.days(cfg.deleteAfterDays);
     const days30 = L.days(cfg.unconfirmedDeleteDays);
-    const sheet = planSheet();
+    const stage = heroStage();
+    const seeHow = el('a', { class: 'see-how', href: '#/', onclick: (e) => { e.preventDefault(); jumpTo('how-h'); }, text: t('h_see_how') });
+    // Each section: the heading on one side, what it says on the other.
+    const block = (id, title, cls, ...body) => el('section', { class: 'home-block' + (cls ? ' ' + cls : ''), 'aria-labelledby': id },
+      el('h2', { id }, ...[].concat(title)), el('div', { class: 'hb-body' }, ...body));
     root.replaceChildren(shell('about',
-      el('section', { class: 'hero', 'aria-labelledby': 'h-title' },
+      el('section', { class: homePlayed ? 'hero' : 'hero intro', 'aria-labelledby': 'h-title' },
         el('div', { class: 'hero-copy' },
           el('h1', { id: 'h-title', class: 'hero-title', text: t('h_title') }),
+          svgEl('svg', { class: 'hero-stroke', viewBox: '0 0 240 14', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+            svgEl('path', { d: 'M3 9C62 4.5 140 3.5 237 7' })),
           el('p', { class: 'hero-lede', text: t('h_lede') }),
-          user ? el('p', { class: 'hero-go' }, el('a', { class: 'btn btn-big', href: '#/', text: t('h_go_projects') })) : signInBlock()),
-        sheet.node),
+          user ? el('div', { class: 'hero-go cta-row' }, el('a', { class: 'btn btn-big', href: '#/', text: t('h_go_projects') }), seeHow) : signInBlock(seeHow)),
+        stage.node),
 
-      el('section', { class: 'home-block', 'aria-labelledby': 'out-h' },
-        el('h2', { id: 'out-h', text: t('h_out_title') }),
+      block('out-h', t('h_out_title'), null,
+        el('p', { class: 'lead', text: t('h_zip') }),
         el('table', { class: 'register outs' },
           el('thead', null, el('tr', null, ['h_out_file', 'h_out_format', 'h_out_what'].map((h) => el('th', { scope: 'col', text: t(h) })))),
           el('tbody', null, L.get('h_outs').map(([name, format, what]) => el('tr', null,
@@ -667,35 +696,31 @@
             el('td', { 'data-label': t('h_out_what'), text: what }))))),
         el('p', { class: 'after', text: t('h_out_after') })),
 
-      el('section', { class: 'home-block how', 'aria-labelledby': 'how-h' },
-        el('h2', { id: 'how-h', text: t('h_how_title') }),
+      block('how-h', t('h_how_title'), 'how',
+        el('p', { class: 'lead', text: t('h_start') }),
         el('ol', { class: 'steps' }, L.get('h_steps').map(([title, text], i) => el('li', null,
           el('span', { class: 'step-no', 'aria-hidden': 'true', text: String(i + 1) }),
           el('h3', { text: title }),
           el('p', { text: L.fill(text, { days, days30 }) })))),
         el('p', { class: 'after' }, el('a', { href: '#/guide', text: t('h_guide_link') }))),
 
-      el('section', { class: 'home-block trust', 'aria-labelledby': 'acc-h' },
-        el('h2', { id: 'acc-h', text: t('h_acc_title') }),
-        el('p', { text: t('h_acc_body') }),
+      block('acc-h', t('h_acc_title'), 'trust',
+        el('p', { class: 'lead', text: t('h_acc_body') }),
         el('p', { text: t('h_acc_body2') })),
 
-      el('section', { class: 'home-block', 'aria-labelledby': 'sys-h' },
-        el('h2', { id: 'sys-h', text: t('h_sys_title') }),
+      block('sys-h', t('h_sys_title'), null,
         el('ul', { class: 'systems' }, cfg.scopes.map((s) => el('li', { text: L.scope(s) }))),
         el('p', { class: 'after', text: t('h_sys_note') })),
 
-      el('section', { class: 'home-block next', 'aria-labelledby': 'next-h' },
-        el('h2', { id: 'next-h' }, el('span', { text: t('h_next_title') }), el('span', { class: 'tag tag-wait', text: t('h_next_tag') })),
-        el('p', { text: t('h_next_body') }),
+      block('next-h', [el('span', { text: t('h_next_title') }), el('span', { class: 'tag tag-wait', text: t('h_next_tag') })], 'next',
+        el('p', { class: 'lead', text: t('h_next_body') }),
         el('p', { text: t('h_next_body2') })),
 
-      el('section', { class: 'home-block home-files', 'aria-labelledby': 'files-h' },
-        el('h2', { id: 'files-h', text: t('h_files_title') }),
-        el('p', { text: t('h_files_body') }),
+      block('files-h', t('h_files_title'), 'home-files',
+        el('p', { class: 'lead', text: t('h_files_body') }),
         el('p', { text: t('h_files_body2', { days, days30 }) }),
         el('p', null, el('a', { href: '#/terms', text: t('h_terms_link') })))));
-    sheet.play(!homePlayed);
+    stage.play(!homePlayed);
     homePlayed = true;
   }
 
@@ -1445,7 +1470,7 @@
         cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
         cell(t('tb_team'), list(j.team), 'tb-wide'),
         cell(t('tb_specs'), specsText(j.specs), 'tb-wide'),
-        cell(t('tb_products'), productsText(j), 'tb-wide'),
+        cell(t('tb_products'), productsText(j), 'tb-full'),
         cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
         cell(t('tb_files'), fileLinks(j, drawings), 'tb-full'),
         cell(t('tb_docs'), fileLinks(j, docs), 'tb-full')));
@@ -2761,6 +2786,8 @@
       else renderProjects();
     }
     window.scrollTo(0, 0);
+    window.dispatchEvent(new Event('takeoff:rendered'));
+    if (pendingJump) { const id = pendingJump; pendingJump = null; requestAnimationFrame(() => jumpTo(id)); }
   }
 
   window.addEventListener('hashchange', render);

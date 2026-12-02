@@ -3,7 +3,7 @@
   var theme = null, lang = null;
   try { theme = localStorage.getItem('cc-theme'); lang = localStorage.getItem('cc-lang'); } catch (e) { /* storage blocked */ }
   if (theme !== 'light' && theme !== 'dark') {
-    theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    theme = 'dark';
   }
   if (lang !== 'en' && lang !== 'ar') {
     lang = (navigator.language || '').toLowerCase().indexOf('ar') === 0 ? 'ar' : 'en';

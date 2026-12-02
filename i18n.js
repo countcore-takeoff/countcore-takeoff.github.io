@@ -18,7 +18,11 @@
 
       // home page
       h_title: 'Counts and BOQs from ELV drawings',
-      h_lede: 'Start a project, add the people working on it and send the drawings. Every device on the sheets is counted, circled and numbered, and the BOQ, the completed drawings and the takeoff notes come back as V1. You can read them on the site or download them all in one zip.',
+      h_lede: 'Every device on the sheets is counted, circled and numbered, and the BOQ, the completed drawings and the takeoff notes come back as V1.',
+      h_start: 'Start a project, add the people working on it and send the drawings.',
+      h_zip: 'You can read them on the site or download them all in one zip.',
+      h_see_how: 'See how it works', to_top: 'Back to top',
+      nav_how: 'How it works', nav_systems: 'Systems', nav_accuracy: 'Accuracy', nav_security: 'Security',
       demo_open: 'Open the demo',
       demo_note: 'Google sign-in is not connected yet. The demo opens as an example member of staff and does not contact Google. Nothing is uploaded.',
       only_domain: 'Staff sign in with their company Google account.',
@@ -561,7 +565,11 @@
       foot_for: 'لموظفي {company} ومن يشاركونهم المشاريع.',
 
       h_title: 'حصر الأجهزة وجداول الكميات من مخططات التيار الخفيف',
-      h_lede: 'أنشئ مشروعاً، وأضف من يعملون عليه، وأرسل المخططات. يُحصر كل جهاز على اللوحات ويُحاط بدائرة ويُرقَّم، ثم يعود إليك جدول الكميات والمخططات بعد الحصر وملاحظات الحصر في الإصدار V1. يمكنك قراءتها في الموقع أو تنزيلها كلها في ملف ZIP واحد.',
+      h_lede: 'يُحصر كل جهاز على اللوحات ويُحاط بدائرة ويُرقَّم، ثم يعود إليك جدول الكميات والمخططات بعد الحصر وملاحظات الحصر في الإصدار V1.',
+      h_start: 'أنشئ مشروعاً، وأضف من يعملون عليه، وأرسل المخططات.',
+      h_zip: 'يمكنك قراءتها في الموقع أو تنزيلها كلها في ملف ZIP واحد.',
+      h_see_how: 'شاهد كيف يعمل', to_top: 'العودة إلى الأعلى',
+      nav_how: 'كيف يعمل', nav_systems: 'الأنظمة', nav_accuracy: 'الدقة', nav_security: 'الأمان',
       demo_open: 'افتح العرض التجريبي',
       demo_note: 'تسجيل الدخول عبر Google غير مفعّل بعد. يفتح العرض التجريبي باسم موظف افتراضي دون الاتصال بـ Google، ولا يُرفع أي شيء.',
       only_domain: 'يسجّل الموظفون الدخول بحساب Google الخاص بالشركة.',
