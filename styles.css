@@ -757,6 +757,9 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .link-danger { color: var(--red); }
 .link-danger:hover { color: var(--red); }
 .file-btn { margin-top: 6px; }
+/* The file boxes on New project are hidden. The area or button that opens each one shows its keyboard focus. */
+.sr-only:focus-visible + .drop, .sr-only:focus-visible + .file-btn { outline: 3px solid var(--accent); outline-offset: 2px; }
+.sr-only:focus-visible + .drop { border-color: var(--accent-ink); }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; }
 .block > h2 .link { font-size: 14px; font-weight: 400; margin-inline-start: auto; }
 .block > h2 { display: flex; align-items: baseline; gap: 14px; }

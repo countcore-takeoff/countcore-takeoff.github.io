@@ -1234,7 +1234,7 @@
       if (!d.drawings.length) problems.push(t('p_files'));
       if (!d.legend) problems.push(t('p_legend'));
       if (!d.rfp) problems.push(t('p_rfp'));
-      if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
+      if (problems.length) { stop(problems); return; }
       const specs = {};
       // Only the specs of the systems still ticked.
       for (const [k, v] of Object.entries(d.specs)) {
@@ -1532,11 +1532,14 @@
         docMsg, docList));
     draw();
     paintLegend();
-    return () => [
-      d.drawings.length ? null : t('p_files'),
-      d.legend ? null : t('p_legend'),
-      d.rfp ? null : t('p_rfp')
-    ].filter(Boolean);
+    return () => {
+      const problems = [];
+      problems.fields = [];
+      if (!d.drawings.length) { problems.push(t('p_files')); problems.fields.push(input); }
+      if (!d.legend) { problems.push(t('p_legend')); problems.fields.push(legendAsk.querySelector('input')); }
+      if (!d.rfp) { problems.push(t('p_rfp')); problems.fields.push(rfpAsk.querySelector('input')); }
+      return problems;
+    };
   }
 
   // Step 4: systems, client specs, preferred products and notes.
@@ -1586,7 +1589,12 @@
       field('f-notes', t('f_notes'), notes, t('f_notes_hint')));
     drawSpecs();
     drawProducts();
-    return () => (d.scope.length ? [] : [t('p_scope')]);
+    return () => {
+      const problems = [];
+      problems.fields = [];
+      if (!d.scope.length) { problems.push(t('p_scope')); problems.fields.push(body.querySelector('input[name=scope]')); }
+      return problems;
+    };
   }
 
   // The products of one system that fit a slot, preferred first.
