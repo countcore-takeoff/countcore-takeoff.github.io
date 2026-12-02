@@ -1332,7 +1332,12 @@
       const bad = raw.filter((m) => !A.isEmail(m) || !A.companyEmail(m));
       for (const m of raw) if (!bad.includes(m) && !d.team.includes(m) && m !== user.email) d.team.push(m);
       teamInput.value = bad.join(', ');
-      if (bad.length) teamMsg.replaceChildren(errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') }))));
+      const teamPart = teamInput.closest('.np-part') || body;
+      if (bad.length) {
+        const errs = errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') })));
+        teamMsg.replaceChildren(errs);
+        flagFields(teamPart, [teamInput], errs);
+      } else flagFields(teamPart, []);
       if (raw.includes(user.email)) teamMsg.append(el('p', { class: 'hint', role: 'status', text: t('np_team_self') }));
       drawTeam();
       return bad;
@@ -1818,8 +1823,12 @@
       e.preventDefault();
       const answers = {};
       for (const [id, box] of Object.entries(boxes)) answers[id] = box.value;
-      if (!Object.values(answers).some((a) => a.trim())) { msg.replaceChildren(errorBox(new Error(t('q_empty')))); return; }
-      if (!dateOk(date.box.value)) { msg.replaceChildren(errorBox(new Error(t('p_date')))); return; }
+      const bad = !Object.values(answers).some((a) => a.trim()) ? [Object.values(boxes)[0], t('q_empty')]
+        : !dateOk(date.box.value) ? [date.box, t('p_date')] : null;
+      const errs = bad ? errorBox(new Error(bad[1])) : null;
+      msg.replaceChildren(errs || '');
+      flagFields(e.target, bad ? [bad[0]] : [], errs);
+      if (bad) return;
       btn.disabled = true;
       try { redraw(await api.answerQuestions(j.id, answers, date.box.value)); say(t('q_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
@@ -1847,7 +1856,10 @@
     const days = L.days(cfg.deleteAfterDays);
     const date = dateGivenField('r-date');
     const btn = el('button', { class: 'btn', type: 'button', text: t('r_btn'), onclick: async () => {
-      if (!dateOk(date.box.value)) { msg.replaceChildren(errorBox(new Error(t('p_date')))); return; }
+      const scope = btn.closest('section') || document.body;
+      if (!dateOk(date.box.value)) { const errs = errorBox(new Error(t('p_date'))); msg.replaceChildren(errs); flagFields(scope, [date.box], errs); return; }
+      flagFields(scope, []);
+      msg.replaceChildren();
       if (!confirm(t('r_confirm', { n, days }))) return;
       btn.disabled = true;
       try { redraw(await api.confirmReceipt(j.id, date.box.value)); say(t('r_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
@@ -1942,7 +1954,12 @@
         const bad = raw.filter((m) => !A.isEmail(m) || !A.companyEmail(m));
         for (const m of raw) if (!bad.includes(m) && !list.includes(m) && m !== j.sentBy) list.push(m);
         input.value = bad.join(', ');
-        if (bad.length) msg.replaceChildren(errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') }))));
+        const scope = input.closest('.team-edit') || area;
+        if (bad.length) {
+          const errs = errorBox(new Error(t('p_team', { d: DOMAIN, list: bad.join(', ') })));
+          msg.replaceChildren(errs);
+          flagFields(scope, [input], errs);
+        } else flagFields(scope, []);
         if (raw.includes(j.sentBy)) msg.append(el('p', { class: 'hint', role: 'status', text: t('team_owner', { email: j.sentBy }) }));
         draw();
         return bad.length === 0;
@@ -2152,7 +2169,9 @@
           } }),
           el('label', { class: 'sr-only', for: 'sendback-note', text: t('rv_change') }), note,
           el('button', { class: 'btn btn-quiet', type: 'button', text: t('rv_back'), onclick: async () => {
-            if (!note.value.trim()) { msg.replaceChildren(errorBox(new Error(t('rv_back_empty')))); return; }
+            const scope = note.closest('section') || document.body;
+            if (!note.value.trim()) { const errs = errorBox(new Error(t('rv_back_empty'))); msg.replaceChildren(errs); flagFields(scope, [note], errs); return; }
+            flagFields(scope, []);
             try { redraw(await api.sendBack(j.id, note.value.trim())); say(t('rv_sent_back')); } catch (err) { msg.replaceChildren(errorBox(err)); }
           } })));
     }
@@ -2494,7 +2513,8 @@
     return el('form', { class: 'agree', novalidate: true, onsubmit: async (e) => {
       e.preventDefault();
       msg.replaceChildren();
-      if (!box.checked) { msg.replaceChildren(errorBox(new Error(t('g_agree_tick')))); box.focus(); return; }
+      if (!box.checked) { const errs = errorBox(new Error(t('g_agree_tick'))); msg.replaceChildren(errs); flagFields(e.target, [box], errs); return; }
+      flagFields(e.target, []);
       btn.disabled = true;
       try {
         await api.acceptShare(s.shareId);
@@ -2632,7 +2652,13 @@
         const product = { id: p ? p.id : '', system: fSys.value, preferred: pref.checked };
         for (const k of Object.keys(inputs)) product[k] = inputs[k].value.trim();
         const c = A.cleanProduct(product);
-        if (c.error) { fmsg.replaceChildren(errorBox(new Error(t('e_product', { why: t(c.error) })))); return; }
+        if (c.error) {
+          const errs = errorBox(new Error(t('e_product', { why: t(c.error) })));
+          fmsg.replaceChildren(errs);
+          flagFields(e.target, [{ p_system: fSys, p_maker: inputs.maker, p_model: inputs.model }[c.error]], errs);
+          return;
+        }
+        flagFields(e.target, []);
         save.disabled = true;
         try { refresh(await api.saveProduct(product)); say(t('pd_saved')); } catch (err) { fmsg.replaceChildren(errorBox(err)); save.disabled = false; }
       } },
@@ -2977,7 +3003,7 @@
           const why = el('input', { id: 'pp-why-' + r.email, dir: 'auto', maxlength: '200' });
           form.replaceChildren(el('label', { class: 'hint', for: why.id, text: t('pp_reason') }), el('div', { class: 'add-row' }, why,
             el('button', { type: 'button', class: 'btn btn-small btn-quiet', text: t('pp_reject_btn'), onclick: () => {
-              if (!why.value.trim()) { why.focus(); msg.replaceChildren(errorBox(new Error(t('pp_reason_need')))); return; }
+              if (!why.value.trim()) { const errs = errorBox(new Error(t('pp_reason_need'))); msg.replaceChildren(errs); flagFields(form, [why], errs); return; }
               act(() => api.rejectPosition(r.email, why.value.trim(), seen), 'pp_rejected_say', r);
             } }),
             el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => form.replaceChildren() })));
