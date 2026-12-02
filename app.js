@@ -790,7 +790,6 @@
             el('h3', { text: title }),
             el('p', { text: L.fill(text, { days, days30 }) }))))),
         el('p', { class: 'after steps-after' },
-          el('button', { type: 'button', class: 'link steps-play', hidden: true }),
           el('a', { href: '#/guide', text: t('h_guide_link') }))),
 
       block('sys-h', t('h_sys_title'), null,

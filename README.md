@@ -50,7 +50,7 @@ Every page works in English and Arabic, light and dark, and at phone, tablet and
 
 The font is Archivo, served from `fonts/` with its licence.
 
-`motion.js` adds the small movements: blocks rising in as they reach the screen, the five steps playing in turn (the line runs to each step, a small sheet travels along it, the step's drawing plays, and a button pauses it or plays it again), the bar that shortens on scroll, the reading progress line, the back-to-top button and the example sheet leaning towards a mouse pointer. With the file missing, or with reduced motion set in the system, every page reads the same and nothing moves.
+`motion.js` adds the small movements: blocks rising in as they reach the screen, the five steps following the scroll (as the list moves up the screen the line runs along it with a small sheet at its end, each step lights and plays its drawing when the line reaches it, scrolling back runs it back, and it stops when the reader stops), the bar that shortens on scroll, the reading progress line, the back-to-top button and the example sheet leaning towards a mouse pointer. With the file missing, or with reduced motion set in the system, every page reads the same and nothing moves.
 
 ## Google sign-in
 

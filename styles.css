@@ -437,14 +437,15 @@ html[dir=rtl] .register.outs td, html[dir=rtl] .register.outs tbody th { padding
 .steps { position: relative; list-style: none; margin: 0; padding: 30px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 28px; }
 .steps::before, .steps::after { content: ''; position: absolute; top: 0; inset-inline-start: 0; height: 2px; }
 .steps::before { inset-inline-end: 0; background: var(--rule); }
-.steps::after { width: var(--run-x, 0px); background: var(--accent); transition: width .9s var(--ease); }
+/* motion.js moves the line with the scroll; the short transition only smooths the steps between frames. */
+.steps::after { width: var(--run-x, 0px); background: var(--accent); transition: width .12s linear; }
 .steps li { position: relative; transition: opacity .45s ease; }
 .steps li::before {
   content: ''; position: absolute; top: -36px; inset-inline-start: 0; width: 10px; height: 10px; border-radius: 50%;
-  background: var(--page); border: 2px solid var(--rule-strong); transition: background .3s .5s, border-color .3s .5s;
+  background: var(--page); border: 2px solid var(--rule-strong); transition: background .2s, border-color .2s;
 }
 .steps li.on::before, .steps li.done::before, .steps.ended li::before { background: var(--accent); border-color: var(--accent); }
-.steps.playing li:not(.on):not(.done), .steps.paused li:not(.on):not(.done) { opacity: .38; }
+.steps.playing li:not(.on):not(.done) { opacity: .38; }
 .steps li.on h3 { color: var(--accent-ink); }
 /* On the light page the accent text is ink, so the step being played is underlined in yellow instead. */
 html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var(--accent-line); text-underline-offset: 5px; }
@@ -453,14 +454,13 @@ html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var
   position: absolute; top: -9px; inset-inline-start: var(--run-x, 0px); z-index: 2; width: 15px; height: 19px;
   margin-inline-start: -2px; background: var(--paper); border: 1.5px solid var(--accent); border-radius: 1px;
   clip-path: polygon(0 0, 62% 0, 100% 30%, 100% 100%, 0 100%); opacity: 0;
-  transition: inset-inline-start .9s var(--ease), top .9s var(--ease), opacity .3s;
+  transition: inset-inline-start .12s linear, top .12s linear, opacity .3s;
 }
-.steps-wrap:has(.steps.playing) .runner, .steps-wrap:has(.steps.paused) .runner { opacity: 1; }
+.steps-wrap:has(.steps.playing) .runner { opacity: 1; }
 .step-no { display: block; font-size: 15px; font-weight: 650; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .steps h3 { font-size: 18px; margin: 8px 0 8px; transition: color .3s; }
 .steps p { color: var(--ink-2); font-size: 15px; }
 .steps-after { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 28px; }
-.steps-play { font-weight: 600; }
 
 /* The drawings for each step. Paper and markup as on the example sheet; lines off the paper in page ink. */
 .vig { display: block; width: 100%; max-width: 230px; height: auto; margin: 0 0 14px; overflow: visible; }
@@ -500,7 +500,6 @@ html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var
   .steps li.on .v-dl { animation: v-dl .7s var(--ease) var(--d, 0s) both; }
   .steps li.on .v-press { animation: v-press .7s var(--ease) var(--d, 0s) both; }
   .steps li.on .v-gone .v-paper { animation: v-gone .9s ease var(--d, 0s) both; }
-  .steps.paused li.on * { animation-play-state: paused !important; }
 }
 @keyframes v-drop { from { opacity: 0; transform: translateY(-16px); } }
 @keyframes v-pop { from { opacity: 0; transform: scale(.3); } }
@@ -1069,7 +1068,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 34px; padding: 0; padding-inline-start: 34px; }
   .steps::before, .steps::after { top: 6px; inset-inline-start: 4px; width: 2px; }
   .steps::before { bottom: 6px; height: auto; inset-inline-end: auto; }
-  .steps::after { height: var(--run-y, 0px); transition: height .9s var(--ease); }
+  .steps::after { height: var(--run-y, 0px); transition: height .12s linear; }
   .steps li { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); column-gap: 26px; align-items: start; }
   .steps li > :not(.vig) { grid-column: 2; }
   .steps li .vig { grid-row: 1 / span 3; margin: 0; }
