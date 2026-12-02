@@ -30,7 +30,7 @@ window.APP_CONFIG = {
 
   // Date of the current terms and rules. Change it whenever the terms change, and everyone
   // is asked to read and accept them again at their next sign-in.
-  termsVersion: '2026-12-01',
+  termsVersion: '2026-12-02',
 
   // Choices for "Department" on the details form shown after first sign-in.
   departments: ['Sales', 'Presales', 'Projects', 'Engineering', 'Operations', 'Management', 'Other'],
