@@ -582,8 +582,9 @@ html:not([data-theme=dark]) .progress { background: var(--accent-line); }
   opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .25s, transform .25s, visibility .25s, border-color .2s;
 }
 .to-top.show { opacity: 1; visibility: visible; transform: none; }
-/* Where the corner panel spans the width, the button moves up above it while it is open. */
-@media (max-width: 600px) { .to-top { inset-block-end: calc(22px + var(--tray-h, 0px)); } }
+/* Below about 660 px the corner panel (up to 560 px wide from the start edge) reaches the button's column,
+   so the button moves up above it while it is open. */
+@media (max-width: 660px) { .to-top { inset-block-end: calc(22px + var(--tray-h, 0px)); } }
 .to-top:hover { border-color: var(--accent); }
 .to-top svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .to-top { transition: none; } }
@@ -953,11 +954,11 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .v-actions { text-align: end; white-space: nowrap; }
 .v-actions > * + * { margin-inline-start: 8px; }
 .revs .v-actions .btn { vertical-align: middle; }
-.date-send { display: flex; align-items: flex-end; gap: 14px 18px; flex-wrap: wrap; margin-top: 8px; }
+.date-send { display: flex; align-items: flex-start; gap: 14px 18px; flex-wrap: wrap; margin-top: 8px; }
 .date-send .field { margin-top: 0; flex: 0 1 260px; }
 .date-send .field .hint { font-size: 13px; }
-.date-send .btn { margin-bottom: 22px; }
-.issue .date-send .btn { margin-top: 0; }
+/* Level with the date box whatever the length of the hint under it: the label is one 14 px line plus 6 px. */
+.date-send .btn, .issue .date-send .btn { margin-top: calc(14px * 1.3 + 6px + 1px); }
 .team-edit { margin-top: 8px; padding: 14px 16px 16px; border: 1px solid var(--rule-strong); background: var(--sheet); max-width: 720px; }
 .team-edit .send-row { margin-top: 14px; }
 
@@ -1216,7 +1217,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .slot-empty { grid-column: auto; }
   .add-row { max-width: none; }
   .date-send .field { flex-basis: 100%; }
-  .date-send .btn { margin-bottom: 0; }
+  .date-send .btn, .issue .date-send .btn { margin-top: 0; }
 
   .vw-panel { padding: 10px 10px 12px; border-width: 1.5px; border-top: 0; }
   .vw-tabs { border-bottom-width: 1.5px; }
