@@ -1290,6 +1290,34 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   * { transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* ---------- Windows high contrast ---------- */
+
+/* Forced colours swap every colour for the few the person picked and drop backgrounds. Marks that differed only by
+   colour, or that are drawn as a background, get system colours here so they still tell things apart: the page
+   you are on, the open tab, the step reached, a status square, the lines of the title block. */
+@media (forced-colors: active) {
+  .nav a { border-bottom-color: Canvas; }
+  .nav a.on, .nav a[aria-current] { border-bottom-color: Highlight; }
+  .vw-tab { border-color: Canvas; }
+  .vw-tab[aria-selected=true] { border-color: CanvasText; }
+  .sheet-tab[aria-pressed=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  .stepper li, .track li { border-top-color: GrayText; }
+  .stepper li.done, .track li.past { border-top-color: CanvasText; }
+  .stepper li.now, .track li.now { border-top-color: Highlight; }
+  .stepper li.done .st-no { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; color: Canvas; }
+  .tag::before { forced-color-adjust: none; }
+  .tag-work::before, .tag-ask::before, .tag-done::before { background: CanvasText; }
+  .tag-wait::before, .tag-closed::before { background: Canvas; border-color: CanvasText; }
+  .tb-grid { forced-color-adjust: none; background: CanvasText; }
+  .tb-grid > * { forced-color-adjust: auto; }
+  .progress-bar { forced-color-adjust: none; background: Highlight; }
+  .steps::before, .steps::after, .steps li::before { forced-color-adjust: none; }
+  .steps::before { background: GrayText; }
+  .steps::after { background: Highlight; }
+  .steps li::before { background: Canvas; border-color: CanvasText; }
+  .steps li.on::before, .steps li.done::before, .steps.ended li::before { background: Highlight; border-color: Highlight; }
+}
+
 /* ---------- print ---------- */
 
 /* Paper is white in both themes: the dark theme's light text prints faint or not at all, as browsers drop
