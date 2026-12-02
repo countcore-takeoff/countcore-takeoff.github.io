@@ -20,7 +20,7 @@ For staff, after Google sign-in with a company account and the details form:
 - New project in four steps: people (collaborators at the company and people outside it), the project (name, client, a date filled with today), files (drawings and documents such as the RFP, whether the set includes the legend and whether there is an RFP or specification), and scope (systems, client specs and preferred products). With no legend, the page says the count goes ahead by symbol and the names come once the legend is sent;
 - the project page: status, the place in the takeoff queue with an expected date while the project waits (marked as an estimate), questions, versions with View and Download all, issues, confirm receipt, collaborators, sharing (with whether each outside person has agreed to the confidentiality note), who opened the files and the activity;
 - the viewer for each version, with tabs for the BOQ, the completed drawings and the files;
-- Records, and for reviewers the accuracy table;
+- Records, with search, and for reviewers the accuracy table;
 - Products, the company list offered when a project starts, with add, change, delete and bulk import from Excel, CSV or pasted cells;
 - To check, for reviewers;
 - Your details, with the position (chosen from the company list and approved before it counts), email preferences and "Sign out everywhere";
@@ -38,6 +38,8 @@ The company logo shows in the header and footer only while a member of staff is 
 
 Every date a person can enter is filled with today and may be changed. The site always keeps the real time beside it, and both show on the project page.
 
+A share ends at the end of its last day in the company's time zone (`timeZone` in `config.js`, the same as the backend's), and its end date is printed in that zone, so every reader sees the day that was picked. The needed-by date is printed the same way wherever the reader is.
+
 When the takeoff PC has not been in touch with the backend for a while (2 hours by default), every staff page shows one line under the header saying so, because new projects wait until it is back. The site asks the backend at most every 5 minutes.
 
 ## Errors in the browser
@@ -46,7 +48,7 @@ A script error or an unhandled promise rejection from the site's own files is se
 
 ## Languages, themes and screens
 
-Every page works in English and Arabic, light and dark, and at phone, tablet and desktop widths. All text is in `i18n.js`; the Arabic still needs a native reader's check. On a first visit the site follows the browser language and opens in the dark theme, then keeps the visitor's choice. `theme.js` sets both before the page paints.
+Every page works in English and Arabic, light and dark, and at phone, tablet and desktop widths. Moving to another page puts the keyboard focus at the start of the new page's content, and a form that finds a problem marks the fields concerned and moves to the first of them. All text is in `i18n.js`; the Arabic still needs a native reader's check. On a first visit the site follows the browser language and opens in the dark theme, then keeps the visitor's choice. `theme.js` sets both before the page paints.
 
 The font is Archivo, served from `fonts/` with its licence.
 
