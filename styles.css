@@ -215,7 +215,9 @@ html[data-theme=dark] .on-dark { display: block !important; }
   display: flex; align-items: center; gap: 14px; margin-inline-start: auto;
   font-size: 14px; color: var(--header-dim);
 }
-.who-name { color: var(--header-text); text-decoration: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-name { color: var(--header-text); text-decoration: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* Sign out stays on one line; on the narrowest phones the name gives way instead. */
+.who > .link { white-space: nowrap; }
 .who-name:hover, .who-name[aria-current] { color: var(--header-text); text-decoration: underline; }
 .top .link { color: var(--header-text); }
 .toggles { display: flex; gap: 6px; }
