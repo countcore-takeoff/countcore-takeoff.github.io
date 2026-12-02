@@ -616,6 +616,11 @@ html:not([data-theme=dark]) .progress { background: var(--accent-line); }
 .to-top:hover { border-color: var(--accent); }
 .to-top svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .to-top { transition: none; } }
+/* Between the phone layout and about 1,340 px the footer's last link runs under the button at the bottom of the
+   page, so the footer keeps the button's corner clear. */
+@media (min-width: 661px) and (max-width: 1339px) {
+  .foot .foot-in { padding-inline-end: 80px; }
+}
 
 /* ---------- terms ---------- */
 
@@ -1352,7 +1357,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .skip, .progress, .top .nav, .top .who, .svc, .foot, .tray, .to-top, .upload-progress, .back,
   button:not(.file-link):not(.sheet-tab[aria-pressed="true"]), .btn, input, select, textarea, .date-send, .filters, .vw-filter, .pg-nav, .pg-zoom, .send-row, .add-row,
   .np-actions, .hero-stage, section[aria-labelledby="i-h"], section[aria-labelledby="r-h"], .block-review, .share-form,
-  .team-edit, .pd-form, form.np, .guest-form, .agree, .details-form { display: none !important; }
+  .team-edit, .pd-form, form.np, .guest-form, .agree, .details-form, .ax-block:not(.ax-loaded) { display: none !important; }
   .top { position: static; border-bottom: 1px solid #000000; }
   /* Examples printed from the demo still say they are examples. */
   .demo { border: 1px solid #888888; }

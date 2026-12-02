@@ -76,7 +76,10 @@
     const a = document.activeElement;
     if (a && a !== lastIn && root.contains(a)) { lastIn = a; lastKey = focusKey(a); }
   }, true);
-  document.addEventListener('pointerdown', (e) => { if (!(e.target.closest && e.target.closest(FOCUSABLE + ', label'))) forget(); }, true);
+  // Any mouse or touch press leaves the keyboard path. Some browsers (Safari, Firefox on a Mac) do not focus a
+  // clicked button, so the focusin above cannot be relied on to notice it. A click into a text box is followed
+  // again by the focusin that comes after.
+  document.addEventListener('pointerdown', forget, true);
   const focusLost = () => { const a = document.activeElement; return !a || a === document.body; };
   function focusNow() {
     if (focusLost() && lastIn && (lastIn.disabled || !lastIn.isConnected)) return lastKey || '#main';
@@ -90,7 +93,12 @@
     root.replaceChildren(node);
     if (!key) return;
     const target = findKey(key) || fallbackFor(key) || document.getElementById('main');
-    if (target) target.focus({ preventScroll: true });
+    if (target) land(target);
+  }
+  // A cell or heading that held the keyboard is drawn again without its tabindex, so it is given one again.
+  function land(n) {
+    if (!n.matches(FOCUSABLE) && !n.hasAttribute('tabindex')) n.setAttribute('tabindex', '-1');
+    n.focus({ preventScroll: true });
   }
   // Without a redraw: a button enabled again after a failed request takes back the focus it lost when it was
   // disabled, and a control that removed itself hands the focus on in its section.
@@ -106,7 +114,7 @@
     if (!to && lastKey && lastKey.row) to = fallbackFor(lastKey);
     if (!to) to = nearest(list, lastIn);
     if (!to) to = fallbackFor(lastKey);
-    if (to) to.focus({ preventScroll: true });
+    if (to) land(to);
   }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
   function nearest(list, gone) {
     const m = list.find((r) => Array.prototype.some.call(r.removedNodes, (n) => n === gone || (n.contains && n.contains(gone))));
@@ -249,6 +257,9 @@
   };
   const posDept = (id, dept) => (id ? posName(id) + (L.lang === 'ar' ? '، ' : ', ') + L.dept(dept) : '');
   const listJoin = (arr) => arr.join(L.lang === 'ar' ? '، ' : ', ');
+  // A list of addresses: each one isolated, so two or more keep their order in an Arabic sentence, and each breaks
+  // after the @ first.
+  const listNodes = (arr) => arr.map((x, i) => [i ? (L.lang === 'ar' ? '، ' : ', ') : '', ltr(x)]);
   const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const isDemo = () => A.isDemo();
   const route = () => location.hash.replace(/^#/, '') || '/';
@@ -1452,12 +1463,12 @@
       if (here) {
         flash = el('div', { class: 'ok flash', role: 'status' },
           el('p', null, tn('sent_ok', { link: el('span', null, ltr(job.id), ' ', el('bdi', { text: job.project })) })),
-          shared.length ? el('p', { text: t('sent_shares', { list: listJoin(shared) }) }) : null,
+          shared.length ? el('p', null, tn('sent_shares', { list: el('span', null, listNodes(shared)) })) : null,
           failed.map(([email, why]) => el('p', { class: 'warn-line', text: t('sent_share_failed', { email, why }) })));
         location.hash = '#/job/' + job.id;
       } else {
         trayNote([tn('sent_ok', { link: el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project })) }),
-          shared.length ? [' ', t('sent_shares', { list: listJoin(shared) })] : null]);
+          shared.length ? [' ', tn('sent_shares', { list: el('span', null, listNodes(shared)) })] : null]);
         failed.forEach(([email, why]) => trayNote(t('sent_share_failed', { email, why }), true));
       }
     }
@@ -1895,7 +1906,7 @@
     const cell = (label, value, cls) => el('div', { class: 'tb-cell ' + (cls || '') },
       el('span', { class: 'tb-label', text: label }),
       el('span', { class: 'tb-value' }, value || el('span', { class: 'muted', text: t('none') })));
-    const list = (arr) => (arr.length ? arr.map((x, i) => [i ? ', ' : '', ltr(x)]) : null);
+    const list = (arr) => (arr.length ? listNodes(arr) : null);
     const drawings = j.files.filter((f) => f.kind !== 'document');
     const docs = j.files.filter((f) => f.kind === 'document');
     return el('section', { class: 'titleblock', 'aria-label': t('tb_label') },
@@ -2313,6 +2324,7 @@
         const rows = await api.jobAccess(j.id);
         const had = document.activeElement === btn || focusLost();
         btn.hidden = true;
+        sec.classList.add('ax-loaded');
         slot.replaceChildren(rows.length ? el('ul', { class: 'log' }, rows.map((r) => el('li', null,
           el('span', { class: 'log-at', text: fmtTime(r.at) }),
           el('span', null, r.email ? ltr(r.email) : null, ' ',
@@ -2326,7 +2338,9 @@
         slot.replaceChildren(errorBox(err));
       }
     } });
-    return el('section', { class: 'block', 'aria-labelledby': 'ax-h' }, el('h2', { id: 'ax-h', text: t('ax_h') }), btn, slot);
+    // On paper the section shows only once the list is loaded: the button that loads it does not print.
+    const sec = el('section', { class: 'block ax-block', 'aria-labelledby': 'ax-h' }, el('h2', { id: 'ax-h', text: t('ax_h') }), btn, slot);
+    return sec;
   }
 
   function reviewerBlock(j, redraw) {
@@ -2472,7 +2486,7 @@
         ? rows[head].map((h) => NUM_HEAD.test(String(h).trim()))
         : (rows[0] || []).map((c, i) => i > 0);
       const cap = head > 0 ? rows.slice(0, head).map((r) => r.filter((c) => String(c).trim()).join(' ')).filter(Boolean).join(' / ') : '';
-      const cols = Math.max(1, head >= 0 ? rows[head].filter((c) => String(c).trim()).length : Math.max(0, ...body.map((r) => r.length)));
+      const cols = Math.max(1, head >= 0 ? rows[head].filter((c) => String(c).trim()).length : body.reduce((m, r) => Math.max(m, r.length), 0));
       count.textContent = t('vw_rows', { n: shown.length });
       wrap.replaceChildren(el('table', { class: 'boq' },
         cap ? el('caption', { dir: 'auto', text: cap }) : null,
@@ -2876,7 +2890,15 @@
         }
         flagFields(e.target, []);
         save.disabled = true;
-        try { refresh(await api.saveProduct(product)); say(t('pd_saved')); } catch (err) { fmsg.replaceChildren(errorBox(err)); save.disabled = false; }
+        try {
+          refresh(await api.saveProduct(product));
+          say(t('pd_saved'));
+          // The keyboard goes to the changed product's Change button, or to the add button that replaced the form.
+          // Left to itself it would land on the search box at the top of the page, out of view.
+          const row = p ? slot.querySelector('[data-key="pd:' + CSS.escape(p.id) + '"]') : null;
+          const to = (row && row.querySelector('button')) || slot.querySelector('.pd-edit button');
+          if (to) to.focus();
+        } catch (err) { fmsg.replaceChildren(errorBox(err)); save.disabled = false; }
       } },
       el('h2', { text: p ? t('pd_edit_h') : t('pd_add_h') }),
       el('div', { class: 'pd-grid' },
@@ -2977,10 +2999,14 @@
           refresh(products);
           const out = document.getElementById('imp-result');
           if (out) {
-            out.replaceChildren(el('div', { class: 'ok', role: 'status' },
+            // The keyboard goes to the result, which is read out when it gets there.
+            const done = el('div', { class: 'ok', tabindex: '-1' },
               el('p', { text: t('pd_imported', { added: r.added, updated: r.updated, skipped: r.skippedCount }) }),
-              r.skipped.length ? el('ul', null, r.skipped.slice(0, 20).map((s) => el('li', { text: t('pd_row', { row: s.row, why: t(s.why) }) }))) : null),
-              r.warnings && r.warnings.length ? oddList(r.warnings, 'pd_odd_done') : null);
+              r.skipped.length ? el('ul', null, r.skipped.slice(0, 20).map((s) => el('li', { text: t('pd_row', { row: s.row, why: t(s.why) }) }))) : null);
+            out.replaceChildren(done);
+            if (r.warnings && r.warnings.length) out.append(oddList(r.warnings, 'pd_odd_done'));
+            done.focus({ preventScroll: true });
+            done.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'nearest' });
           }
         } catch (err) {
           progress.done();
