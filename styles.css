@@ -1047,6 +1047,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .pg-zoom { margin-inline-start: auto; }
 .pg-zoom .btn { min-width: 38px; }
 .pg-count { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.pg-name { display: none; }
 .pg-view { position: relative; overflow: auto; max-height: 78vh; background: var(--page); border: 1px solid var(--rule-strong); }
 .pg-img { display: block; width: 100%; height: auto; max-width: none; background: #fff; transition: opacity .15s; }
 .pg-img.loading { opacity: .35; }
@@ -1300,11 +1301,19 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   html[data-theme=dark] .on-light { display: block !important; }
   html[data-theme=dark] .on-dark { display: none !important; }
   body { background: #ffffff; }
-  .skip, .progress, .top .nav, .top .who, .demo, .svc, .foot, .tray, .to-top, .upload-progress, .back,
-  button:not(.file-link), .btn, input, select, textarea, .date-send, .filters, .vw-filter, .pg-nav, .pg-zoom, .send-row, .add-row,
+  .skip, .progress, .top .nav, .top .who, .svc, .foot, .tray, .to-top, .upload-progress, .back,
+  button:not(.file-link):not(.sheet-tab[aria-pressed="true"]), .btn, input, select, textarea, .date-send, .filters, .vw-filter, .pg-nav, .pg-zoom, .send-row, .add-row,
   .np-actions, .hero-stage, section[aria-labelledby="i-h"], section[aria-labelledby="r-h"], .block-review, .share-form,
   .team-edit, .pd-form, form.np, .guest-form, .agree, .details-form { display: none !important; }
   .top { position: static; border-bottom: 1px solid #000000; }
+  /* Examples printed from the demo still say they are examples. */
+  .demo { border: 1px solid #888888; }
+  /* The sheet and the drawing a printed page shows are named on it. */
+  .sheet-tab[aria-pressed="true"] { border: 0; background: none; padding: 0; color: #000000; font-weight: 650; }
+  .pg-name { display: inline; margin-inline-start: 10px; font-weight: 600; }
+  /* The title block's lines and the status squares are drawn as backgrounds, which browsers leave off paper
+     unless told to keep them. */
+  .tb-grid, .tag { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .file-link { text-decoration: none; color: var(--ink); }
   .boq-wrap, .pg-view, .table-scroll, .imp-table { max-height: none !important; overflow: visible !important; }
   .boq th, .boq thead th { position: static; }

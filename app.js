@@ -15,32 +15,68 @@
     if (a.id) return '#' + CSS.escape(a.id);
     const tg = a.closest('.toggles');
     if (tg) return '.toggles > :nth-child(' + (Array.prototype.indexOf.call(tg.children, a.closest('.toggles > *')) + 1) + ')';
-    // A control with no id of its own is found again in its section by its kind, its text and its place among
-    // the same ones. If it is gone (a form that closed after saving), the section's heading takes the focus.
+    // A control with no id of its own is found again by its kind, its text and its place among the same ones:
+    // inside its row when it belongs to one (a person, a product, a share), otherwise inside its section.
+    const label = (a.textContent || '').trim();
+    const like = (box) => Array.prototype.filter.call(box.querySelectorAll(a.tagName), (n) => (n.textContent || '').trim() === label);
     const sec = a.closest('section[aria-labelledby]');
-    if (sec) {
-      const label = (a.textContent || '').trim();
-      const same = Array.prototype.filter.call(sec.querySelectorAll(a.tagName), (n) => (n.textContent || '').trim() === label);
-      return { head: sec.getAttribute('aria-labelledby'), tag: a.tagName, label, at: Math.max(0, same.indexOf(a)) };
+    const head = sec ? sec.getAttribute('aria-labelledby') : null;
+    const row = a.closest('[data-key]');
+    if (row) {
+      const key = (n) => (n && n.dataset ? n.dataset.key || null : null);
+      return { head, row: key(row), next: key(row.nextElementSibling), prev: key(row.previousElementSibling), tag: a.tagName, label, at: Math.max(0, like(row).indexOf(a)) };
     }
+    if (sec) return { head, tag: a.tagName, label, at: Math.max(0, like(sec).indexOf(a)) };
     return '#main';
   }
+  // A spot that holds the keyboard and does nothing when Enter is pressed: a row's first cell, or a heading.
+  function quietSpot(n) {
+    const spot = n.matches('tr') ? n.cells[0] : n;
+    if (spot && !spot.hasAttribute('tabindex')) spot.setAttribute('tabindex', '-1');
+    return spot;
+  }
+  const usable = (n) => !n.disabled && !n.closest('[hidden]');
+  const byKey = (k) => (k ? root.querySelector('[data-key="' + CSS.escape(k) + '"]') : null);
+  const secOf = (k) => (k && k.head ? root.querySelector('section[aria-labelledby="' + CSS.escape(k.head) + '"]') : null);
+  // The same control again, or null. In a row only that row is searched: the same button in another person's
+  // row is never a match, so a second Enter cannot act on someone else.
   function findKey(key) {
     if (typeof key === 'string') return root.querySelector(key);
-    const sec = root.querySelector('section[aria-labelledby="' + CSS.escape(key.head) + '"]');
-    if (!sec) return null;
-    const same = Array.prototype.filter.call(sec.querySelectorAll(key.tag), (n) => (n.textContent || '').trim() === key.label && !n.disabled && !n.closest('[hidden]'));
-    if (same.length) return same[Math.min(key.at, same.length - 1)];
-    const head = sec.querySelector('#' + CSS.escape(key.head));
-    if (head && !head.hasAttribute('tabindex')) head.setAttribute('tabindex', '-1');
-    return head;
+    const box = key.row ? byKey(key.row) : secOf(key);
+    if (!box) return null;
+    const same = Array.prototype.filter.call(box.querySelectorAll(key.tag), (n) => (n.textContent || '').trim() === key.label && usable(n));
+    return same.length ? same[Math.min(key.at, same.length - 1)] : null;
   }
+  // Where the keyboard goes when that control is gone. A row's action hands it to the row, or to the row beside
+  // it if the row left the list, never to a button. Otherwise the heading of the section it was in.
+  function fallbackFor(key) {
+    if (!key || typeof key === 'string') return null;
+    if (key.row) {
+      const n = byKey(key.row) || byKey(key.next) || byKey(key.prev);
+      if (n) return quietSpot(n);
+    }
+    const sec = secOf(key);
+    const head = sec ? sec.querySelector('#' + CSS.escape(key.head)) : null;
+    return head ? quietSpot(head) : null;
+  }
+  const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
   // The last control the keyboard was on, and where to find it again. A button that disables itself while it
   // works, or a control that is removed, drops the focus to the page body; the redraw that follows then starts
   // from this one instead.
+  // Only focus the keyboard put there is followed: a mouse user who clicked a control and then the page is never
+  // pulled back to that control by a redraw.
   let lastIn = null;
   let lastKey = null;
-  root.addEventListener('focusin', (e) => { lastIn = e.target; lastKey = focusKey(e.target); });
+  const forget = () => { lastIn = null; lastKey = null; };
+  root.addEventListener('focusin', (e) => {
+    if (e.target.matches(':focus-visible')) { lastIn = e.target; lastKey = focusKey(e.target); } else forget();
+  });
+  // A key pressed on a control also counts: whoever clicked it is now using the keyboard there.
+  root.addEventListener('keydown', () => {
+    const a = document.activeElement;
+    if (a && a !== lastIn && root.contains(a)) { lastIn = a; lastKey = focusKey(a); }
+  }, true);
+  document.addEventListener('pointerdown', (e) => { if (!(e.target.closest && e.target.closest(FOCUSABLE + ', label'))) forget(); }, true);
   const focusLost = () => { const a = document.activeElement; return !a || a === document.body; };
   function focusNow() {
     if (focusLost() && lastIn && (lastIn.disabled || !lastIn.isConnected)) return lastKey || '#main';
@@ -49,9 +85,11 @@
   function mount(node) {
     const key = moved ? '#main' : focusNow();
     moved = false;
+    // Nothing had the focus: the redraw leaves it that way, and the controls it removes are not followed.
+    if (!key) forget();
     root.replaceChildren(node);
     if (!key) return;
-    const target = findKey(key) || document.getElementById('main');
+    const target = findKey(key) || fallbackFor(key) || document.getElementById('main');
     if (target) target.focus({ preventScroll: true });
   }
   // Without a redraw: a button enabled again after a failed request takes back the focus it lost when it was
@@ -62,9 +100,33 @@
       if (!lastIn.disabled && list.some((m) => m.target === lastIn)) lastIn.focus({ preventScroll: true });
       return;
     }
-    const to = lastKey ? findKey(lastKey) : null;
+    // The control was removed. In order: the same control drawn again; for a row, the row; otherwise the first
+    // control that replaced it, or the next control after the place it was; last, its section's heading.
+    let to = lastKey ? findKey(lastKey) : null;
+    if (!to && lastKey && lastKey.row) to = fallbackFor(lastKey);
+    if (!to) to = nearest(list, lastIn);
+    if (!to) to = fallbackFor(lastKey);
     if (to) to.focus({ preventScroll: true });
   }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
+  function nearest(list, gone) {
+    const m = list.find((r) => Array.prototype.some.call(r.removedNodes, (n) => n === gone || (n.contains && n.contains(gone))));
+    if (!m || !m.target.isConnected) return null;
+    for (const n of m.addedNodes) {
+      const c = n.nodeType === 1 ? (n.matches(FOCUSABLE) ? n : n.querySelector(FOCUSABLE)) : null;
+      if (c && usable(c)) return c;
+    }
+    const after = m.nextSibling && m.nextSibling.isConnected ? m.nextSibling : null;
+    const scope = m.target.closest('section, form, #main') || root;
+    const follows = (c) => (after
+      ? after === c || after.contains(c) || !!(after.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)
+      : !!(m.target.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) && !m.target.contains(c));
+    return Array.prototype.find.call(scope.querySelectorAll(FOCUSABLE), (c) => usable(c) && c.getClientRects().length && follows(c)) || null;
+  }
+  let printOpened = [];
+  window.addEventListener('beforeprint', () => {
+    printOpened = Array.prototype.filter.call(root.querySelectorAll('details:not([open])'), (d) => { d.open = true; return true; });
+  });
+  window.addEventListener('afterprint', () => { printOpened.forEach((d) => { d.open = false; }); printOpened = []; });
   const announcer = document.getElementById('announce');
   const SESSION_KEY = 'countcore-takeoff-session';
   const DOMAIN = '@' + cfg.allowedDomain;
@@ -1585,7 +1647,12 @@
     const row = (f, arr) => el('li', null,
       el('span', { class: 'f-name', dir: 'auto', text: f.name }),
       el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
-      el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { arr.splice(arr.indexOf(f), 1); draw(); } }));
+      el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => {
+        const i = arr.indexOf(f);
+        arr.splice(i, 1);
+        draw();
+        refocus(arr === d.drawings ? list : docList, 'button', i, arr === d.drawings ? input : docInput);
+      } }));
     // Two questions about the set. Both need an answer before the next step.
     function choice(name, key, options, onPick) {
       return el('fieldset', { class: 'radios ask', id: 'np-' + name, role: 'radiogroup', 'aria-labelledby': 'np-' + name + '-l' },
@@ -2145,7 +2212,7 @@
     const listNode = shares.length
       ? el('table', { class: 'register shares' },
           el('thead', null, el('tr', null, ['sh_email', 'sh_what', 'sh_which', 'sh_until'].map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: t('sh_end') })))),
-          el('tbody', null, shares.slice().reverse().map((s) => el('tr', { class: s.active ? null : 'row-off' },
+          el('tbody', null, shares.slice().reverse().map((s) => el('tr', { class: s.active ? null : 'row-off', 'data-key': 'sh:' + s.id },
             el('td', { 'data-label': t('sh_email') }, ltr(s.email), s.note ? el('span', { class: 'sub', dir: 'auto', text: s.note }) : null,
               s.accepted ? el('span', { class: 'sub', text: t('sh_accepted', { date: fmtShort(s.accepted) }) })
                 : s.active ? el('span', { class: 'sub', text: t('sh_not_accepted') }) : null),
@@ -2405,13 +2472,16 @@
         ? rows[head].map((h) => NUM_HEAD.test(String(h).trim()))
         : (rows[0] || []).map((c, i) => i > 0);
       const cap = head > 0 ? rows.slice(0, head).map((r) => r.filter((c) => String(c).trim()).join(' ')).filter(Boolean).join(' / ') : '';
+      const cols = Math.max(1, head >= 0 ? rows[head].filter((c) => String(c).trim()).length : Math.max(0, ...body.map((r) => r.length)));
       count.textContent = t('vw_rows', { n: shown.length });
       wrap.replaceChildren(el('table', { class: 'boq' },
         cap ? el('caption', { dir: 'auto', text: cap }) : null,
         head >= 0 ? el('thead', null, el('tr', null, rows[head].map((c, i) => el('th', { scope: 'col', class: endCols[i] ? 'n' : null, dir: 'auto', text: c })))) : null,
         el('tbody', null, shown.map((r) => {
           const filled = r.filter((c) => String(c).trim()).length;
-          return el('tr', { class: filled <= 2 && !r.some((c, i) => i > 0 && numeric(c)) ? 'sec' : null },
+          // A section heading ("2 | Access control") leaves columns empty. On a sheet of two columns, such as
+          // the calls made, a full row is an ordinary row.
+          return el('tr', { class: filled <= 2 && filled < cols && !r.some((c, i) => i > 0 && numeric(c)) ? 'sec' : null },
             r.map((c, i) => el('td', { class: endCols[i] && numeric(c) ? 'n' : null, dir: 'auto', text: c })));
         }))));
     }
@@ -2432,6 +2502,8 @@
     const pick = el('select', { id: 'pg-pick' },
       pages.map((p, i) => el('option', { value: String(i), text: (i + 1) + '. ' + (p.label || p.name) })));
     const label = el('span', { class: 'pg-count' });
+    // On screen the page picker names the drawing; on paper, where the picker is left out, this does.
+    const pgName = el('span', { class: 'pg-name', dir: 'auto' });
     const prev = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_prev'), onclick: () => go(at - 1) });
     const next = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_next'), onclick: () => go(at + 1) });
     const zoomOut = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-label': t('vw_zoom_out'), text: '−', onclick: () => setZoom(zoom - 1) });
@@ -2451,6 +2523,9 @@
       zoom = Math.max(0, Math.min(ZOOMS.length - 1, z));
       img.style.width = (ZOOMS[zoom] * 100) + '%';
       view.classList.toggle('zoomed', zoom > 0);
+      // The button that becomes usable is enabled first, so the one being disabled can hand the keyboard to it.
+      if (zoom > 0) zoomOut.disabled = false;
+      if (zoom < ZOOMS.length - 1) zoomIn.disabled = false;
       handOff(zoomOut, zoomIn, zoom === 0);
       handOff(zoomIn, zoomOut, zoom === ZOOMS.length - 1);
     }
@@ -2464,9 +2539,12 @@
       at = i;
       pick.value = String(i);
       label.textContent = t('vw_page', { i: i + 1, n: pages.length });
+      if (i > 0) prev.disabled = false;
+      if (i < pages.length - 1) next.disabled = false;
       handOff(prev, next, i === 0);
       handOff(next, prev, i === pages.length - 1);
       img.alt = pages[i].label || pages[i].name;
+      pgName.textContent = img.alt;
       view.setAttribute('aria-label', t('vw_drawings') + ', ' + label.textContent);
       if (!quiet) say(label.textContent + ', ' + img.alt);
       status.textContent = t('vw_loading_page');
@@ -2488,7 +2566,7 @@
     return el('div', { class: 'pg-panel' },
       el('div', { class: 'vw-bar' },
         el('div', { class: 'pg-nav' }, prev, el('label', { class: 'sr-only', for: 'pg-pick', text: t('vw_drawings') }), pick, next),
-        label,
+        label, pgName,
         el('div', { class: 'pg-zoom' }, zoomOut, fit, zoomIn)),
       view);
   }
@@ -2671,6 +2749,7 @@
       const first = list.find((x) => x.shareId === shareId);
       if (first && !first.accepted) {
         if (!live()) return;
+        setTitle(first.project);
         mount(shell('shared', back(), el('section', { class: 'guest-share', 'aria-labelledby': 'gv-h' },
           el('h1', { id: 'gv-h' }, el('bdi', { text: first.project })), agreeBox(first, () => renderGuestView(shareId)))));
         return;
@@ -2757,7 +2836,7 @@
           el('thead', null, el('tr', null,
             ['pd_col_system', 'pd_col_category', 'pd_col_maker', 'pd_col_model', 'pd_col_name', 'pd_col_pref'].map((h) => el('th', { scope: 'col', text: t(h) })),
             data.canEdit ? el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: t('pd_edit') })) : null)),
-          el('tbody', null, shown.map((p) => el('tr', null,
+          el('tbody', null, shown.map((p) => el('tr', { 'data-key': 'pd:' + p.id },
             el('td', { 'data-label': t('pd_col_system'), text: L.scope(p.system) }),
             // The value is isolated rather than the cell turned, so on phones the label stays on the page's side.
             el('td', { 'data-label': t('pd_col_category') }, el('bdi', { text: p.category })),
@@ -2767,7 +2846,7 @@
             el('td', { 'data-label': t('pd_col_pref') }, p.preferred ? el('span', { class: 'tag tag-done', text: t('pd_pref_yes') }) : ''),
             // The two actions stack when the table is short of width, so the column does not push Delete off the edge.
             data.canEdit ? el('td', { class: 'v-actions' }, el('span', { class: 'acts' },
-              el('button', { type: 'button', class: 'link', text: t('pd_edit'), onclick: () => editForm(p) }),
+              el('button', { type: 'button', class: 'link', text: t('pd_edit'), onclick: (ev) => editForm(p, ev.currentTarget) }),
               el('button', { type: 'button', class: 'link link-danger', text: t('pd_delete'), onclick: async () => {
                 if (!confirm(t('pd_delete_q', { name: p.maker + ' ' + p.model }))) return;
                 try { refresh(await api.deleteProducts([p.id])); say(t('pd_deleted')); } catch (err) { msg.replaceChildren(errorBox(err)); }
@@ -2776,7 +2855,7 @@
         : el('p', { class: 'empty', text: list.length ? t('no_match') : t('pd_none') }));
     }
 
-    function editForm(p) {
+    function editForm(p, opener) {
       const cur = p || { system: sys.value || cfg.scopes[0], category: '', maker: '', model: '', name: '', notes: '', preferred: false };
       const fSys = el('select', { id: 'pf-sys' }, cfg.scopes.map((s) => el('option', { value: s, selected: s === cur.system, text: L.scope(s) })));
       const inputs = {};
@@ -2808,7 +2887,11 @@
         field('pf-name', t('pd_col_name'), inputs.name),
         field('pf-notes', t('pd_col_notes'), inputs.notes, t('optional'))),
       el('label', { class: 'check pd-pref' }, pref, el('span', { text: t('pd_pref_yes') })),
-      el('div', { class: 'send-row' }, save, el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => formSlot.replaceChildren(addButton()) })),
+      el('div', { class: 'send-row' }, save, el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => {
+        // The keyboard goes back to the Change that opened the form, or to the add button that replaces it.
+        formSlot.replaceChildren(addButton());
+        (opener && opener.isConnected ? opener : formSlot.querySelector('button')).focus();
+      } })),
       fmsg));
       formSlot.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
       inputs.maker.focus({ preventScroll: true });
@@ -3119,6 +3202,8 @@
 
     function personRow(r) {
       const self = r.email === user.email;
+      // Closing the form hands the keyboard back to the button that opened it.
+      const closeForm = (opener) => { form.replaceChildren(); if (opener.isConnected) opener.focus(); };
       const actions = el('div', { class: 'pp-actions' });
       const form = el('div', { class: 'pp-form' });
       // The request as this row shows it. The backend refuses a decision if the person changed it since.
@@ -3126,24 +3211,26 @@
       if (self) actions.append(el('span', { class: 'muted', text: t('pp_self') }));
       else {
         if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, '', seen), 'pp_approved_say', r) }));
-        actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: () => {
+        actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: (ev) => {
+          const opener = ev.currentTarget;
           const pick = el('select', { id: 'pp-pos-' + r.email, 'aria-label': t('pp_set') },
             el('option', { value: '', text: t('pf_position_pick') }),
             [1, 2, 3, 4].map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
               cfg.positions.filter((x) => x.level === level).map((x) => el('option', { value: x.id, selected: (r.position || r.approved) === x.id, text: posName(x.id) })))));
           form.replaceChildren(el('p', { class: 'hint', text: t('pp_set_hint', { dept: L.dept(r.dept) }) }), el('div', { class: 'add-row' }, pick,
             el('button', { type: 'button', class: 'btn btn-small', text: t('pp_set_btn'), onclick: () => { if (pick.value) act(() => api.approvePosition(r.email, pick.value, seen), 'pp_approved_say', r); } }),
-            el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => form.replaceChildren() })));
+            el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => closeForm(opener) })));
           pick.focus();
         } }));
-        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_reject'), onclick: () => {
+        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_reject'), onclick: (ev) => {
+          const opener = ev.currentTarget;
           const why = el('input', { id: 'pp-why-' + r.email, dir: 'auto', maxlength: '200' });
           form.replaceChildren(el('label', { class: 'hint', for: why.id, text: t('pp_reason') }), el('div', { class: 'add-row' }, why,
             el('button', { type: 'button', class: 'btn btn-small btn-quiet', text: t('pp_reject_btn'), onclick: () => {
               if (!why.value.trim()) { const errs = errorBox(new Error(t('pp_reason_need'))); msg.replaceChildren(errs); flagFields(form, [why], errs); return; }
               act(() => api.rejectPosition(r.email, why.value.trim(), seen), 'pp_rejected_say', r);
             } }),
-            el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => form.replaceChildren() })));
+            el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => closeForm(opener) })));
           why.focus();
         } }));
         actions.append(el('button', { type: 'button', class: 'link', text: r.blocked ? t('pp_unblock') : t('pp_block'), onclick: () => {
@@ -3151,7 +3238,7 @@
           act(() => api.blockPerson(r.email, !r.blocked), r.blocked ? 'pp_unblocked_say' : 'pp_blocked_say', r);
         } }));
       }
-      return el('tr', { class: r.blocked ? 'row-off' : r.pending ? 'row-ask' : null },
+      return el('tr', { class: r.blocked ? 'row-off' : r.pending ? 'row-ask' : null, 'data-key': 'pp:' + r.email },
         el('td', { class: 'proj', 'data-label': t('pp_col_person') },
           r.name ? el('bdi', { class: 'pp-name', text: r.name }) : null,
           el('span', { class: 'sub', dir: 'ltr', text: r.email }),
@@ -3245,7 +3332,8 @@
   function render() {
     seq++;
     const h = route();
-    moved = shownRoute !== null && shownRoute !== h;
+    // A sign-in on the same address has already asked for this (startSession), so it is kept, not overwritten.
+    moved = moved || (shownRoute !== null && shownRoute !== h);
     shownRoute = h;
     if (!h.startsWith('/job/') || !h.includes('/v/')) {
       if (!h.startsWith('/shared/')) forgetPages();
