@@ -248,6 +248,13 @@
   // person was on another page go there too.
   const tray = el('div', { class: 'tray', role: 'status', hidden: true });
   document.body.append(tray);
+  // The panel's height, for the back-to-top button to sit above it on narrow screens.
+  // A resize observer also sees the panel wrap to more lines when the window narrows.
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty('--tray-h', (tray.hidden ? 0 : tray.offsetHeight + 10) + 'px');
+    }).observe(tray);
+  }
   // Takes a line off the corner panel. If its button had the keyboard, the keyboard goes to the next line's
   // button, or to the start of the content when it was the last line.
   function trayRemove(line) {

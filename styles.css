@@ -582,6 +582,8 @@ html:not([data-theme=dark]) .progress { background: var(--accent-line); }
   opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .25s, transform .25s, visibility .25s, border-color .2s;
 }
 .to-top.show { opacity: 1; visibility: visible; transform: none; }
+/* Where the corner panel spans the width, the button moves up above it while it is open. */
+@media (max-width: 600px) { .to-top { inset-block-end: calc(22px + var(--tray-h, 0px)); } }
 .to-top:hover { border-color: var(--accent); }
 .to-top svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .to-top { transition: none; } }
