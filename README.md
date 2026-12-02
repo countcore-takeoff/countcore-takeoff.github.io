@@ -81,6 +81,8 @@ The backend and the worker live in a separate private repository with their setu
 
 ## Security on a static host
 
+Each script and the stylesheet are linked from `index.html` with `?v=` and a code (for example `?v=20261202b`). GitHub Pages lets browsers keep a file for 10 minutes, so change the code on every link with each update: browsers then fetch the new files together and never run new code with an old stylesheet.
+
 GitHub Pages cannot send security headers, so `index.html` carries a strict content policy as a meta tag and `theme.js` hides the page and breaks out if it is ever loaded inside another site's frame. The session is kept in the tab, or on the device for 30 days when "keep me signed in" is ticked.
 
 No drawings, client names, project data, keys or prices belong in this repository.
