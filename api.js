@@ -422,6 +422,10 @@
       if (!p) throw fail('e_no_person');
       return p;
     }
+    // As in the backend: a decision is refused when the request changed after the page showed it.
+    function asSeen(p, seen) {
+      if (!seen || String(seen.position || '') !== String(p.position || '') || String(seen.dept || '') !== String(p.dept || '')) throw fail('e_person_moved');
+    }
     const peopleOn = (j) => {
       const all = {};
       for (const x of everyone()) all[x.email] = { email: x.email, name: x.name || '', position: x.approved || '' };
@@ -508,8 +512,9 @@
       async listPeople() {
         return wait(everyone().map(row).sort((a, b) => (a.pending === b.pending ? a.name.localeCompare(b.name) : a.pending ? -1 : 1)));
       },
-      async approvePosition(email, position) {
+      async approvePosition(email, position, seen) {
         const p = other(email);
+        asSeen(p, seen);
         const want = position || p.position;
         if (!positionOf(want)) throw fail('e_bad_request');
         const different = !!position && position !== p.position;
@@ -518,10 +523,11 @@
         commit();
         return wait(row(Object.assign({ email }, p)));
       },
-      async rejectPosition(email, reason) {
+      async rejectPosition(email, reason, seen) {
         const p = other(email);
         const why = String(reason || '').trim();
         if (!why || why.length > 200) throw fail('e_bad_request');
+        asSeen(p, seen);
         if (!pendingOf(p)) throw fail('e_person_moved');
         if (p.approved) { p.position = p.approved; p.dept = p.approvedDept || p.dept; } else p.position = '';
         p.positionNote = why;
@@ -1079,8 +1085,8 @@
       serviceStatus: () => call('serviceStatus'),
       staffDirectory: () => call('staffDirectory'),
       listPeople: () => call('listPeople', { filter: 'all' }),
-      approvePosition: (email, position) => call('approvePosition', { email, position: position || '' }),
-      rejectPosition: (email, reason) => call('rejectPosition', { email, reason }),
+      approvePosition: (email, position, seen) => call('approvePosition', { email, position: position || '', seen }),
+      rejectPosition: (email, reason, seen) => call('rejectPosition', { email, reason, seen }),
       blockPerson: (email, blocked) => call('blockPerson', { email, blocked: !!blocked }),
       reportError: (body) => quietReport(user, body),
       reset() {}

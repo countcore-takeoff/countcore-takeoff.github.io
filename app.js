@@ -2630,16 +2630,18 @@
       const self = r.email === user.email;
       const actions = el('div', { class: 'pp-actions' });
       const form = el('div', { class: 'pp-form' });
+      // The request as this row shows it. The backend refuses a decision if the person changed it since.
+      const seen = { position: r.position, dept: r.dept };
       if (self) actions.append(el('span', { class: 'muted', text: t('pp_self') }));
       else {
-        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, ''), 'pp_approved_say', r) }));
+        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, '', seen), 'pp_approved_say', r) }));
         actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: () => {
           const pick = el('select', { id: 'pp-pos-' + r.email, 'aria-label': t('pp_set') },
             el('option', { value: '', text: t('pf_position_pick') }),
             [1, 2, 3, 4].map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
               cfg.positions.filter((x) => x.level === level).map((x) => el('option', { value: x.id, selected: (r.position || r.approved) === x.id, text: posName(x.id) })))));
           form.replaceChildren(el('p', { class: 'hint', text: t('pp_set_hint', { dept: L.dept(r.dept) }) }), el('div', { class: 'add-row' }, pick,
-            el('button', { type: 'button', class: 'btn btn-small', text: t('pp_set_btn'), onclick: () => { if (pick.value) act(() => api.approvePosition(r.email, pick.value), 'pp_approved_say', r); } }),
+            el('button', { type: 'button', class: 'btn btn-small', text: t('pp_set_btn'), onclick: () => { if (pick.value) act(() => api.approvePosition(r.email, pick.value, seen), 'pp_approved_say', r); } }),
             el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => form.replaceChildren() })));
           pick.focus();
         } }));
@@ -2648,7 +2650,7 @@
           form.replaceChildren(el('label', { class: 'hint', for: why.id, text: t('pp_reason') }), el('div', { class: 'add-row' }, why,
             el('button', { type: 'button', class: 'btn btn-small btn-quiet', text: t('pp_reject_btn'), onclick: () => {
               if (!why.value.trim()) { why.focus(); msg.replaceChildren(errorBox(new Error(t('pp_reason_need')))); return; }
-              act(() => api.rejectPosition(r.email, why.value.trim()), 'pp_rejected_say', r);
+              act(() => api.rejectPosition(r.email, why.value.trim(), seen), 'pp_rejected_say', r);
             } }),
             el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => form.replaceChildren() })));
           why.focus();
