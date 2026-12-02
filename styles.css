@@ -636,7 +636,7 @@ html[lang=ar] .accept input { margin-top: 6px; }
 .unit span { color: var(--ink-2); font-size: 14px; }
 .send-row { display: flex; align-items: center; gap: 16px; margin-top: 22px; flex-wrap: wrap; }
 .send-row input { max-width: 300px; }
-.progress { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
+.upload-progress { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
 .progress-bar { height: 6px; width: 0; background: var(--accent); transition: width .1s linear; }
 .progress-text { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
@@ -795,7 +795,7 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 }
 .tray-line { padding: 8px 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tray-line + .tray-line { border-top: 1px solid var(--header-rule); }
-.tray-error { color: #ffb4ab; }
+.tray-error { color: var(--red); }
 .tray .link { color: var(--header-text); }
 
 /* ---------- projects list ---------- */
@@ -880,7 +880,7 @@ button.st-btn:hover .st-label { text-decoration: underline; text-underline-offse
   margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--rule-strong);
 }
 .np-actions .btn:not(.btn-quiet) { margin-inline-start: auto; min-width: 140px; }
-.np-actions .progress { flex-basis: 100%; }
+.np-actions .upload-progress { flex-basis: 100%; }
 
 .add-row { display: flex; gap: 10px; margin-top: 12px; max-width: 560px; }
 .add-row input { flex: 1; min-width: 0; }

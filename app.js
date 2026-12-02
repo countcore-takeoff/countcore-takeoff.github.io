@@ -22,6 +22,14 @@
   let service = null;
   let servicePending = null;
   const listState = { q: '', f: 'all' };
+  // A page someone asked for before signing in, opened once they are in.
+  let wanted = null;
+  function takeWanted(guest) {
+    const w = wanted;
+    wanted = null;
+    if (!w) return null;
+    return guest === w.startsWith('/shared/') ? w : null;
+  }
   const pageUrls = new Map();
 
   // ---------- small helpers ----------
@@ -94,7 +102,7 @@
     const d = new Date(isoTime);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
-  const daysUntil = (s) => Math.max(0, Math.ceil((new Date(s).getTime() - Date.now()) / DAY));
+  const daysUntil = (s) => Math.max(0, Math.round((Date.parse(dayOf(s) + 'T12:00:00') - Date.parse(today() + 'T12:00:00')) / DAY));
   const shortName = (email) => String(email || '').split('@')[0];
   // A position's name in the visitor's language, from the list in config.js.
   const posName = (id) => {
@@ -165,6 +173,8 @@
     return el('input', { id, type: 'date', required: true, value: value || today(), min: addDays(today(), -365), max: addDays(today(), 365), 'aria-describedby': id + '-hint' });
   }
   const dateOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= addDays(today(), -365) && v <= addDays(today(), 365);
+  // The needed-by date is optional; when given it is from today to a year ahead.
+  const dueOk = (v) => !v || (/^\d{4}-\d{2}-\d{2}$/.test(v) && v >= today() && v <= addDays(today(), 365));
 
   function saveBlob(blob, name) {
     const url = URL.createObjectURL(blob);
@@ -202,7 +212,7 @@
   function progressBar() {
     const bar = el('div', { class: 'progress-bar' });
     const txt = el('span', { class: 'progress-text' });
-    const node = el('div', { class: 'progress', hidden: true }, el('div', { class: 'progress-track' }, bar), txt);
+    const node = el('div', { class: 'upload-progress', hidden: true }, el('div', { class: 'progress-track' }, bar), txt);
     return {
       node,
       set(a, b, label) {
@@ -296,17 +306,28 @@
     api = null;
     productCache = null;
     draft = null;
+    keepChoice = false;
+    listState.q = '';
+    listState.f = 'all';
+    peopleState.f = 'pending';
+    viewerTab = 'boq';
+    tray.replaceChildren();
+    tray.hidden = true;
     service = null;
     directory = null;
   }
   function signOut() {
     endSession();
+    wanted = null;
     if (route() !== '/') location.hash = '#/';
     else render();
   }
   function showSignInError(err, guest) {
+    const was = route();
     endSession();
     signInError = err;
+    // A session that ran out comes back to the page it was on.
+    if (!['/', '/signin', '/shared', '/terms', '/guide', '/about'].includes(was)) wanted = was;
     const to = guest ? '/shared' : '/signin';
     if (route() !== to) location.hash = '#' + to;
     else render();
@@ -334,7 +355,9 @@
     if (fresh) {
       const h = route();
       let to = h;
-      if (user.guest) to = '/shared';
+      const w = takeWanted(!!user.guest);
+      if (user.guest) to = w || '/shared';
+      else if (w) to = w;
       else if (['/terms', '/about', '/guide', '/shared', '/signin'].includes(h) || h.startsWith('/shared/')) to = '/';
       if (to !== h) location.hash = '#' + to;
       else render();
@@ -369,7 +392,7 @@
   // One answer for both buttons. A company account goes the staff route. Any other Google account is
   // signed in as someone outside the company, and the backend refuses it unless something is shared with it.
   async function onGoogleSignIn(resp) {
-    const onShared = route() === '/shared';
+    const onShared = route().startsWith('/shared');
     let claims;
     try { claims = decodeJwt(resp.credential); } catch (e) { showSignInError(new Error(t('gsi_unreadable')), onShared); return; }
     const staff = claims.hd === cfg.allowedDomain || A.companyEmail(claims.email);
@@ -409,6 +432,7 @@
     loadGsi().then(() => {
       if (!slot.isConnected) return;
       setUpGsi(kind);
+      for (const s of gsiSlots) if (!s.isConnected) gsiSlots.delete(s);
       gsiSlots.add(slot);
       paintGsi(slot);
       if (kind === 'staff') google.accounts.id.prompt();
@@ -583,7 +607,7 @@
       // The company is named only to people who are signed in.
       user ? el('p', { class: 'foot-for' }, tn('foot_for', { company: cfg.company })) : null,
       el('p', { class: 'foot-links' },
-        el('a', { href: user && !user.guest ? '#/about' : '#/', text: t('nav_about') }),
+        user && user.guest ? null : el('a', { href: user ? '#/about' : '#/', text: t('nav_about') }),
         user && user.guest ? null : el('a', { href: '#/guide', text: t('nav_guide') }),
         el('a', { href: '#/terms', text: t('nav_terms') }),
         staff ? el('a', { href: '#/profile', text: t('nav_profile') }) : null)));
@@ -1076,11 +1100,11 @@
     const back = el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_back'), onclick: () => go(d.step - 1, false) });
     const next = el('button', { type: 'submit', class: 'btn', text: d.step === steps.length - 1 ? t('send_btn') : t('np_next') });
     const progress = progressBar();
-    const form = el('form', { class: 'np', novalidate: true, onsubmit: (e) => { e.preventDefault(); d.step === steps.length - 1 ? send() : go(d.step + 1, true); } },
+    const form = el('form', { class: 'np', novalidate: true, onsubmit: (e) => { e.preventDefault(); if (d.sending) return; d.step === steps.length - 1 ? send() : go(d.step + 1, true); } },
       body,
       msg,
       el('div', { class: 'np-actions' },
-        d.step > 0 ? back : el('a', { class: 'btn btn-quiet', href: '#/', onclick: () => { draft = null; }, text: t('np_cancel') }),
+        d.step > 0 ? back : el('a', { class: 'btn btn-quiet', href: '#/', onclick: () => { if (!d.sending) draft = null; }, text: t('np_cancel') }),
         next,
         progress.node));
 
@@ -1089,8 +1113,17 @@
         const state = i < d.step ? 'done' : i === d.step ? 'now' : '';
         const inner = [el('span', { class: 'st-no', text: String(i + 1) }), el('span', { class: 'st-label', text: label })];
         return el('li', { class: state || null, 'aria-current': i === d.step ? 'step' : null },
-          i !== d.step && i <= d.reached ? el('button', { type: 'button', class: 'st-btn', onclick: () => go(i, i > d.step) }, inner) : el('span', { class: 'st-btn' }, inner));
+          i !== d.step && i <= d.reached && !d.sending ? el('button', { type: 'button', class: 'st-btn', onclick: () => go(i, i > d.step) }, inner) : el('span', { class: 'st-btn' }, inner));
       }));
+    // Drawn again while the files are going up (another language, or back from another page): the form stays
+    // locked and the bar carries on.
+    d.bar = progress;
+    if (d.sending) {
+      next.disabled = true;
+      back.disabled = true;
+      if (d.prog) progress.set(d.prog[0], d.prog[1], t('uploading', { a: fmtSize(d.prog[0]), b: fmtSize(d.prog[1]) }));
+    }
+    if (d.sendError) { msg.replaceChildren(errorBox(d.sendError)); d.sendError = null; }
 
     const builders = [stepPeople, stepProject, stepFiles, stepScope];
     const check = builders[d.step](d, body);
@@ -1122,12 +1155,17 @@
       // The earlier steps are checked again, in case anything was changed in another language or tab.
       if (!d.project.trim()) problems.push(t('p_project'));
       if (!dateOk(d.date)) problems.push(t('p_date'));
+      if (!dueOk(d.due)) problems.push(t('p_due'));
       if (!d.drawings.length) problems.push(t('p_files'));
       if (!d.legend) problems.push(t('p_legend'));
       if (!d.rfp) problems.push(t('p_rfp'));
       if (problems.length) { msg.replaceChildren(problemBox(t('before_next'), problems)); return; }
       const specs = {};
-      for (const [k, v] of Object.entries(d.specs)) if (v !== '' && v != null && isFinite(Number(v))) specs[k] = Number(v);
+      // Only the specs of the systems still ticked.
+      for (const [k, v] of Object.entries(d.specs)) {
+        if (SPEC_SCOPES[k] && !SPEC_SCOPES[k].some((s) => d.scope.includes(s))) continue;
+        if (v !== '' && v != null && isFinite(Number(v))) specs[k] = Number(v);
+      }
       const products = {};
       for (const s of d.scope) for (const slot of cfg.productSlots[s] || []) {
         const p = d.products[slot.key];
@@ -1140,14 +1178,20 @@
       const files = d.drawings.map((file) => ({ file, kind: 'drawing' })).concat(d.docs.map((file) => ({ file, kind: 'document' })));
       next.disabled = true;
       back.disabled = true;
+      d.sending = true;
+      d.prog = null;
       let job;
       try {
-        job = await api.createJob(meta, files, (a, b) => progress.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) })));
+        job = await api.createJob(meta, files, (a, b) => {
+          d.prog = [a, b];
+          if (d.bar && d.bar.node.isConnected) d.bar.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) }));
+        });
       } catch (err) {
-        msg.replaceChildren(errorBox(err));
-        next.disabled = false;
-        back.disabled = false;
-        progress.done();
+        d.sending = false;
+        d.prog = null;
+        // Shown on the form, wherever it is drawn now; if the person has gone elsewhere they see it when they come back.
+        d.sendError = err;
+        if (draft === d && route() === '/new') renderNew();
         return;
       }
       const shared = [];
@@ -1168,7 +1212,9 @@
         el('p', null, tn('sent_ok', { link: el('span', null, ltr(job.id), ' ', el('bdi', { text: job.project })) })),
         shared.length ? el('p', { text: t('sent_shares', { list: listJoin(shared) }) }) : null,
         failed.map(([email, why]) => el('p', { class: 'warn-line', text: t('sent_share_failed', { email, why }) })));
-      location.hash = '#/job/' + job.id;
+      // Only someone still on the form is taken to the new project; anyone who moved on stays where they are.
+      if (route() === '/new') location.hash = '#/job/' + job.id;
+      else render();
     }
 
     root.replaceChildren(shell('projects',
@@ -1277,7 +1323,7 @@
     const project = el('input', { id: 'f-project', required: true, autocomplete: 'off', dir: 'auto', value: d.project, maxlength: '120' });
     const client = el('input', { id: 'f-client', autocomplete: 'off', dir: 'auto', value: d.client, maxlength: '120' });
     const date = dateBox('f-date', d.date);
-    const due = el('input', { id: 'f-due', type: 'date', value: d.due, min: today() });
+    const due = el('input', { id: 'f-due', type: 'date', value: d.due, min: today(), max: addDays(today(), 365) });
     const keep = () => { d.project = project.value; d.client = client.value; d.date = date.value; d.due = due.value; };
     [project, client, date, due].forEach((x) => x.addEventListener('input', keep));
     body.replaceChildren(
@@ -1293,6 +1339,7 @@
       const problems = [];
       if (!d.project.trim()) problems.push(t('p_project'));
       if (!dateOk(d.date)) problems.push(t('p_date'));
+      if (!dueOk(d.due)) problems.push(t('p_due'));
       return problems;
     };
   }
@@ -1596,7 +1643,7 @@
   function versionsBlock(j) {
     const visible = j.versions;
     const contents = (v) => [v.lines ? t('v_lines', { n: v.lines }) : null, v.pageCount ? t('v_pages', { n: v.pageCount }) : null].filter(Boolean);
-    const unreleased = (v) => j.status === 'checking' && v.v === j.versions.length;
+    const unreleased = (v) => !!user.reviewer && j.status === 'checking' && v.v === j.versions.length;
     const body = visible.length
       ? el('table', { class: 'revs' },
           el('thead', null, el('tr', null, ['v_col', 'v_issued', 'v_files', 'v_note'].map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col', class: 'sr-col' }, el('span', { class: 'sr-only', text: t('v_view') })))),
@@ -1684,7 +1731,7 @@
 
   function deletionNote(j) {
     const left = daysUntil(j.deleteOn);
-    const when = left <= 1 ? t('d_tomorrow') : t('d_in', { days: L.days(left) });
+    const when = left <= 0 ? t('d_today') : left === 1 ? t('d_tomorrow') : t('d_in', { days: L.days(left) });
     return el('section', { class: 'block block-receipt', 'aria-labelledby': 'd-h' },
       el('h2', { id: 'd-h', text: t('d_title') }),
       el('p', null, tn('d_body', { a: j.confirmDate ? fmtDay(j.confirmDate) : fmtDate(j.confirmedOn), b: fmtDate(j.deleteOn), when })),
@@ -1823,7 +1870,7 @@
 
   function sharesBlock(j, update) {
     const shares = j.shares || [];
-    const released = j.versions.filter((v) => !(j.status === 'checking' && v.v === j.versions.length));
+    const released = j.versions.filter((v) => !(user.reviewer && j.status === 'checking' && v.v === j.versions.length));
     const msg = el('div');
     const listNode = shares.length
       ? el('table', { class: 'register shares' },
@@ -1935,7 +1982,7 @@
     if (!user.reviewer) return null;
     const msg = el('div');
     const keep = el('input', { type: 'checkbox', id: 'keep', onchange: async () => {
-      try { redraw(await api.setKeepForTesting(j.id, keep.checked)); } catch (err) { msg.replaceChildren(errorBox(err)); }
+      try { redraw(await api.setKeepForTesting(j.id, keep.checked)); } catch (err) { keep.checked = !keep.checked; msg.replaceChildren(errorBox(err)); }
     } });
     keep.checked = !!j.keepForTesting;
     const n = j.versions.length;
@@ -2096,7 +2143,7 @@
     const img = el('img', { class: 'pg-img', alt: '' });
     const status = el('p', { class: 'muted pg-status', role: 'status' });
     const view = el('div', { class: 'pg-view', tabindex: '0', 'aria-label': t('vw_drawings') }, img, status);
-    const pick = el('select', { id: 'pg-pick', 'aria-label': t('vw_page', { i: '', n: pages.length }).trim() },
+    const pick = el('select', { id: 'pg-pick' },
       pages.map((p, i) => el('option', { value: String(i), text: (i + 1) + '. ' + (p.label || p.name) })));
     const label = el('span', { class: 'pg-count' });
     const prev = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_prev'), onclick: () => go(at - 1) });
@@ -2178,7 +2225,7 @@
     const top = el('div');
     if (signInError) { top.append(errorBox(signInError)); signInError = null; }
     const box = el('div', { class: 'code-step' });
-    const scene = signScene('guest-page', 'g-h',
+    const scene = signScene('guest-sign', 'g-h',
       el('h1', { id: 'g-h', text: t('g_title') }),
       el('p', { class: 'lede', text: t('g_intro') }),
       el('div', { class: 'guest-box' },
@@ -2283,6 +2330,7 @@
   // Someone outside the company agrees to keep the files confidential before the first view or download.
   // The backend refuses every file of the share until they have.
   function agreeBox(s, after) {
+    const live = stillHere();
     const msg = el('div');
     const box = el('input', { type: 'checkbox', id: 'agree-' + s.shareId });
     const btn = el('button', { type: 'submit', class: 'btn', text: t('g_agree_btn') });
@@ -2294,7 +2342,7 @@
       try {
         await api.acceptShare(s.shareId);
         say(t('g_agreed'));
-        after();
+        if (live()) after();
       } catch (err) {
         btn.disabled = false;
         msg.replaceChildren(errorBox(err));
@@ -2488,7 +2536,7 @@
       const col = {};
       for (const [k, names] of Object.entries(COLS)) col[k] = head.findIndex((h) => names.includes(h));
       const missing = ['system', 'maker', 'model'].filter((k) => col[k] < 0);
-      if (missing.length) { msg.replaceChildren(errorBox(new Error(t('pd_missing_cols', { list: missing.map((k) => t('pd_col_' + k)).join(', ') })))); return; }
+      if (missing.length) { msg.replaceChildren(errorBox(new Error(t('pd_missing_cols', { list: listJoin(missing.map((k) => t('pd_col_' + k))) })))); return; }
       const problems = [];
       const odd = [];
       ready = [];
@@ -2679,7 +2727,7 @@
   // ---------- reviewer queue ----------
 
   async function renderCheck() {
-    if (!user.reviewer) { location.hash = '#/'; return; }
+    if (!user.reviewer) { location.replace('#/'); return; }
     setTitle(t('check_title'));
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading') }));
@@ -2849,6 +2897,7 @@
       if (!h.startsWith('/shared/')) forgetPages();
     }
     if (!user) {
+      if (h.startsWith('/shared/') || /^\/(job\/|new$|check$|records$|products$|people$|profile$)/.test(h)) wanted = h;
       if (h === '/terms') renderTerms();
       else if (h === '/guide') renderGuide();
       else if (h === '/shared' || h.startsWith('/shared/')) renderGuestSignIn();
@@ -2862,7 +2911,8 @@
       else if (m) renderGuestView(m[1]);
       else if (h !== '/shared') location.replace('#/shared');
       else renderGuestList();
-    } else if (h === '/signin') location.replace('#/');
+    } else if (h === '/signin') location.replace('#' + (takeWanted(false) || '/'));
+    else if (h === '/shared' || h.startsWith('/shared/')) location.replace('#/');
     else if (h === '/terms') renderTerms();
     else if (h === '/guide') renderGuide();
     else if (h === '/about') renderHome();

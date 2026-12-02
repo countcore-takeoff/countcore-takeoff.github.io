@@ -304,6 +304,7 @@
       p_rfp: 'Say whether there is an RFP or a specification.',
       p_type: 'These files are not a type the site takes: {list}',
       p_project: 'Give the project a name.',
+      p_due: 'Set the needed-by date between today and a year from now, or leave it empty.',
       p_date: 'Enter a date within a year of today.',
       p_scope: 'Tick at least one system.',
       p_team: 'Collaborators need {d} addresses: {list}.',
@@ -357,7 +358,7 @@
       r_clock: 'If nobody confirms, the drawings and every file for this project are deleted on {date}, {days} after V{n} was released ({left} left). Reporting an issue stops the clock until the next version.',
       d_title: 'Confirmed',
       d_body: 'Confirmed on {a}. The files are deleted on {b}, {when}. Download anything you still need before then.',
-      d_tomorrow: 'tomorrow', d_in: 'in {days}',
+      d_tomorrow: 'tomorrow', d_in: 'in {days}', d_today: 'today',
       d_keep: 'A reviewer marked this project to keep for testing, so its drawings stay after that date.',
 
       i_title: 'Report an issue', i_what: 'What is wrong or missing?',
@@ -845,6 +846,7 @@
       p_rfp: 'حدّد هل توجد كراسة طلب أو مواصفات.',
       p_type: 'هذه الملفات من نوع لا يقبله الموقع: {list}',
       p_project: 'اكتب اسم المشروع.',
+      p_due: 'اختر تاريخ الحاجة بين اليوم وسنة من الآن، أو اتركه فارغاً.',
       p_date: 'أدخل تاريخاً لا يبعد أكثر من سنة عن اليوم.',
       p_scope: 'اختر نظاماً واحداً على الأقل.',
       p_team: 'يجب أن تنتهي عناوين المشاركين بـ {d}: {list}.',
@@ -897,7 +899,7 @@
       r_clock: 'إن لم يؤكد أحد الاستلام فستُحذف المخططات وكل ملفات المشروع في {date}، بعد {days} من اعتماد V{n} (المتبقي {left}). الإبلاغ عن ملاحظة يوقف العدّ حتى صدور الإصدار التالي.',
       d_title: 'تم التأكيد',
       d_body: 'تم التأكيد في {a}. تُحذف الملفات في {b}، {when}. نزّل ما تحتاجه قبل ذلك.',
-      d_tomorrow: 'أي غداً', d_in: 'أي بعد {days}',
+      d_tomorrow: 'أي غداً', d_in: 'أي بعد {days}', d_today: 'أي اليوم',
       d_keep: 'حدّد أحد المراجعين هذا المشروع للاحتفاظ به للاختبار، لذا تبقى مخططاته بعد ذلك التاريخ.',
 
       i_title: 'الإبلاغ عن ملاحظة', i_what: 'ما الخطأ أو الناقص؟',
