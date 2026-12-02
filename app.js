@@ -3096,7 +3096,10 @@
       // Until real sign-in is set up, Sign in opens the demo account without stopping at the sign-in page.
       // An error from a sign-in still shows on that page.
       else if (h === '/signin') { if (isDemo() && !signInError) startDemo(); else renderSignIn(); }
-      else renderHome();
+      // The home page, under its own address or under a staff page's address kept for after sign-in. Any other
+      // address is corrected to the home page's.
+      else if (h === '/' || h === '/about' || h === wanted) renderHome();
+      else location.replace('#/');
     } else if (user.guest) {
       const m = h.match(/^\/shared\/([A-Za-z0-9]+)$/);
       if (h === '/terms') renderTerms();
@@ -3119,7 +3122,8 @@
       else if (h === '/products') renderProducts();
       else if (h === '/people') renderPeople();
       else if (h === '/profile') renderDetails();
-      else renderProjects();
+      else if (h === '/') renderProjects();
+      else location.replace('#/');
     }
     window.scrollTo(0, 0);
     window.dispatchEvent(new Event('takeoff:rendered'));

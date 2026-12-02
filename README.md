@@ -34,7 +34,7 @@ Levels 1 and 2 reach their own projects and the ones they are added to. Level 3 
 
 Where staff pick collaborators, the address box suggests colleagues with their name and approved position, and the collaborator list on a project shows the same.
 
-The company logo shows in the header and footer only while a member of staff is signed in with their own account, never in the demo. It follows the theme: the dark lettering on light pages and the white lettering on dark ones. The home page, the guide, the terms, the sign-in page for people outside the company and the pages those people use show the application's own mark alone.
+The company logo shows in the header and footer only while a member of staff is signed in with their own account, never in the demo. It follows the theme: the dark lettering on light pages and the white lettering on dark ones. The home page, the guide, the terms, the sign-in page for people outside the company and the pages those people use show the application's name alone, set as text.
 
 Every date a person can enter is filled with today and may be changed. The site always keeps the real time beside it, and both show on the project page.
 
