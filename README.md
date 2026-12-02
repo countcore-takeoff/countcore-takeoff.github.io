@@ -17,7 +17,7 @@ For anyone:
 For staff, after Google sign-in with a company account and the details form:
 
 - Projects, with search and filters;
-- New project in four steps: people (collaborators at the company and people outside it), the project (name, client, a date filled with today), files (drawings and documents such as the RFP, whether the set includes the legend and whether there is an RFP or specification), and scope (systems, client specs and preferred products). With no legend, the page says the count goes ahead by symbol and the names come once the legend is sent;
+- New project in four steps: people (collaborators at the company and people outside it), the project (name, client, a date filled with today), files (drawings and documents such as the RFP, whether the set includes the legend and whether there is an RFP or specification), and scope (systems, client specs and preferred products). With no legend, the page says the count goes ahead by symbol and the names come once the legend is sent. Someone who moves to another page while the files upload is left on that page, and a note in the corner says when the project is sent, with a link to it, or that it failed;
 - the project page: status, the place in the takeoff queue with an expected date while the project waits (marked as an estimate), questions, versions with View and Download all, issues, confirm receipt, collaborators, sharing (with whether each outside person has agreed to the confidentiality note), who opened the files and the activity;
 - the viewer for each version, with tabs for the BOQ, the completed drawings and the files;
 - Records, with search, and for reviewers the accuracy table;
