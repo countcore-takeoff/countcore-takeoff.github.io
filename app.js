@@ -1796,6 +1796,17 @@
       j.status === 'confirmed' ? null : form);
   }
 
+  // A file name or version stays left to right. A read that started part way through a file, and the page
+  // images of a version, are said in the page's language.
+  function axDetail(detail) {
+    const d = detail.replace(/^(zip|file|input|page) /, '');
+    const from = d.match(/^(.*) from byte (\d+)$/);
+    const pages = d.match(/^(V\d+) pages$/);
+    const name = from ? from[1] : pages ? pages[1] : d;
+    const extra = from ? t('ax_from_byte', { n: from[2] }) : pages ? t('ax_pages') : '';
+    return [el('span', { class: 'muted', dir: 'ltr', text: name }), extra ? el('span', { class: 'muted', text: ' ' + extra }) : null];
+  }
+
   function accessBlock(j) {
     const slot = el('div');
     const btn = el('button', { type: 'button', class: 'btn btn-quiet', text: t('ax_btn'), onclick: async () => {
@@ -1808,7 +1819,7 @@
           el('span', { class: 'log-at', text: fmtTime(r.at) }),
           el('span', null, r.email ? ltr(r.email) : null, ' ',
             r.action === 'position access' ? [L.axPos(r.detail), ' ', el('span', { class: 'muted', text: L.ax(r.action) })]
-              : [L.ax(r.action), ' ', r.detail && r.action !== 'confidentiality accepted' ? el('span', { class: 'muted', dir: 'ltr', text: r.detail.replace(/^(zip|file|input|page) /, '') }) : null]))))
+              : [L.ax(r.action), ' ', r.detail && r.action !== 'confidentiality accepted' ? axDetail(r.detail) : null]))))
           : el('p', { class: 'empty', text: t('ax_none') }));
       } catch (err) {
         btn.disabled = false;

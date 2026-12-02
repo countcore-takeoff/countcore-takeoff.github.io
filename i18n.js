@@ -379,6 +379,7 @@
 
       ax_h: 'Who opened the files', ax_btn: 'Show who opened the files',
       ax_none: 'Nobody has opened or downloaded the files yet.',
+      ax_from_byte: 'from byte {n}', ax_pages: 'page images',
       ax: {
         'download': 'downloaded', 'guest download': 'downloaded (outside the company)', 'shared': 'shared',
         'view': 'opened a version in the viewer', 'guest view': 'opened a version in the viewer (outside the company)',
@@ -912,6 +913,7 @@
 
       ax_h: 'من فتح الملفات', ax_btn: 'اعرض من فتح الملفات',
       ax_none: 'لم يفتح أحد الملفات أو ينزّلها بعد.',
+      ax_from_byte: 'ابتداءً من البايت {n}', ax_pages: 'صور الصفحات',
       ax: {
         'download': 'نزّل', 'guest download': 'نزّل (من خارج الشركة)', 'shared': 'شارك',
         'view': 'فتح إصدارًا في العارض', 'guest view': 'فتح إصدارًا في العارض (من خارج الشركة)',
