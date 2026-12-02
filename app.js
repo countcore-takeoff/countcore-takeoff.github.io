@@ -253,8 +253,8 @@
     const [first, ...rest] = cfg.appName.split(' ');
     return el('span', { class: 'wordmark', dir: 'ltr' }, el('b', { text: first }), rest.length ? ' ' + rest.join(' ') : null);
   }
-  function companyLogo(cls, onDarkOnly) {
-    if (onDarkOnly) return el('img', { class: cls, src: cfg.companyLogoOnDark, alt: cfg.company });
+  const staffSignedIn = () => !!user && !user.guest && !isDemo();
+  function companyLogo(cls) {
     return el('span', { class: cls },
       el('img', { class: 'on-light', src: cfg.companyLogo, alt: cfg.company }),
       el('img', { class: 'on-dark', src: cfg.companyLogoOnDark, alt: '' }));
@@ -512,9 +512,10 @@
             : links.length ? el('nav', { class: 'nav', 'aria-label': t('nav_main') },
               links.map(([href, label, key]) => el('a', { href, class: key === active ? 'on' : null, 'aria-current': key === active ? 'page' : null, text: label }))) : null,
           el('div', { class: 'who' }, right),
-          // The company logo shows only while a member of staff is signed in, at the far end of the bar,
-          // apart from the application name. Signed-out pages and people outside the company see the app alone.
-          user && !user.guest ? companyLogo('brand-co', true) : null)),
+          // The company logo shows only while a member of staff is signed in with their own account, at the far
+          // end of the bar, apart from the application name. Signed-out pages, the demo and people outside the
+          // company see the app alone.
+          staffSignedIn() ? companyLogo('brand-co') : null)),
       user && isDemo() ? el('div', { class: 'demo' }, el('div', { class: 'demo-in' },
         el('p', { text: t('demo_banner') }),
         bare || user.guest ? null : el('button', { class: 'link', type: 'button', text: t('demo_reset'), onclick: () => { api.reset(); productCache = null; render(); say(t('demo_was_reset')); } }))) : null,
@@ -576,7 +577,7 @@
   function footer(bare) {
     const staff = user && !user.guest && !bare;
     return el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
-      user && !user.guest ? companyLogo('foot-logo') : null,
+      staffSignedIn() ? companyLogo('foot-logo') : null,
       // The company is named only to people who are signed in.
       user ? el('p', { class: 'foot-for' }, tn('foot_for', { company: cfg.company })) : null,
       el('p', { class: 'foot-links' },
@@ -2850,7 +2851,9 @@
       if (h === '/terms') renderTerms();
       else if (h === '/guide') renderGuide();
       else if (h === '/shared' || h.startsWith('/shared/')) renderGuestSignIn();
-      else if (h === '/signin') renderSignIn();
+      // Until real sign-in is set up, Sign in opens the demo account without stopping at the sign-in page.
+      // An error from a sign-in still shows on that page.
+      else if (h === '/signin') { if (isDemo() && !signInError) startDemo(); else renderSignIn(); }
       else renderHome();
     } else if (user.guest) {
       const m = h.match(/^\/shared\/([A-Za-z0-9]+)$/);
@@ -2861,6 +2864,7 @@
     } else if (h === '/signin') location.replace('#/');
     else if (h === '/terms') renderTerms();
     else if (h === '/guide') renderGuide();
+    else if (h === '/about') renderHome();
     else if (needsDetails()) renderDetails();
     else {
       let m;
@@ -2871,7 +2875,6 @@
       else if (h === '/records') renderRecords();
       else if (h === '/products') renderProducts();
       else if (h === '/people') renderPeople();
-      else if (h === '/about') renderHome();
       else if (h === '/profile') renderDetails();
       else renderProjects();
     }

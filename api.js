@@ -488,6 +488,24 @@
     return {
       mode: 'demo',
       async me() {
+        // Sign in opens the demo straight into the example projects, so the demo user starts with their details
+        // filled in and the current rules accepted. Their position request waits, as it would after the form.
+        if (!user.guest) {
+          db.profiles = db.profiles || {};
+          const had = db.profiles[user.email];
+          if (!had) {
+            db.profiles[user.email] = {
+              name: user.name || 'Demo user', position: 'presales-engineer', dept: 'Presales', mobile: '', office: '',
+              emailUpdates: 'all', termsVersion: cfg.termsVersion, savedOn: now(), title: '',
+              approved: '', approvedDept: '', approvedBy: '', approvedOn: '', positionNote: ''
+            };
+            db.peopleLog.push({ at: now(), by: user.email, person: user.email, action: 'position requested' });
+            commit();
+          } else if (had.termsVersion !== cfg.termsVersion) {
+            had.termsVersion = cfg.termsVersion;
+            commit();
+          }
+        }
         const p = mine();
         return wait(Object.assign({}, user, { approver: true, level: levelOf(p), profile: p ? withState(p) : null }));
       },

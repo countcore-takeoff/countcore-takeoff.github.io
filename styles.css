@@ -177,6 +177,7 @@ html[data-theme=dark] .on-dark { display: block !important; }
   height: 26px; width: auto; display: block; box-sizing: content-box;
   padding-inline-start: 18px; border-inline-start: 1px solid var(--header-rule);
 }
+.brand-co img { display: block; height: 100%; width: auto; }
 .nav { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .nav::-webkit-scrollbar { display: none; }
 .nav a {

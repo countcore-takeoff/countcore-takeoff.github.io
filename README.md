@@ -9,7 +9,7 @@ The site is plain HTML, CSS and JavaScript with no build step. Serve the folder 
 For anyone:
 
 - the home page, which says what comes back, how a project runs (the five steps play in turn, each with a small drawing), which systems are covered, that the counts are a working draft with no guarantee, and how accuracy will be recorded;
-- Sign in, the staff sign-in page (`#/signin`), reached from the Sign in button in the bar and on the home page. It sits on the drafting grid beside the example sheet from the home page, as does Files shared with you;
+- Sign in, the staff sign-in page (`#/signin`), reached from the Sign in button in the bar and on the home page. In demo mode those buttons open the demo account instead, and the page shows only to report a sign-in error. It sits on the drafting grid beside the example sheet from the home page, as does Files shared with you;
 - How to use it, the step-by-step guide;
 - Terms and rules;
 - Files shared with you, where people outside the company sign in with Google, when the address the share went to is a Google account, or with a code sent to their email. Before the first view or download of each share they tick "I will keep these files confidential and use them only for this project".
@@ -34,7 +34,7 @@ Levels 1 and 2 reach their own projects and the ones they are added to. Level 3 
 
 Where staff pick collaborators, the address box suggests colleagues with their name and approved position, and the collaborator list on a project shows the same.
 
-The company logo shows in the header and footer only while a member of staff is signed in. The home page, the guide, the terms, the sign-in page for people outside the company and the pages those people use show the application's own mark alone.
+The company logo shows in the header and footer only while a member of staff is signed in with their own account, never in the demo. It follows the theme: the dark lettering on light pages and the white lettering on dark ones. The home page, the guide, the terms, the sign-in page for people outside the company and the pages those people use show the application's own mark alone.
 
 Every date a person can enter is filled with today and may be changed. The site always keeps the real time beside it, and both show on the project page.
 
@@ -58,7 +58,7 @@ With `googleClientId` set, Google draws the "Sign in with Google" button itself,
 
 ## Demo mode
 
-While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. In place of Google's button there is a plain "Open the demo" button that never contacts Google: on the home page it opens the demo as an example member of staff, and on Files shared with you it signs in as partner@example.com. The code sign-in works with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`. The demo user is an approver, and example colleagues show each stage of a position: approved, waiting, a change waiting, none chosen yet and blocked. The demo user's own request stays waiting, since another approver would decide it.
+While `googleClientId` or `backendUrl` in `config.js` is empty, the site runs as a demo. The example projects and products are made up and live only in the visitor's browser, and nothing is uploaded. Sign in in the bar and on the home page opens the demo straight away as an example member of staff, without stopping at the sign-in page, and never contacts Google. The demo user starts with their details filled in, so the projects open at once. Their details can still be changed on Your details. On Files shared with you a plain "Open the demo" button signs in as partner@example.com. The code sign-in works with partner@example.com and the code 123456. In the demo the takeoff PC is always in touch, and the queue uses `queueDaysPerProject` from `config.js`. The demo user is an approver, and example colleagues show each stage of a position: approved, waiting, a change waiting, none chosen yet and blocked. The demo user's own request stays waiting, since another approver would decide it.
 
 ## Settings
 
