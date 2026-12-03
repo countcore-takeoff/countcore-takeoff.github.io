@@ -777,25 +777,75 @@
   // ---------------------------------------------------------------------------------------------
   // Live mode. Each call posts {action, session, ...}; the backend checks the session on every call.
 
+  // Now and then the backend's host holds a request for two minutes and then answers with an error page, while
+  // a request sent a little later answers in seconds. So a read with no answer after 30 seconds is sent once
+  // more. Anything that sends or changes something is sent once only.
+  const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
+    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared'];
+  // Calls made in the background, which the person is not waiting on.
+  const UNSEEN = ['serviceStatus', 'clientError'];
+  const FIRST_WAIT_MS = 30000;
+  const SLOW_MS = 8000;
+  let slowCalls = 0;
+
+  function repeatable(body) {
+    // The first piece of a file goes in the access log, so only later pieces and page images are sent again.
+    if (body.action === 'readFile') return body.start > 0 || body.part === 'page';
+    return READS.indexOf(body.action) >= 0;
+  }
+
+  // The page shows one line while any call the person is waiting on has gone a few seconds without an answer.
+  function slowBy(n) {
+    slowCalls += n;
+    window.dispatchEvent(new CustomEvent('takeoff:slow', { detail: { calls: slowCalls } }));
+  }
+
   async function post(body) {
-    let res;
+    let slow = false;
+    const timer = UNSEEN.indexOf(body.action) < 0 ? setTimeout(() => { slow = true; slowBy(1); }, SLOW_MS) : 0;
     try {
-      res = await fetch(cfg.backendUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body),
-        credentials: 'omit',
-        cache: 'no-store',
-        referrerPolicy: 'no-referrer'
-      });
-    } catch (e) {
-      throw fail('e_server', { s: 'offline' });
+      if (!repeatable(body)) return await send(body, 0);
+      try {
+        return await send(body, FIRST_WAIT_MS);
+      } catch (err) {
+        if (!err.noAnswer) throw err;
+        return await send(body, 0);
+      }
+    } finally {
+      clearTimeout(timer);
+      if (slow) slowBy(-1);
     }
-    if (!res.ok) throw fail('e_server', { s: res.status });
-    let out;
-    try { out = await res.json(); } catch (e) { throw fail('e_server', { s: 'reply' }); }
-    if (!out.ok) throw fail(out.key || 'e_refused', out.params);
-    return out.data;
+  }
+
+  // One request. limit, when set, is how many milliseconds to wait for the whole answer.
+  async function send(body, limit) {
+    const ctl = limit ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), limit) : 0;
+    // No answer from the backend's own code: no connection, an error page from the host, or no answer in time.
+    const noAnswer = (s) => Object.assign(fail('e_server', { s: ctl && ctl.signal.aborted ? 'time' : s }), { noAnswer: true });
+    try {
+      let res;
+      try {
+        res = await fetch(cfg.backendUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(body),
+          credentials: 'omit',
+          cache: 'no-store',
+          referrerPolicy: 'no-referrer',
+          signal: ctl ? ctl.signal : undefined
+        });
+      } catch (e) {
+        throw noAnswer('offline');
+      }
+      if (!res.ok) throw noAnswer(res.status);
+      let out;
+      try { out = await res.json(); } catch (e) { throw noAnswer('reply'); }
+      if (!out.ok) throw fail(out.key || 'e_refused', out.params);
+      return out.data;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // Sends an error seen in the browser. It never signs anyone out and never throws.

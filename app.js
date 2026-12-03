@@ -397,6 +397,20 @@
     const to = (next && next.querySelector('button')) || document.getElementById('main');
     if (to) to.focus({ preventScroll: true });
   }
+  // A call to the backend that has gone a few seconds without an answer gets one line here, so a greyed-out
+  // button has a reason. The line goes when every such call has ended.
+  let slowLine = null;
+  window.addEventListener('takeoff:slow', (e) => {
+    if (e.detail.calls > 0 && !slowLine) {
+      slowLine = el('p', { class: 'tray-line', text: t('server_slow') });
+      tray.append(slowLine);
+      tray.hidden = false;
+    } else if (e.detail.calls <= 0 && slowLine) {
+      const line = slowLine;
+      slowLine = null;
+      trayRemove(line);
+    }
+  });
   async function download(name, fetchBlob) {
     // Tied to the session that asked for it: a file that arrives after sign-out is dropped, not saved.
     const mine = api;
