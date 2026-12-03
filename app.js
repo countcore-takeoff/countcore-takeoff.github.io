@@ -760,10 +760,28 @@
     return el('button', { type: 'button', class: 'nav-signin', text: entryLabel(), onclick: () => { location.hash = '#/signin'; } });
   }
 
+  // Staff on the Invited tab can also ask for a code by email, when the site allows it. Never in the demo.
+  const staffCodeOn = () => !isDemo() && !!cfg.staffCodeSignIn;
+  const microsoftOn = () => !!(cfg.microsoftClientId && cfg.microsoftTenantId);
+
   function signInBlock(beside) {
     const box = el('div', { class: 'signin', id: 'signin' });
     if (signInError) { box.append(errorBox(signInError)); signInError = null; }
-    box.append(el('div', { class: 'cta-row' }, microsoftButton(), beside || null));
+    const ms = microsoftButton();
+    box.append(el('div', { class: 'cta-row' }, ms, beside || null));
+    // While the Microsoft sign-in finishes, the code form stays away.
+    if (staffCodeOn() && !msPending) {
+      const step = el('div', { class: 'code-step staff-code' });
+      if (ms) box.append(el('p', { class: 'guest-or', text: t('g_or') }));
+      box.append(step);
+      codeFlow(step, {
+        ids: ['s-email', 's-code'],
+        label: t('s_email'),
+        check: (v) => (v.endsWith(DOMAIN) ? '' : t('s_not_work')),
+        sent: (email) => [el('p', { class: 'ok', role: 'status' }, tn('s_code_sent', { email: ltr(email) })),
+          el('p', { class: 'hint', text: t('s_junk') })]
+      });
+    }
     if (isDemo()) box.append(el('p', { class: 'fine', text: t('demo_note') }));
     box.append(keepBox(cfg.rememberDays),
       el('p', { class: 'fine' }, tn('outsider_link', { link: el('a', { href: '#/shared', text: t('outsider_link_text') }) })));
@@ -786,7 +804,7 @@
     setTitle(t('sign_in'));
     const scene = signScene('staff-sign', 'si-h',
       el('h1', { id: 'si-h', text: t('sign_in') }),
-      el('p', { class: 'lede', text: t('only_domain') }),
+      el('p', { class: 'lede', text: t(staffCodeOn() ? (microsoftOn() ? 'only_domain_both' : 'only_domain_code') : 'only_domain') }),
       signInBlock(null));
     mount(shell('signin', scene.node));
     scene.play();
@@ -2734,6 +2752,70 @@
     startSession(Object.assign(s, { remember: keepChoice, demo: true }), true);
   }
 
+  // The two steps of signing in with a code by email, on both sign-in pages: the address, then the code.
+  // o.ids: ids of the two inputs. o.label: the address label. o.check(address): a reason to refuse it, if any.
+  // o.sent(address): the lines shown above the code box.
+  function codeFlow(box, o) {
+    let email = '';
+    let first = true;
+    const msg = el('div');
+
+    function askEmail() {
+      const input = el('input', { id: o.ids[0], type: 'email', dir: 'ltr', autocomplete: 'email', required: true, value: email });
+      const btn = el('button', { type: 'submit', class: 'btn', text: t('g_send_code') });
+      box.replaceChildren(el('form', { class: 'guest-form', novalidate: true, onsubmit: async (e) => {
+        e.preventDefault();
+        msg.replaceChildren();
+        const v = input.value.trim().toLowerCase();
+        const bad = !A.isEmail(v) ? t('g_bad_email') : (o.check ? o.check(v) : '');
+        if (bad) { const errs = errorBox(new Error(bad)); msg.replaceChildren(errs); flagFields(e.target, [input], errs); return; }
+        flagFields(e.target, []);
+        btn.disabled = true;
+        try {
+          await A.codeStart(v, L.lang);
+          email = v;
+          askCode();
+        } catch (err) {
+          msg.replaceChildren(errorBox(err));
+          btn.disabled = false;
+        }
+      } }, field(o.ids[0], o.label, input), el('div', { class: 'send-row' }, btn), msg));
+      // On arrival a sign-in button may come first, so the email box takes the focus only on the way back.
+      if (!first) input.focus();
+      first = false;
+    }
+
+    function askCode() {
+      const input = el('input', { id: o.ids[1], inputmode: 'numeric', autocomplete: 'one-time-code', dir: 'ltr', maxlength: '6', pattern: '[0-9]{6}', class: 'code-input' });
+      const btn = el('button', { type: 'submit', class: 'btn', text: t('g_verify') });
+      box.replaceChildren(
+        ...o.sent(email),
+        el('form', { class: 'guest-form', novalidate: true, onsubmit: async (e) => {
+          e.preventDefault();
+          msg.replaceChildren();
+          const code = westernDigits(input.value).replace(/\s/g, '');
+          if (!/^\d{6}$/.test(code)) { const errs = errorBox(new Error(t('g_bad_code'))); msg.replaceChildren(errs); flagFields(e.target, [input], errs); return; }
+          flagFields(e.target, []);
+          btn.disabled = true;
+          const form = e.target;
+          try {
+            const s = await A.codeVerify(email, code, keepChoice);
+            startSession(Object.assign(s, { remember: keepChoice, demo: isDemo() || undefined }), true);
+          } catch (err) {
+            const errs = errorBox(err);
+            msg.replaceChildren(errs);
+            btn.disabled = false;
+            flagFields(form, [input], errs);
+          }
+        } },
+        field(o.ids[1], t('g_code'), input),
+        el('div', { class: 'send-row' }, btn, el('button', { type: 'button', class: 'link', text: t('g_other_email'), onclick: askEmail })),
+        msg));
+      input.focus();
+    }
+    askEmail();
+  }
+
   function renderGuestSignIn() {
     setTitle(t('g_title'));
     // A Google sign-in that came back refused shows above both ways in.
@@ -2753,63 +2835,11 @@
       el('p', { class: 'fine' }, t('g_staff'), ' ', el('a', { href: '#/signin', text: entryLabel() })));
     mount(shell('shared', scene.node));
     scene.play();
-    let email = '';
-    let first = true;
-    const msg = el('div');
-
-    function askEmail() {
-      const input = el('input', { id: 'g-email', type: 'email', dir: 'ltr', autocomplete: 'email', required: true, value: email });
-      const btn = el('button', { type: 'submit', class: 'btn', text: t('g_send_code') });
-      box.replaceChildren(el('form', { class: 'guest-form', novalidate: true, onsubmit: async (e) => {
-        e.preventDefault();
-        msg.replaceChildren();
-        const v = input.value.trim().toLowerCase();
-        if (!A.isEmail(v)) { const errs = errorBox(new Error(t('g_bad_email'))); msg.replaceChildren(errs); flagFields(e.target, [input], errs); return; }
-        flagFields(e.target, []);
-        btn.disabled = true;
-        try {
-          await A.codeStart(v, L.lang);
-          email = v;
-          askCode();
-        } catch (err) {
-          msg.replaceChildren(errorBox(err));
-          btn.disabled = false;
-        }
-      } }, field('g-email', t('g_email'), input), el('div', { class: 'send-row' }, btn), msg));
-      // On arrival the Google button comes first, so the email box takes the focus only on the way back.
-      if (!first) input.focus();
-      first = false;
-    }
-
-    function askCode() {
-      const input = el('input', { id: 'g-code', inputmode: 'numeric', autocomplete: 'one-time-code', dir: 'ltr', maxlength: '6', pattern: '[0-9]{6}', class: 'code-input' });
-      const btn = el('button', { type: 'submit', class: 'btn', text: t('g_verify') });
-      box.replaceChildren(
-        el('p', { class: 'ok', role: 'status' }, tn('g_code_sent', { email: ltr(email) })),
-        el('form', { class: 'guest-form', novalidate: true, onsubmit: async (e) => {
-          e.preventDefault();
-          msg.replaceChildren();
-          const code = westernDigits(input.value).replace(/\s/g, '');
-          if (!/^\d{6}$/.test(code)) { const errs = errorBox(new Error(t('g_bad_code'))); msg.replaceChildren(errs); flagFields(e.target, [input], errs); return; }
-          flagFields(e.target, []);
-          btn.disabled = true;
-          const form = e.target;
-          try {
-            const s = await A.codeVerify(email, code, keepChoice);
-            startSession(Object.assign(s, { remember: keepChoice, demo: isDemo() || undefined }), true);
-          } catch (err) {
-            const errs = errorBox(err);
-            msg.replaceChildren(errs);
-            btn.disabled = false;
-            flagFields(form, [input], errs);
-          }
-        } },
-        field('g-code', t('g_code'), input),
-        el('div', { class: 'send-row' }, btn, el('button', { type: 'button', class: 'link', text: t('g_other_email'), onclick: askEmail })),
-        msg));
-      input.focus();
-    }
-    askEmail();
+    codeFlow(box, {
+      ids: ['g-email', 'g-code'],
+      label: t('g_email'),
+      sent: (email) => [el('p', { class: 'ok', role: 'status' }, tn('g_code_sent', { email: ltr(email) }))]
+    });
   }
 
   async function renderGuestList() {

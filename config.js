@@ -18,6 +18,9 @@ window.APP_CONFIG = {
   microsoftTenantId: '',
   // Microsoft's sign-in address. Leave it as it is; the local test server points it at its stand-in.
   microsoftLoginBase: 'https://login.microsoftonline.com',
+  // Staff listed on the Invited tab of the data sheet can also sign in with a 6-digit code sent to their
+  // work email. Keep it the same as SETTINGS.staffCodeSignIn in the backend. The demo ignores it.
+  staffCodeSignIn: true,
 
   // Optional: Google sign-in for people outside the company, on Files shared with you. It needs its own
   // Google OAuth client. While it is empty they sign in with a code sent to their email.
