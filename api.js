@@ -517,7 +517,7 @@
         if (!isEmail(email)) throw fail('e_bad_request');
         if (companyEmail(email)) throw fail('e_use_team');
         const p = body.parts || {};
-        const input = (p.input || []).filter((n) => j.files.some((x) => x.name === n));
+        const input = j.inputGone ? [] : (p.input || []).filter((n) => j.files.some((x) => x.name === n));
         let v = Number(body.v) || 0;
         let files = [];
         if (body.follow) v = -1;
@@ -569,6 +569,7 @@
         if (where.part === 'input') {
           const x = j.files.find((y) => y.name === where.name);
           if (!x) throw fail('e_not_found');
+          if (j.inputGone) throw fail('e_gone');
           size = x.size;
         } else {
           const ver = version(j, where.v);
@@ -623,7 +624,7 @@
           return {
             shareId: s.id, project: j.project, jobId: j.id, v, follow: s.v === -1, expires: s.expires, by: s.by, note: s.note, parts: s.parts,
             accepted: s.accepted || '',
-            input: j.files.filter((x) => s.parts.input.includes(x.name)),
+            input: j.files.filter((x) => s.parts.input.includes(x.name)).map((x) => Object.assign({}, x, { gone: !!j.inputGone })),
             files: ver ? ver.files.filter((x) => s.parts.files.includes(x.name)) : [],
             zip: ver && s.parts.zip ? ver.zip : null,
             boq: !!(ver && s.parts.boq),
@@ -666,6 +667,7 @@
           return demoPage(p.label, j.id + p.name);
         }
         if (where.part === 'input' && !s.parts.input.includes(where.name)) throw fail('e_not_found');
+        if (where.part === 'input' && j.inputGone) throw fail('e_gone');
         if (where.part === 'zip' && !s.parts.zip) throw fail('e_not_found');
         if (where.part === 'file' && !s.parts.files.includes(where.name)) throw fail('e_not_found');
         db.log.push({ at: new Date().toISOString(), email: user.email, action: 'guest download', job: j.id, detail: where.part + ' ' + (where.name || '') });

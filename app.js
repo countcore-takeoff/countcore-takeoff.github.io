@@ -1957,8 +1957,16 @@
     return el('p', { class: 'back' }, el('a', { href: '#/', text: t('all_projects') }));
   }
 
-  function fileLinks(j, files) {
+  function fileLinks(j, files, withNote) {
     if (!files.length) return null;
+    // Once the takeoff PC has the files they leave the site's storage. The names stay for the record.
+    if (j.inputGone) {
+      return el('div', null,
+        el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
+          el('bdi', { text: f.name }),
+          el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) })))),
+        withNote ? el('p', { class: 'muted files-gone', text: t('files_on_pc', { date: fmtTime(j.inputGone) }) }) : null);
+    }
     return el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
       dlButton(f.name, f.name, (p) => api.readBlob({ id: j.id, part: 'input', name: f.name }, p)),
       el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))));
@@ -1990,8 +1998,8 @@
         cell(t('tb_specs'), specsText(j.specs), 'tb-wide'),
         cell(t('tb_products'), productsText(j), 'tb-full'),
         cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
-        cell(t('tb_files'), fileLinks(j, drawings), 'tb-full'),
-        cell(t('tb_docs'), fileLinks(j, docs), 'tb-full')));
+        cell(t('tb_files'), fileLinks(j, drawings, true), 'tb-full'),
+        cell(t('tb_docs'), fileLinks(j, docs, !drawings.length), 'tb-full')));
   }
 
   function specsText(specs) {
@@ -2303,7 +2311,7 @@
     const which = el('select', { id: 'sh-which' },
       el('option', { value: 'follow', text: t('sh_follow') }),
       released.slice().reverse().map((v) => el('option', { value: String(v.v), text: t('sh_only', { n: v.v }) })));
-    const parts = ['input', 'boq', 'drawings', 'zip'].map((k) => {
+    const parts = (j.inputGone ? ['boq', 'drawings', 'zip'] : ['input', 'boq', 'drawings', 'zip']).map((k) => {
       const box = el('input', { type: 'checkbox', value: k });
       box.checked = k === 'boq';
       return { k, box, node: el('label', { class: 'check' }, box, el('span', { text: t('sh_' + k) })) };
@@ -2773,8 +2781,9 @@
         s.input.length ? el('div', { class: 'g-part' },
           el('h3', { text: t('g_drawings_in') }),
           el('ul', { class: 'dl' }, s.input.map((f) => el('li', null,
-            dlButton(f.name, f.name, (p) => api.readShared({ shareId: s.shareId, part: 'input', name: f.name }, p)),
-            el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))))) : null,
+            f.gone ? el('bdi', { text: f.name }) : dlButton(f.name, f.name, (p) => api.readShared({ shareId: s.shareId, part: 'input', name: f.name }, p)),
+            el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
+            f.gone ? el('span', { class: 'muted', text: t('g_file_gone') }) : null)))) : null,
         hasVersionParts ? el('div', { class: 'g-part' },
           el('h3', null, s.v ? revMark(s.v) : null, ' ', s.follow ? t('g_follow') : ''),
           s.v ? el('div', { class: 'send-row' },
