@@ -372,6 +372,7 @@
       i_title: 'Report an issue', i_what: 'What is wrong or missing?',
       i_hint: 'Name the sheet and the item where you can. The fix comes back as the next version.',
       i_attach: 'Attach a marked-up drawing or the client comments',
+      file_choose: 'Choose a file', file_none: 'No file chosen', files_add: 'Add files',
       i_send: 'Send issue', i_empty: 'Describe the issue before sending.', i_say: 'Issue sent',
       i_list: 'Issues raised',
 
@@ -922,6 +923,7 @@
       i_title: 'الإبلاغ عن ملاحظة', i_what: 'ما الخطأ أو الناقص؟',
       i_hint: 'اذكر رقم اللوحة والبند إن أمكن. يصلك التصحيح في الإصدار التالي.',
       i_attach: 'أرفق مخططاً عليه ملاحظات أو تعليقات العميل',
+      file_choose: 'اختر ملفاً', file_none: 'لم يُختر ملف', files_add: 'إضافة ملفات',
       i_send: 'إرسال الملاحظة', i_empty: 'اكتب الملاحظة قبل الإرسال.', i_say: 'أُرسلت الملاحظة',
       i_list: 'الملاحظات المرسلة',
 

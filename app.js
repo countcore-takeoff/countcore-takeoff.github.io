@@ -1061,7 +1061,7 @@
         el('p', { class: 'lead', text: t('h_acc_body') }),
         el('p', { text: t('h_acc_body2') })),
 
-      block('next-h', [el('span', { text: t('h_next_title') }), el('span', { class: 'tag tag-wait', text: t('h_next_tag') })], 'next',
+      block('next-h', [el('span', { text: t('h_next_title') }), el('span', { class: 'planned', text: t('h_next_tag') })], 'next',
         el('p', { class: 'lead', text: t('h_next_body') }),
         el('p', { text: t('h_next_body2') })),
 
@@ -2076,7 +2076,7 @@
   function issueBlock(j, redraw) {
     const files = [];
     const text = el('textarea', { id: 'issue-text', rows: '4', required: true, dir: 'auto', maxlength: '4000', 'aria-describedby': 'issue-text-hint' });
-    const fileInput = el('input', { type: 'file', id: 'issue-files', multiple: true, accept: cfg.issueFiles, 'aria-describedby': 'issue-files-hint' });
+    const fileInput = el('input', { type: 'file', id: 'issue-files', multiple: true, accept: cfg.issueFiles, 'aria-describedby': 'issue-files-hint', class: 'sr-only' });
     const fileMsg = el('div');
     const list = el('ul', { class: 'files' });
     const msg = el('div');
@@ -2105,6 +2105,7 @@
     } },
     el('div', { class: 'field' }, el('label', { for: 'issue-text', text: t('i_what') }), text, el('p', { class: 'hint', id: 'issue-text-hint', text: t('i_hint') })),
     el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }), fileInput,
+      el('label', { class: 'btn btn-quiet file-btn', for: 'issue-files', text: t('files_add') }),
       el('p', { class: 'hint', id: 'issue-files-hint', text: t('i_types', { list: cfg.issueFiles.split(',').map((x) => x.slice(1).toUpperCase()).join(' ') }) }), fileMsg, list),
     el('div', { class: 'date-send' }, date.node, btn), msg);
     return el('section', { class: 'block', 'aria-labelledby': 'i-h' }, el('h2', { id: 'i-h', text: t('i_title') }), form);
@@ -2943,7 +2944,10 @@
   }
 
   function importBlock(current, refresh) {
-    const file = el('input', { type: 'file', id: 'imp-file', accept: '.xlsx,.csv,.txt' });
+    // The browser's own file box says "Choose File" in the browser's language and cannot be styled, so it stays in
+    // the page for the keyboard and screen readers but out of sight, and the site's button is its label.
+    const file = el('input', { type: 'file', id: 'imp-file', accept: '.xlsx,.csv,.txt', class: 'sr-only' });
+    const chosen = el('span', { class: 'file-chosen', text: t('file_none') });
     const paste = el('textarea', { id: 'imp-paste', rows: '5', dir: 'ltr', placeholder: 'System\tCategory\tMaker\tModel\tName\tNotes\tPreferred' });
     const preview = el('div');
     const msg = el('div');
@@ -2961,7 +2965,12 @@
         msg.replaceChildren(errorBox(new Error(t('pd_bad_file'))));
       }
     }
-    file.addEventListener('change', readFile);
+    file.addEventListener('change', () => {
+      const f = file.files[0];
+      chosen.textContent = f ? f.name : t('file_none');
+      chosen.dir = f ? 'auto' : '';
+      readFile();
+    });
 
     function show(rows) {
       rows = rows.filter((r) => r.some((c) => String(c).trim()));
@@ -3060,7 +3069,8 @@
       el('p', { class: 'hint' }, t('pd_systems_are'), ' ', el('span', { dir: 'ltr', text: cfg.scopes.join(', ') })),
       el('p', null, el('button', { type: 'button', class: 'btn btn-quiet', text: t('pd_template'), onclick: template })),
       el('div', { class: 'imp-grid' },
-        field('imp-file', t('pd_file'), file),
+        field('imp-file', t('pd_file'), el('div', { class: 'file-pick' },
+          file, el('label', { class: 'btn btn-quiet file-btn', for: 'imp-file', text: t('file_choose') }), chosen)),
         el('div', { class: 'field' },
           el('label', { for: 'imp-paste', text: t('pd_paste') }), paste,
           el('p', null, el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('pd_read'), onclick: () => { msg.replaceChildren(); show(parseDelimited(paste.value)); } })))),

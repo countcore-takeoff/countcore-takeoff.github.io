@@ -438,7 +438,7 @@ html[dir=rtl] .hero-stage:not(.settled) .sheet3d { transform: rotateX(64deg) rot
 }
 .home-block > h2 {
   font-size: clamp(26px, 2.6vw, 36px); line-height: 1.12; letter-spacing: -0.02em; font-weight: 700;
-  display: flex; align-items: baseline; gap: 10px 14px; flex-wrap: wrap; align-self: start; position: sticky; top: 100px;
+  display: flex; align-items: baseline; gap: 10px 14px; flex-wrap: wrap; align-self: start;
 }
 html[lang=ar] .home-block > h2 { letter-spacing: 0; line-height: 1.4; }
 .home-block > h2:focus { outline: none; }
@@ -448,7 +448,11 @@ html[lang=ar] .home-block > h2 { letter-spacing: 0; line-height: 1.4; }
 .lead { font-size: 19px; line-height: 1.55; }
 html[lang=ar] .lead { line-height: 1.85; }
 .hb-body .after { color: var(--ink-2); }
-.home-block .tag { font-size: 14px; letter-spacing: 0; }
+/* Planned work is drawn dashed, as drawings show what is proposed but not built: the box and its mark alike. */
+.planned {
+  font: 500 14px/1 var(--sans); letter-spacing: 0; color: var(--ink-2); white-space: nowrap;
+  border: 1.5px dashed var(--rule-strong); border-radius: 999px; padding: 6px 12px;
+}
 
 /* A plain list without the register table's box, so every column starts on the same line as the text above.
    The selectors carry .register as well, to win over the register table rules further down. */
@@ -466,7 +470,6 @@ html[dir=rtl] .register.outs td, html[dir=rtl] .register.outs tbody th { padding
 /* The five steps hang off one line. When they come into view they play in turn (motion.js): the line runs
    to the step, a small sheet travels along it, the step's drawing plays, and the steps to come wait dimmed. */
 .how { grid-template-columns: minmax(0, 1fr); }
-.how > h2 { position: static; }
 .steps-wrap { position: relative; margin-top: 10px; }
 .steps { position: relative; list-style: none; margin: 0; padding: 30px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 28px; }
 .steps::before, .steps::after { content: ''; position: absolute; top: 0; inset-inline-start: 0; height: 2px; }
@@ -560,7 +563,6 @@ html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var
   .hero-stage { height: clamp(300px, 70vw, 520px); margin: 12px calc(-1 * var(--gutter)) 0; overflow: clip; }
   .readout { inset-inline-start: var(--gutter); }
   .home-block { grid-template-columns: minmax(0, 1fr); margin-top: 56px; padding-top: 44px; }
-  .home-block > h2 { position: static; }
   .sign-page { display: flex; flex-direction: column; align-items: stretch; min-height: 0; padding-top: 0; }
   .hero-stage.sign-stage {
     position: relative; inset: auto; order: -1; height: clamp(200px, 48vw, 380px);
@@ -810,6 +812,10 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .link-danger { color: var(--red); }
 .link-danger:hover { color: var(--red); }
 .file-btn { margin-top: 6px; }
+/* The site's own button for a file box, with the chosen file's name beside it. */
+.file-pick { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.file-pick .file-btn { margin-top: 0; }
+.file-chosen { color: var(--ink-2); font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
 /* The file boxes on New project are hidden. The area or button that opens each one shows its keyboard focus. */
 .sr-only:focus-visible + .drop, .sr-only:focus-visible + .file-btn { outline: 3px solid var(--accent); outline-offset: 2px; }
 .sr-only:focus-visible + .drop { border-color: var(--accent-ink); }
