@@ -1062,6 +1062,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 /* ---------- project page additions ---------- */
 
 .v-contents { color: var(--ink-2); font-size: 14px; margin-bottom: 4px; }
+.v-kept { font-size: 14px; margin-top: 6px; }
 .v-files summary { cursor: pointer; color: var(--accent-ink); font-size: 14px; }
 .v-files .dl { margin-top: 8px; }
 .v-actions { text-align: end; white-space: nowrap; }
@@ -1318,6 +1319,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   /* The desktop width cap would squeeze the value beside its label into a narrow strip. */
   .shares td:nth-child(2) { max-width: none; }
   .register td > .sub { grid-column: 2; }
+  /* A version's contents, its file list and how long the files stay all sit beside the label, not under it. */
+  .revs td[data-label] > * { grid-column: 2; }
   /* A value in the other script sits next to its label instead of at the far side of the card. */
   .register td > [dir], .register td > bdi { justify-self: start; max-width: 100%; }
   .people td { grid-template-columns: 110px minmax(0, 1fr); gap: 2px 10px; }

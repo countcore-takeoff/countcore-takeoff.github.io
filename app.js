@@ -269,11 +269,16 @@
   const displayName = () => (user.profile && user.profile.name) || user.name || shortName(user.email);
   const ext = (name) => (String(name).match(/\.([A-Za-z0-9]+)$/) || ['', ''])[1].toLowerCase();
   const accepts = (list, name) => list.split(',').includes('.' + ext(name));
-  // A released version nobody confirms is deleted this long after its release.
+  // A released project nobody confirms is deleted this long after the sender or a collaborator first opens its
+  // latest version. Until someone does, there is no date.
   function unconfirmedDeleteOn(j) {
-    if (j.status !== 'ready' || !j.releasedOn) return null;
-    return new Date(new Date(j.releasedOn).getTime() + cfg.unconfirmedDeleteDays * DAY).toISOString();
+    const list = j.versions || [];
+    const latest = list[list.length - 1];
+    if (j.status !== 'ready' || !j.releasedOn || !latest || !latest.receivedOn) return null;
+    return new Date(new Date(latest.receivedOn).getTime() + cfg.unconfirmedDeleteDays * DAY).toISOString();
   }
+  // How many hours a version's files stay after it is first opened: 24, or 72 when the sender chose that.
+  const keptHours = (x) => (x && x.keepHours === 72 ? 72 : 24);
   // Pages that load data check this before drawing, so a slow reply never lands on a page the visitor left.
   function stillHere() {
     const mine = seq;
@@ -421,6 +426,26 @@
   }
   // A file name that downloads the file. file-link keeps the name on paper, where other buttons are left out.
   const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link file-link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
+  // Download all: every file still on the site, one after the other, each with its own line in the tray.
+  function allButton(files, fetchFor, cls) {
+    const size = files.reduce((s, f) => s + (f.size || 0), 0);
+    const btn = el('button', { type: 'button', class: cls, onclick: async () => {
+      const mine = api;
+      btn.disabled = true;
+      try {
+        for (const f of files) {
+          if (api !== mine) break;
+          await download(f.name, fetchFor(f));
+        }
+      } finally { btn.disabled = false; }
+    } }, el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(size) })));
+    return btn;
+  }
+  // One file of a version: a button that downloads it, or its name and a note once it has left the site.
+  const fileRow = (f, fetchBlob) => el('li', null,
+    f.gone ? el('bdi', { text: f.name }) : dlButton(f.name, f.name, fetchBlob),
+    el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
+    f.gone ? el('span', { class: 'muted', text: t('g_file_gone') }) : null);
 
   function progressBar() {
     const bar = el('div', { class: 'progress-bar' });
@@ -1376,7 +1401,7 @@
   function newDraft() {
     return {
       step: 0, reached: 0, team: [], outside: [], project: '', client: '', date: today(), due: '',
-      drawings: [], docs: [], legend: '', rfp: '', scope: [], specs: {}, products: {}, notes: ''
+      drawings: [], docs: [], legend: '', rfp: '', scope: [], specs: {}, products: {}, notes: '', keepHours: 24
     };
   }
 
@@ -1476,7 +1501,7 @@
       }
       const meta = {
         project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: d.scope.slice(), team: d.team.slice(),
-        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp
+        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp, keepHours: keptHours(d)
       };
       const files = d.drawings.map((file) => ({ file, kind: 'drawing' })).concat(d.docs.map((file) => ({ file, kind: 'document' })));
       next.disabled = true;
@@ -1822,12 +1847,22 @@
       loading.replaceWith(...d.scope.filter((s) => (cfg.productSlots[s] || []).length).map((s) => productGroup(s, list, d)));
     }
 
+    // How long each version's files stay on the site once someone on the project opens it.
+    const keepAsk = el('fieldset', { class: 'radios ask', id: 'np-keep', role: 'radiogroup', 'aria-labelledby': 'np-keep-l', 'aria-describedby': 'np-keep-hint' },
+      el('legend', { id: 'np-keep-l', text: t('np_keep') }),
+      [24, 72].map((h) => {
+        const r = el('input', { type: 'radio', name: 'np-keep', value: String(h), checked: keptHours(d) === h });
+        r.addEventListener('change', () => { d.keepHours = h; });
+        return el('label', { class: 'check' }, r, el('span', { text: t('np_keep_' + h) }));
+      }));
     body.replaceChildren(
       el('h2', { text: t('np_scope_h') }),
       el('fieldset', { class: 'scope' }, el('legend', { text: t('f_scope') }), el('div', { class: 'checks' }, boxes)),
       specSlot,
       el('section', { class: 'np-part products-pick' }, prodSlot),
-      field('f-notes', t('f_notes'), notes, t('f_notes_hint')));
+      field('f-notes', t('f_notes'), notes, t('f_notes_hint')),
+      keepAsk,
+      el('p', { class: 'hint', id: 'np-keep-hint', text: t('np_keep_hint') }));
     drawSpecs();
     drawProducts();
     return () => {
@@ -1918,7 +1953,7 @@
         track(j),
         queueLine(j),
         questionsBlock(j, drawJob),
-        versionsBlock(j),
+        versionsBlock(j, drawJob),
         reviewerBlock(j, drawJob),
         j.status === 'ready' ? receiptBlock(j, drawJob) : null,
         j.status === 'confirmed' ? deletionNote(j) : null,
@@ -2031,9 +2066,36 @@
       el('p', { class: 'hint', text: t('q_estimate', { days: L.workDays(q.days) }) }));
   }
 
-  function versionsBlock(j) {
+  // How long a version's files stay on the site. The person who started the project can switch between 24 and
+  // 72 hours while the files are still there.
+  function keptLine(j, v, redraw) {
+    if (v.filesGoneOn) return el('p', { class: 'hint v-kept', text: t('v_files_gone', { date: fmtDate(v.filesGoneOn) }) });
+    const hours = keptHours(v);
+    const text = v.receivedOn ? t('v_files_until', { date: fmtTime(Date.parse(v.receivedOn) + hours * 3600000) }) : t('v_files_wait', { hours });
+    if (j.sentBy !== user.email || !redraw) return el('p', { class: 'hint v-kept', text });
+    const other = hours === 24 ? 72 : 24;
+    const msg = el('span');
+    const btn = el('button', { type: 'button', class: 'link', text: t('v_keep_' + other), onclick: async () => {
+      // Going down to 24 hours more than 24 hours after the version was opened removes the files at once.
+      if (other === 24 && v.receivedOn && Date.parse(v.receivedOn) + 24 * 3600000 <= Date.now() && !confirm(t('v_keep_now', { n: v.v }))) return;
+      btn.disabled = true;
+      msg.replaceChildren();
+      try {
+        redraw(await api.setKeepHours(j.id, v.v, other));
+        say(t('v_keep_say', { n: v.v, hours: other }));
+      } catch (err) {
+        msg.replaceChildren(' ', el('span', { class: 'error', role: 'alert', text: errText(err) }));
+        btn.disabled = false;
+      }
+    } });
+    return el('p', { class: 'hint v-kept' }, text, ' ', btn, msg);
+  }
+
+  function versionsBlock(j, redraw) {
     const visible = j.versions;
-    const contents = (v) => [v.lines ? t('v_lines', { n: v.lines }) : null, v.pageCount ? t('v_pages', { n: v.pageCount }) : null].filter(Boolean);
+    const contents = (v) => [v.lines ? L.count('lines', v.lines) : null, v.pageCount && !v.filesGoneOn ? L.count('pages', v.pageCount) : null].filter(Boolean);
+    const fetchFor = (v) => (f) => (p) => api.readBlob({ id: j.id, v: v.v, part: 'file', name: f.name }, p);
+    const left = (v) => v.files.filter((f) => !f.gone);
     const unreleased = (v) => !!user.reviewer && j.status === 'checking' && v.v === j.versions.length;
     const body = visible.length
       ? el('table', { class: 'revs' },
@@ -2045,14 +2107,12 @@
               contents(v).length ? el('p', { class: 'v-contents', text: listJoin(contents(v)) }) : null,
               el('details', { class: 'v-files' },
                 el('summary', { text: t('v_files') + ' (' + v.files.length + ')' }),
-                el('ul', { class: 'dl' }, v.files.map((f) => el('li', null,
-                  dlButton(f.name, f.name, (p) => api.readBlob({ id: j.id, v: v.v, part: 'file', name: f.name }, p)),
-                  el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) })))))),
+                el('ul', { class: 'dl' }, v.files.map((f) => fileRow(f, fetchFor(v)(f))))),
+              unreleased(v) ? null : keptLine(j, v, redraw)),
             el('td', { 'data-label': t('v_note') }, v.note ? el('bdi', { text: v.note }) : ''),
             el('td', { class: 'v-actions' },
               el('a', { class: 'btn btn-small', href: '#/job/' + j.id + '/v/' + v.v, text: unreleased(v) ? t('rv_view', { n: v.v }) : t('v_view') }),
-              v.zip ? dlButton(el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(v.zip.size) })), v.zip.name,
-                (p) => api.readBlob({ id: j.id, v: v.v, part: 'zip', name: v.zip.name }, p), 'btn btn-quiet btn-small') : null)))))
+              left(v).length > 1 ? allButton(left(v), fetchFor(v), 'btn btn-quiet btn-small') : null)))))
       : el('p', { class: 'empty', text: j.status === 'checking' ? t('v_checking') : t('v_none') });
     return el('section', { class: 'block', 'aria-labelledby': 'v-h' },
       el('h2', { id: 'v-h', text: t('versions') }),
@@ -2123,7 +2183,8 @@
       el('h2', { id: 'r-h', text: t('r_title') }),
       el('p', null, tn('r_body', { n, days })),
       by ? el('p', { class: left <= 7 ? 'clock clock-near' : 'clock' },
-        tn(left <= 0 ? 'r_clock_today' : 'r_clock', { date: fmtDate(by), days: L.days(cfg.unconfirmedDeleteDays), n, left: L.days(left) })) : null,
+        tn(left <= 0 ? 'r_clock_today' : 'r_clock', { date: fmtDate(by), days: L.days(cfg.unconfirmedDeleteDays), n, left: L.days(left) }))
+        : el('p', { class: 'hint', text: t('r_clock_wait', { n, days: L.days(cfg.unconfirmedDeleteDays) }) }),
       el('div', { class: 'date-send' }, date.node, btn), msg);
   }
 
@@ -2445,7 +2506,7 @@
 
   function activityText(a) {
     if (!a.kind) return [el('bdi', { text: a.text || '' })];
-    const out = tn('a_' + a.kind, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, note: a.note });
+    const out = tn('a_' + a.kind, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, note: a.note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
@@ -2491,7 +2552,7 @@
     const tabs = [];
     if (d.boq && d.boq.sheets && d.boq.sheets.length) tabs.push('boq');
     if (d.pages && d.pages.length) tabs.push('drawings');
-    if (d.zip || d.files.length || !tabs.length) tabs.push('files');
+    if (d.files.length || !tabs.length) tabs.push('files');
     if (!tabs.includes(viewerTab)) viewerTab = tabs[0];
     const panel = el('div', { class: 'vw-panel', role: 'tabpanel', id: 'vw-panel', tabindex: '0' });
     const tabBtns = tabs.map((k) => el('button', {
@@ -2657,11 +2718,12 @@
   }
 
   function filesPanel(o, d) {
+    const left = d.files.filter((f) => !f.gone);
     return el('div', { class: 'files-panel' },
-      d.zip ? el('p', { class: 'send-row' }, dlButton(el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(d.zip.size) })), d.zip.name, o.file('zip', d.zip.name), 'btn')) : null,
-      d.files.length ? el('ul', { class: 'dl dl-big' }, d.files.map((f) => el('li', null,
-        dlButton(f.name, f.name, o.file('file', f.name)),
-        el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) })))) : (d.zip ? null : el('p', { class: 'empty', text: t('none') })));
+      left.length > 1 ? el('p', { class: 'send-row' }, allButton(left, (f) => o.file('file', f.name), 'btn')) : null,
+      left.length > 1 ? el('p', { class: 'hint', text: t('v_all_hint') }) : null,
+      d.files.length ? el('ul', { class: 'dl dl-big' }, d.files.map((f) => fileRow(f, o.file('file', f.name)))) : el('p', { class: 'empty', text: t('none') }),
+      d.filesGoneOn ? el('p', { class: 'hint', text: t('v_files_gone', { date: fmtDate(d.filesGoneOn) }) }) : null);
   }
 
   // ---------- people outside the company ----------
@@ -2775,6 +2837,8 @@
   // released version's parts, or a line saying nothing is released yet.
   function guestShareBody(s) {
     const hasVersionParts = s.parts.boq || s.parts.drawings || s.parts.zip || s.parts.files.length;
+    const left = s.files.filter((f) => !f.gone);
+    const fetchFor = (f) => (p) => api.readShared({ shareId: s.shareId, part: 'file', name: f.name }, p);
     return [
         el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtEnd(s.expires) })),
         s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null,
@@ -2788,10 +2852,9 @@
           el('h3', null, s.v ? revMark(s.v) : null, ' ', s.follow ? t('g_follow') : ''),
           s.v ? el('div', { class: 'send-row' },
             s.boq || s.pageCount ? el('a', { class: 'btn', href: '#/shared/' + s.shareId, text: t('g_view') }) : null,
-            s.zip ? dlButton(el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(s.zip.size) })), s.zip.name,
-              (p) => api.readShared({ shareId: s.shareId, part: 'zip', name: s.zip.name }, p), 'btn btn-quiet') : null,
-            s.files.map((f) => dlButton(f.name, f.name, (p) => api.readShared({ shareId: s.shareId, part: 'file', name: f.name }, p))))
-            : el('p', { class: 'empty' }, tn('g_waiting', { by: ltr(shortName(s.by)) }))) : null];
+            left.length > 1 ? allButton(left, fetchFor, 'btn btn-quiet') : null)
+            : el('p', { class: 'empty' }, tn('g_waiting', { by: ltr(shortName(s.by)) })),
+          s.v && s.files.length ? el('ul', { class: 'dl' }, s.files.map((f) => fileRow(f, fetchFor(f)))) : null) : null];
   }
 
   // Someone outside the company agrees to keep the files confidential before the first view or download.

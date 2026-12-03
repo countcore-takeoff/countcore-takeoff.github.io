@@ -191,10 +191,28 @@
       return { v1: first.lines, changed: Math.max(0, Math.abs((last.lines || 0) - first.lines)) };
     };
 
+    // As the backend's hourly and daily jobs: a version's files go once its 24 or 72 hours from its first opening
+    // are up, the BOQ workbook staying, and a released project nobody confirms goes 30 days after its latest
+    // version was first opened.
+    const keptHours = (x) => (x && x.keepHours === 72 ? 72 : 24);
     function purge() {
       const t = Date.now();
+      let changed = false;
+      for (const j of db.jobs) {
+        for (const v of j.versions) {
+          if (!v.receivedOn || v.filesGoneOn || Date.parse(v.receivedOn) + keptHours(v) * 3600000 > t) continue;
+          const at = now();
+          for (const f of v.files) if (!f.keep) f.gone = at;
+          v.filesGoneOn = at;
+          act(j, { kind: 'filesgone', v: v.v });
+          db.log.push({ at, email: '', action: 'version files deleted', job: j.id, detail: 'V' + v.v });
+          changed = true;
+        }
+      }
+      const latest = (j) => j.versions[j.versions.length - 1];
       const due = (j) => (j.status === 'confirmed' && new Date(j.deleteOn).getTime() <= t && !j.keepForTesting)
-        || (j.status === 'ready' && j.releasedOn && new Date(j.releasedOn).getTime() + cfg.unconfirmedDeleteDays * DAY <= t);
+        || (j.status === 'ready' && j.releasedOn && latest(j) && latest(j).receivedOn
+          && Date.parse(latest(j).receivedOn) + cfg.unconfirmedDeleteDays * DAY <= t);
       const gone = db.jobs.filter(due);
       for (const j of gone) {
         const confirmed = j.status === 'confirmed';
@@ -203,12 +221,13 @@
           deletedOn: now(), lastVersion: j.versions.length, reason: confirmed ? 'confirmed' : 'unconfirmed',
           scope: j.scope, v1Lines: j._acc ? j._acc.v1 : 0, changed: j._acc ? j._acc.changed : 0,
           summary: j.project + ', project ' + j.id + '.\nScope: ' + j.scope.join(', ') + '.\nLast version V' + j.versions.length + '.'
-            + (confirmed ? '' : '\nNobody confirmed receipt, so the files were deleted ' + cfg.unconfirmedDeleteDays + ' days after the release.')
+            + (confirmed ? '' : '\nNobody confirmed receipt, so the project was deleted ' + cfg.unconfirmedDeleteDays + ' days after the latest version was first opened.')
         });
         db.shares = db.shares.filter((s) => s.job !== j.id);
         db.log.push({ at: now(), email: '', action: 'files deleted', job: j.id, detail: confirmed ? 'confirmed' : 'not confirmed' });
       }
-      if (gone.length) { db.jobs = db.jobs.filter((j) => !gone.includes(j)); commit(); }
+      if (gone.length) db.jobs = db.jobs.filter((j) => !gone.includes(j));
+      if (gone.length || changed) commit();
     }
 
     // Place in the takeoff queue and an expected date, as the backend works them out.
@@ -226,6 +245,15 @@
       if (!ver) throw fail('e_not_found');
       if (j.status === 'checking' && v === j.versions.length && !user.reviewer) throw fail('e_not_found');
       return ver;
+    }
+
+    // As in the backend: a released version is received the first time its sender or a collaborator opens it or
+    // downloads one of its files. Its files' 24 or 72 hours start then.
+    function noteReceipt(j, ver) {
+      if (ver.receivedOn || (j.sentBy !== user.email && !j.team.includes(user.email))) return;
+      if (j.status === 'checking' && ver.v === j.versions.length) return;
+      ver.receivedOn = now();
+      act(j, { kind: 'received', v: ver.v, by: user.email });
     }
 
     async function pretendRead(size, onProgress) {
@@ -416,10 +444,12 @@
         const given = dateGiven(meta.dateGiven);
         if (meta.legend && !['yes', 'no', 'unsure'].includes(meta.legend)) throw fail('e_bad_request');
         if (meta.rfp && !['yes', 'no'].includes(meta.rfp)) throw fail('e_bad_request');
+        const keepHours = meta.keepHours == null || meta.keepHours === '' ? 24 : Number(meta.keepHours);
+        if (![24, 72].includes(keepHours)) throw fail('e_bad_request');
         const job = {
           id, project: meta.project, client: meta.client, dateGiven: given, sentBy: user.email, team: meta.team,
           sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00Z').toISOString() : '', scope: meta.scope, specs: meta.specs,
-          products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', status: 'received',
+          products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', keepHours, status: 'received',
           files: files.map((x) => ({ name: x.file.name, size: x.file.size, kind: x.kind })),
           versions: [], questions: [], issues: [], keepForTesting: false,
           activity: [{ at: now(), kind: 'sent', by: user.email, date: given }]
@@ -502,6 +532,27 @@
         return this.getJob(id);
       },
 
+      // The person who started the project chooses 24 or 72 hours for a version whose files are still there. The
+      // choice also goes to the versions that follow.
+      async setKeepHours(id, v, hours) {
+        const j = find(id);
+        if (j.sentBy !== user.email) throw fail('e_not_sender');
+        const h = Number(hours);
+        if (![24, 72].includes(h)) throw fail('e_bad_request');
+        const n = Number(v) || 0;
+        if (n) {
+          const ver = j.versions.find((x) => x.v === n);
+          if (!ver) throw fail('e_not_found');
+          if (ver.filesGoneOn) throw fail('e_state');
+          ver.keepHours = h;
+        }
+        j.keepHours = h;
+        act(j, { kind: 'keephours', v: n || undefined, hours: h, by: user.email });
+        logIt('files kept ' + h + ' hours', j.id, n ? 'V' + n : '');
+        commit();
+        return this.getJob(id);
+      },
+
       async setKeepForTesting(id, keep) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
@@ -550,15 +601,14 @@
         const j = find(id);
         const ver = version(j, v);
         // Like the backend, the access log gets one row for each person's view of a version.
-        if (!db.log.some((x) => x.email === user.email && x.action === 'view' && x.job === j.id && x.detail === 'V' + ver.v)) {
-          logIt('view', j.id, 'V' + ver.v);
-          commit();
-        }
+        if (!db.log.some((x) => x.email === user.email && x.action === 'view' && x.job === j.id && x.detail === 'V' + ver.v)) logIt('view', j.id, 'V' + ver.v);
+        noteReceipt(j, ver);
+        commit();
         return wait({
           v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
           boq: ver.preview ? { sheets: ver.preview.sheets } : null,
-          pages: (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
-          files: ver.files, zip: ver.zip || null
+          pages: ver.filesGoneOn ? [] : (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
+          files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || ''
         });
       },
 
@@ -576,10 +626,15 @@
           if (where.part === 'page') {
             const p = (ver.pages || []).find((y) => y.name === where.name);
             if (!p) throw fail('e_not_found');
+            if (ver.filesGoneOn) throw fail('e_gone');
+            noteReceipt(j, ver);
+            commit();
             return demoPage(p.label, j.id + p.name);
           }
-          const x = where.part === 'zip' ? ver.zip : ver.files.find((y) => y.name === where.name);
+          const x = where.part === 'file' ? ver.files.find((y) => y.name === where.name) : null;
           if (!x) throw fail('e_not_found');
+          if (x.gone) throw fail('e_gone');
+          noteReceipt(j, ver);
           size = x.size;
           name = x.name;
         }
@@ -625,10 +680,9 @@
             shareId: s.id, project: j.project, jobId: j.id, v, follow: s.v === -1, expires: s.expires, by: s.by, note: s.note, parts: s.parts,
             accepted: s.accepted || '',
             input: j.files.filter((x) => s.parts.input.includes(x.name)).map((x) => Object.assign({}, x, { gone: !!j.inputGone })),
-            files: ver ? ver.files.filter((x) => s.parts.files.includes(x.name)) : [],
-            zip: ver && s.parts.zip ? ver.zip : null,
+            files: ver ? ver.files.filter((x) => s.parts.zip || s.parts.files.includes(x.name)) : [],
             boq: !!(ver && s.parts.boq),
-            pageCount: ver && s.parts.drawings ? ver.pageCount : 0
+            pageCount: ver && s.parts.drawings && !ver.filesGoneOn ? ver.pageCount : 0
           };
         }).filter(Boolean));
       },
@@ -652,9 +706,9 @@
         return wait({
           v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
           boq: s.parts.boq && ver.preview ? { sheets: ver.preview.sheets } : null,
-          pages: s.parts.drawings ? (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)) : [],
-          files: ver.files.filter((x) => s.parts.files.includes(x.name)),
-          zip: s.parts.zip ? ver.zip : null
+          pages: s.parts.drawings && !ver.filesGoneOn ? (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)) : [],
+          files: ver.files.filter((x) => s.parts.zip || s.parts.files.includes(x.name)),
+          receivedOn: ver.receivedOn || '', keepHours: ver.keepHours === 72 ? 72 : 24, filesGoneOn: ver.filesGoneOn || ''
         });
       },
       async readShared(where, onProgress) {
@@ -664,12 +718,19 @@
           const ver = j.versions.find((x) => x.v === shareV(s, j));
           const p = ver && (ver.pages || []).find((y) => y.name === where.name);
           if (!p) throw fail('e_not_found');
+          if (ver.filesGoneOn) throw fail('e_gone');
           return demoPage(p.label, j.id + p.name);
         }
+        if (where.part !== 'input' && where.part !== 'file') throw fail('e_not_found');
         if (where.part === 'input' && !s.parts.input.includes(where.name)) throw fail('e_not_found');
         if (where.part === 'input' && j.inputGone) throw fail('e_gone');
-        if (where.part === 'zip' && !s.parts.zip) throw fail('e_not_found');
-        if (where.part === 'file' && !s.parts.files.includes(where.name)) throw fail('e_not_found');
+        if (where.part === 'file') {
+          // The every-file part covers each file of the version; otherwise only the files named in the share.
+          const ver = j.versions.find((x) => x.v === shareV(s, j));
+          const x = ver && ver.files.find((y) => y.name === where.name);
+          if (!x || (!s.parts.zip && !s.parts.files.includes(where.name))) throw fail('e_not_found');
+          if (x.gone) throw fail('e_gone');
+        }
         db.log.push({ at: new Date().toISOString(), email: user.email, action: 'guest download', job: j.id, detail: where.part + ' ' + (where.name || '') });
         commit();
         if (onProgress) onProgress(1, 1);
@@ -862,6 +923,7 @@
       releaseVersion: (id) => call('releaseVersion', { id }),
       sendBack: (id, note) => call('sendBack', { id, note }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
+      setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),
       createShare: (body) => call('createShare', body),
       revokeShare: (id, shareId) => call('revokeShare', { id, shareId }),
       viewVersion: (id, v) => call('viewVersion', { id, v }),

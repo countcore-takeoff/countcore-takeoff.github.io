@@ -20,7 +20,7 @@
       h_title: 'Counts and BOQs from ELV drawings',
       h_lede: 'Every device on the sheets is counted, circled and numbered, and the BOQ, the completed drawings and the takeoff notes come back as V1.',
       h_start: 'Start a project, add the people working on it and send the drawings.',
-      h_zip: 'You can read them on the site or download them all in one zip.',
+      h_zip: 'You can read them on the site or download them. The files stay for 24 hours after you or a collaborator first open the version, or 72 hours if you choose. The BOQ stays with the project.',
       h_see_how: 'See how it works', to_top: 'Back to top', steps_skip: 'Show all steps',
       nav_how: 'How it works', nav_systems: 'Systems', nav_accuracy: 'Accuracy', nav_security: 'Security',
       demo_open: 'Open the demo', demo_access: 'Demo access for {company}', demo_tag: 'Demo',
@@ -51,8 +51,8 @@
         ['Start', 'Press New project, add the people working on it, name it and send the drawings as one zip with the RFP and specifications.'],
         ['Count', 'The drawings are counted. If a sheet leaves something open, such as a symbol missing from the legend, the question comes to the project page.'],
         ['Check', 'A reviewer checks each version before the team sees it.'],
-        ['Use', 'Read the BOQ and the completed drawings on the site, or download everything as a zip. Issues come back fixed in the next version.'],
-        ['Confirm', 'Once the output is right, confirm receipt. The files are deleted {days} later, or {days30} after the latest version if nobody confirms. The project name and the takeoff summary stay on record.']
+        ['Use', 'Read the BOQ and the completed drawings on the site, or download the files. They stay for 24 hours after the version is first opened, or 72 if you choose. Issues come back fixed in the next version.'],
+        ['Confirm', 'Once the output is right, confirm receipt. The project and its BOQ are deleted {days} later, or {days30} after the latest version is first opened if nobody confirms. The project name and the takeoff summary stay on record.']
       ],
       h_sys_title: 'Systems covered', h_sys_note: 'Tick one or more when you start a project.',
       h_acc_title: 'How far to trust the counts',
@@ -63,7 +63,7 @@
       h_next_body2: 'That is why a new project already asks for the cable run, patch panel size, recording time, display size and preferred products.',
       h_files_title: 'Your files',
       h_files_body: 'Files stay in the company\'s own private storage for the site and on the computer that runs the counts, and are never shared by link. Only the person who started the project, the collaborators they add, the takeoff team and anyone they share a part with can open them, and the site checks who is asking on every download. Every view and download is recorded on the project page.',
-      h_files_body2: 'The drawings and every file for the project are deleted {days} after receipt is confirmed, or {days30} after the latest version is released if nobody confirms.',
+      h_files_body2: 'Each version\'s files stay on the site for 24 hours after you or a collaborator first open it, or 72 hours if the person who started the project chooses, and the BOQ stays. The project, its BOQ and any files still kept are deleted {days} after receipt is confirmed, or {days30} after the latest version is first opened if nobody confirms.',
       h_terms_link: 'Read the terms and rules',
       h_guide_link: 'Read how to use the site',
 
@@ -128,7 +128,7 @@
         'Send only company project files that you are allowed to share inside the company.',
         'Share a part of a project outside the company only with people working on it, and end the share when they are done.',
         'Answer questions and report issues on the project page, so they stay on record.',
-        'The drawings and project files are deleted {days} after you confirm receipt, or {days30} after the latest version is released if nobody confirms. Download what you need first.',
+        'A version\'s files leave the site 24 hours after it is first opened, or 72 hours if the sender chooses. The project and its BOQ are deleted {days} after you confirm receipt, or {days30} after the latest version is first opened if nobody confirms. Download what you need first.',
         'Use your own account and do not share it.'
       ],
       pf_accept: 'I have read and accept the {terms}.', pf_terms_link: 'terms and rules',
@@ -182,8 +182,9 @@
           'Uploads and output are kept in the company\'s own private storage for the site and on the computer that runs the counts. Files are never shared by link.',
           'A project can be opened only by the person who started it, the collaborators they add, the takeoff team, the managers of the department of the person who started it and the directors of the company. Managers and directors reach projects this way only once an approver has approved their position. People outside the company see only what was shared with them.',
           'Every view and download, by anyone, is recorded and shown on the project page.',
+          'The files of each released version stay on the site for 24 hours after the sender or a collaborator first opens the version or downloads one of its files, then leave it. The sender can choose 72 hours instead, when starting the project or on the project page. The BOQ workbook and the BOQ table stay with the project.',
           'When you confirm receipt, the drawings and every file for the project are deleted from both places {days} later.',
-          'If nobody confirms receipt, the drawings and every file for the project are deleted {days30} after the latest version was released. Reporting an issue pauses this until the next version is released. The project page shows the date, and the team gets an email 7 days and 1 day before.',
+          'If nobody confirms receipt, the project and its BOQ are deleted {days30} after the sender or a collaborator first opens the latest version. Nothing is deleted before someone opens it, and the team gets a reminder 2 days after the release and then every 7 days. Reporting an issue pauses the clock until the next version is released. The project page shows the date, and the team gets an email 7 days and 1 day before.',
           'After deletion the record keeps the project number, the project name, who sent it, the dates, the takeoff summary and the count of BOQ lines that changed between versions.',
           'A reviewer can mark a project to keep its drawings for testing the counting. The project page shows when this is done, and kept drawings are used only inside the company for that purpose.'
         ] },
@@ -224,13 +225,14 @@
           'The date on each answer is filled in with today. Change it if you got the answer earlier.'
         ] },
         { h: 'When a version is ready', items: [
-          'Open the version on the project page to read the BOQ and page through the completed drawings, or press Download all to get every file in one zip.',
+          'Open the version on the project page to read the BOQ and page through the completed drawings, or download its files. Download all saves them one after the other, and your browser may ask once to allow several downloads.',
+          'The files stay for 24 hours after you or a collaborator first open the version, or 72 hours if the sender chose that. The project page shows when they go. The BOQ stays.',
           'Check the counts against the drawings before you price anything. They are not guaranteed.',
           'If something is wrong, report an issue on the project page and attach a marked-up drawing. The deletion clock stops, and the fix comes back as the next version.'
         ] },
         { h: 'Confirm and close', items: [
-          'When the output is right, press Received, all good. The files are deleted {days} later, so download what you need first.',
-          'If nobody confirms, the files are deleted {days30} after the latest version is released. Reminders go out 7 days and 1 day before.',
+          'When the output is right, press Received, all good. The project, its BOQ and any files still on the site are deleted {days} later, so download what you need first.',
+          'If nobody confirms, the project and its BOQ are deleted {days30} after the latest version is first opened. Reminders go out 7 days and 1 day before.',
           'The project name, the dates and the takeoff summary stay under Records.'
         ] },
         { h: 'Working with people outside the company', items: [
@@ -297,6 +299,9 @@
       np_rfp: 'Is there an RFP or a specification for this project?',
       np_rfp_yes: 'Yes', np_rfp_no: 'No',
       np_rfp_add: 'Add it below so the takeoff team can pick products from it.',
+      np_keep: 'How long should each version\'s files stay on the site after it is first opened?',
+      np_keep_24: '24 hours', np_keep_72: '72 hours',
+      np_keep_hint: 'Counted from when you or a collaborator first open the version or download one of its files. The BOQ stays with the project either way, and you can change this for each version on the project page.',
       remove: 'Remove', remove_file: 'Remove {name}',
       np_scope_h: 'Scope, specs and products',
       f_scope: 'Systems in scope',
@@ -321,7 +326,8 @@
       p_them: 'this person',
       dismiss: 'Close',
       send_failed_away: '{project} was not sent. Open {link} to see why and send it again.',
-      r_clock_today: 'If nobody confirms, the drawings and every file for this project are deleted today, {days} after V{n} was released. Reporting an issue stops the clock until the next version.',
+      r_clock_today: 'If nobody confirms, the project and its BOQ are deleted today, {days} after V{n} was first opened. Reporting an issue stops the clock until the next version.',
+      r_clock_wait: 'Nothing is deleted until you or a collaborator open V{n}. From then, if nobody confirms, the project and its BOQ are deleted {days} later.',
       i_types: 'Files taken: {list}',
       rec_search: 'Search by number, project, person or summary',
       np_team_self: 'Your own address is left out: you see every project you send.',
@@ -358,7 +364,14 @@
       q_estimate: 'This is an estimate, at about {days} for each project, counting Sunday to Thursday.',
 
       versions: 'Versions', v_col: 'Version', v_issued: 'Issued', v_files: 'Files', v_note: 'Note',
-      v_view: 'View', v_zip: 'Download all', v_lines: '{n} BOQ lines', v_pages: '{n} pages',
+      v_view: 'View', v_zip: 'Download all',
+      v_files_wait: 'The files stay until you or a collaborator open this version, then for {hours} hours.',
+      v_files_until: 'The files stay until {date}.',
+      v_files_gone: 'The files were removed on {date}. The BOQ is kept.',
+      v_keep_72: 'Keep them 72 hours instead', v_keep_24: 'Keep them 24 hours instead',
+      v_keep_now: 'V{n} was first opened more than 24 hours ago, so its files will be deleted within the hour. Keep them 24 hours anyway?',
+      v_keep_say: 'The files of V{n} now stay {hours} hours after it is first opened',
+      v_all_hint: 'Saves each file in turn. Your browser may ask once to allow several downloads.',
       v_checking: 'V1 is being checked. You will get an email when it is released.',
       v_none: 'Nothing issued yet. V1 appears here with the BOQ, the completed drawings and the takeoff notes.',
       v_caution: 'The counts are a working draft and are not guaranteed. Check them against the drawings before pricing.',
@@ -372,13 +385,13 @@
       date_given: 'date given {date}',
 
       r_title: 'Confirm receipt',
-      r_body: 'When you have checked V{n} and it is right, confirm it here. {days} later the drawings and every file for this project are deleted for good. Only the project name and the takeoff summary are kept.',
+      r_body: 'When you have checked V{n} and it is right, confirm it here. {days} later the project, its BOQ and any files still on the site are deleted for good. Only the project name and the takeoff summary are kept.',
       r_btn: 'Received, all good',
-      r_confirm: 'Confirm that V{n} is received and correct?\n\nAll files for this project, drawings included, will be deleted for good in {days}. Download what you need first.',
+      r_confirm: 'Confirm that V{n} is received and correct?\n\nThe project, its BOQ and any files still on the site will be deleted for good in {days}. Download what you need first.',
       r_say: 'Confirmed',
-      r_clock: 'If nobody confirms, the drawings and every file for this project are deleted on {date}, {days} after V{n} was released ({left} left). Reporting an issue stops the clock until the next version.',
+      r_clock: 'If nobody confirms, the project and its BOQ are deleted on {date}, {days} after V{n} was first opened ({left} left). Reporting an issue stops the clock until the next version.',
       d_title: 'Confirmed',
-      d_body: 'Confirmed on {a}. The files are deleted on {b}, {when}. Download anything you still need before then.',
+      d_body: 'Confirmed on {a}. The project, its BOQ and any files still on the site are deleted on {b}, {when}. Download anything you still need before then.',
       d_tomorrow: 'tomorrow', d_in: 'in {days}', d_today: 'today',
       d_keep: 'A reviewer marked this project to keep for testing, so its drawings stay after that date.',
 
@@ -396,7 +409,7 @@
       sh_intro: 'Give a freelancer or a partner company access to part of this project. They see only what you tick, until the date you set, and sign in {guest_how}.',
       sh_email: 'Their email', sh_what: 'What they may open', sh_which: 'Which version',
       sh_follow: 'Always the latest released version', sh_only: 'V{n} only',
-      sh_input: 'Original drawings', sh_boq: 'BOQ', sh_drawings: 'Completed drawings', sh_zip: 'Every file of the version (zip)',
+      sh_input: 'Original drawings', sh_boq: 'BOQ', sh_drawings: 'Completed drawings', sh_zip: 'Every file of the version',
       sh_until: 'Until', sh_note: 'Note for them', sh_btn: 'Share',
       sh_none: 'Nothing is shared outside the company.',
       sh_end: 'End share', sh_end_q: 'End {email}\'s access now?',
@@ -460,6 +473,8 @@
       a_ready: 'V{v} ready for checking', a_released: 'V{v} released to the team', a_issue: 'Issue reported by {by}',
       a_confirmed: 'Confirmed by {by}', a_answers: 'Answers sent by {by}', a_sentback: 'Sent back for changes: {note}',
       a_keep: 'Marked to keep for testing', a_unkeep: 'No longer kept for testing',
+      a_received: 'V{v} first opened by {by}', a_filesgone: 'Files of V{v} removed from the site. The BOQ is kept.',
+      a_keephours: 'Files kept {hours} hours after opening, chosen by {by}',
       a_shared: 'Shared with {to} by {by}', a_unshared: 'Share with {to} ended by {by}', a_team: 'Collaborators changed by {by}',
 
       // viewer
@@ -535,6 +550,7 @@
       e_state: 'This project has moved on since you opened it. Reload the page.',
       e_upload_missing: 'Some files did not finish uploading: {names}. Send them again.',
       e_gone: 'This file is no longer kept on the site.',
+      e_not_sender: 'Only the person who started the project can change this.',
       e_details: 'Fill in your details first.',
       e_failed: 'Something went wrong on the server. Try again, and tell the site admin if it keeps happening.',
       e_use_microsoft: 'Company accounts sign in with Microsoft on the staff sign-in page.',
@@ -597,7 +613,7 @@
       h_title: 'حصر الأجهزة وجداول الكميات من مخططات التيار الخفيف',
       h_lede: 'يُحصر كل جهاز على اللوحات ويُحاط بدائرة ويُرقَّم، ثم يعود إليك جدول الكميات والمخططات بعد الحصر وملاحظات الحصر في الإصدار V1.',
       h_start: 'أنشئ مشروعاً، وأضف من يعملون عليه، وأرسل المخططات.',
-      h_zip: 'يمكنك قراءتها في الموقع أو تنزيلها كلها في ملف ZIP واحد.',
+      h_zip: 'يمكنك قراءتها في الموقع أو تنزيلها. تبقى الملفات 24 ساعة بعد أن تفتح الإصدار أول مرة أنت أو أحد المشاركين، أو 72 ساعة إن اخترت ذلك. ويبقى جدول الكميات مع المشروع.',
       h_see_how: 'شاهد كيف يعمل', to_top: 'العودة إلى الأعلى', steps_skip: 'عرض كل الخطوات',
       nav_how: 'كيف يعمل', nav_systems: 'الأنظمة', nav_accuracy: 'الدقة', nav_security: 'الأمان',
       demo_open: 'افتح العرض التجريبي', demo_access: 'الدخول التجريبي لـ {company}', demo_tag: 'تجريبي',
@@ -628,8 +644,8 @@
         ['البدء', 'اضغط «مشروع جديد»، وأضف من يعملون عليه، وسمِّه، وأرسل المخططات في ملف ZIP واحد مع كراسة الطلب والمواصفات.'],
         ['الحصر', 'تُحصر المخططات. وإن بقي في إحدى اللوحات أمر غير واضح، كرمز غير موجود في مفتاح الرموز، يصل السؤال إلى صفحة المشروع.'],
         ['المراجعة', 'يراجع أحد المراجعين كل إصدار قبل أن يراه الفريق.'],
-        ['الاستخدام', 'اقرأ جدول الكميات والمخططات بعد الحصر في الموقع، أو نزّل كل شيء في ملف ZIP. وتعود الملاحظات مصححة في الإصدار التالي.'],
-        ['التأكيد', 'عندما يصبح الناتج سليماً أكّد الاستلام. تُحذف الملفات بعد {days}، أو بعد {days30} من آخر إصدار إن لم يؤكد أحد. ويبقى اسم المشروع وملخص الحصر في السجلات.']
+        ['الاستخدام', 'اقرأ جدول الكميات والمخططات بعد الحصر في الموقع، أو نزّل الملفات. تبقى 24 ساعة بعد أول فتح للإصدار، أو 72 ساعة إن اخترت ذلك. وتعود الملاحظات مصححة في الإصدار التالي.'],
+        ['التأكيد', 'عندما يصبح الناتج سليماً أكّد الاستلام. يُحذف المشروع وجدول كمياته بعد {days}، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد. ويبقى اسم المشروع وملخص الحصر في السجلات.']
       ],
       h_sys_title: 'الأنظمة المشمولة', h_sys_note: 'اختر نظاماً أو أكثر عند بدء المشروع.',
       h_acc_title: 'إلى أي حد يُعتمد على الأعداد',
@@ -640,7 +656,7 @@
       h_next_body2: 'ولهذا يطلب المشروع الجديد من الآن متوسط طول الكابل وسعة لوحة التوصيل ومدة التسجيل ومقاس الشاشة والمنتجات المفضلة.',
       h_files_title: 'ملفاتك',
       h_files_body: 'تبقى الملفات في مساحة التخزين الخاصة بالشركة والمخصصة لهذا الموقع وعلى الجهاز الذي يجري الحصر، ولا تُشارك أبداً عبر رابط. ولا يفتحها إلا من بدأ المشروع والمشاركون الذين يضيفهم وفريق الحصر ومن يشاركه جزءاً منه، ويتحقق الموقع ممن يطلب الملف في كل تنزيل. ويُسجَّل كل عرض وتنزيل في صفحة المشروع.',
-      h_files_body2: 'تُحذف المخططات وكل ملفات المشروع بعد {days} من تأكيد الاستلام، أو بعد {days30} من اعتماد آخر إصدار إن لم يؤكد أحد.',
+      h_files_body2: 'تبقى ملفات كل إصدار على الموقع 24 ساعة بعد أن تفتحه أول مرة أنت أو أحد المشاركين، أو 72 ساعة إن اختار ذلك من بدأ المشروع، ويبقى جدول الكميات. ويُحذف المشروع وجدول كمياته وما بقي من ملفاته بعد {days} من تأكيد الاستلام، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد.',
       h_terms_link: 'اقرأ الشروط والقواعد',
       h_guide_link: 'اقرأ طريقة استخدام الموقع',
 
@@ -703,7 +719,7 @@
         'لا ترسل إلا ملفات مشاريع الشركة التي يحق لك مشاركتها داخل الشركة.',
         'لا تشارك جزءاً من مشروع خارج الشركة إلا مع من يعمل عليه، وأنهِ المشاركة عند انتهاء عمله.',
         'أجب عن الأسئلة وأبلغ عن الملاحظات في صفحة المشروع لتبقى موثقة.',
-        'تُحذف المخططات وملفات المشروع بعد {days} من تأكيد الاستلام، أو بعد {days30} من اعتماد آخر إصدار إن لم يؤكد أحد. نزّل ما تحتاجه قبل ذلك.',
+        'تغادر ملفات الإصدار الموقع بعد 24 ساعة من أول فتح له، أو بعد 72 ساعة إن اختار ذلك المرسِل. ويُحذف المشروع وجدول كمياته بعد {days} من تأكيد الاستلام، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد. نزّل ما تحتاجه قبل ذلك.',
         'استخدم حسابك الخاص ولا تشاركه مع أحد.'
       ],
       pf_accept: 'قرأت {terms} وأوافق عليها.', pf_terms_link: 'الشروط والقواعد',
@@ -756,8 +772,9 @@
           'تُحفظ الملفات المرفوعة والناتج في مساحة التخزين الخاصة بالشركة والمخصصة لهذا الموقع وعلى الجهاز الذي يجري الحصر، ولا تُشارك أبداً عبر رابط.',
           'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر ومديرو قسم من بدأه والمديرون التنفيذيون في الشركة. ولا يصل المديرون والمديرون التنفيذيون إلى المشاريع بهذه الطريقة إلا بعد اعتماد مناصبهم. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
           'يُسجَّل كل عرض وتنزيل، أياً كان صاحبه، ويظهر في صفحة المشروع.',
+          'تبقى ملفات كل إصدار معتمد على الموقع 24 ساعة بعد أن يفتحه المرسِل أو أحد المشاركين أول مرة أو ينزّل أحد ملفاته، ثم تغادره. ويمكن للمرسِل اختيار 72 ساعة بدلاً من ذلك عند بدء المشروع أو في صفحة المشروع. ويبقى ملف جدول الكميات وجدوله مع المشروع.',
           'عند تأكيد الاستلام تُحذف المخططات وكل ملفات المشروع من الموضعين بعد {days}.',
-          'إن لم يؤكد أحد الاستلام تُحذف المخططات وكل ملفات المشروع بعد {days30} من اعتماد آخر إصدار، والإبلاغ عن ملاحظة يوقف ذلك حتى اعتماد الإصدار التالي. وتُظهر صفحة المشروع التاريخ، ويصل الفريق بريد إلكتروني قبل الحذف بسبعة أيام وبيوم واحد.',
+          'إن لم يؤكد أحد الاستلام يُحذف المشروع وجدول كمياته بعد {days30} من أول فتح لآخر إصدار من المرسِل أو أحد المشاركين. ولا يُحذف شيء قبل أن يفتحه أحدهم، ويصل الفريق تذكير بعد يومين من الاعتماد ثم كل سبعة أيام. والإبلاغ عن ملاحظة يوقف العدّ حتى اعتماد الإصدار التالي. وتُظهر صفحة المشروع التاريخ، ويصل الفريق بريد إلكتروني قبل الحذف بسبعة أيام وبيوم واحد.',
           'بعد الحذف يحتفظ السجل برقم المشروع واسمه والمرسِل والتواريخ وملخص الحصر وعدد بنود جدول الكميات التي تغيّرت بين الإصدارات.',
           'يمكن للمراجع تحديد مشروع للاحتفاظ بمخططاته لاختبار الحصر. وتُظهر صفحة المشروع ذلك عند حدوثه، ولا تُستخدم المخططات المحتفظ بها إلا داخل الشركة ولهذا الغرض فقط.'
         ] },
@@ -797,13 +814,14 @@
           'يُملأ تاريخ كل إجابة بتاريخ اليوم، فغيّره إن وصلتك الإجابة قبل ذلك.'
         ] },
         { h: 'عندما يجهز الإصدار', items: [
-          'افتح الإصدار في صفحة المشروع لقراءة جدول الكميات وتصفح المخططات بعد الحصر، أو اضغط «تنزيل الكل» لتحصل على كل الملفات في ملف ZIP واحد.',
+          'افتح الإصدار في صفحة المشروع لقراءة جدول الكميات وتصفح المخططات بعد الحصر، أو نزّل ملفاته. يحفظ زر «تنزيل الكل» الملفات واحداً تلو الآخر، وقد يطلب متصفحك مرة واحدة السماح بعدة تنزيلات.',
+          'تبقى الملفات 24 ساعة بعد أن تفتح الإصدار أول مرة أنت أو أحد المشاركين، أو 72 ساعة إن اختار ذلك المرسِل. وتُظهر صفحة المشروع موعد حذفها، ويبقى جدول الكميات.',
           'راجع الأعداد مقابل المخططات قبل أي تسعير، فهي غير مضمونة.',
           'إن وجدت خطأ فأبلغ عنه في صفحة المشروع وأرفق مخططاً عليه ملاحظاتك. يتوقف عدّ الحذف، ويعود التصحيح في الإصدار التالي.'
         ] },
         { h: 'التأكيد والإغلاق', items: [
-          'عندما يصبح الناتج سليماً اضغط «تم الاستلام، كل شيء سليم». تُحذف الملفات بعد {days}، فنزّل ما تحتاجه أولاً.',
-          'إن لم يؤكد أحد تُحذف الملفات بعد {days30} من اعتماد آخر إصدار، ويصل تذكير قبل ذلك بسبعة أيام وبيوم واحد.',
+          'عندما يصبح الناتج سليماً اضغط «تم الاستلام، كل شيء سليم». يُحذف المشروع وجدول كمياته وما بقي من ملفاته بعد {days}، فنزّل ما تحتاجه أولاً.',
+          'إن لم يؤكد أحد يُحذف المشروع وجدول كمياته بعد {days30} من أول فتح لآخر إصدار، ويصل تذكير قبل ذلك بسبعة أيام وبيوم واحد.',
           'يبقى اسم المشروع والتواريخ وملخص الحصر في السجلات.'
         ] },
         { h: 'العمل مع من هم خارج الشركة', items: [
@@ -868,6 +886,9 @@
       np_rfp: 'هل توجد كراسة طلب أو مواصفات لهذا المشروع؟',
       np_rfp_yes: 'نعم', np_rfp_no: 'لا',
       np_rfp_add: 'أضفها أدناه ليختار فريق الحصر المنتجات منها.',
+      np_keep: 'كم تبقى ملفات كل إصدار على الموقع بعد أول فتح له؟',
+      np_keep_24: '24 ساعة', np_keep_72: '72 ساعة',
+      np_keep_hint: 'تُحسب من أول مرة تفتح فيها الإصدار أنت أو أحد المشاركين أو تنزّل أحد ملفاته. ويبقى جدول الكميات مع المشروع في الحالتين، ويمكنك تغيير ذلك لكل إصدار في صفحة المشروع.',
       remove: 'إزالة', remove_file: 'إزالة {name}',
       np_scope_h: 'النطاق والمواصفات والمنتجات',
       f_scope: 'الأنظمة ضمن النطاق',
@@ -892,7 +913,8 @@
       p_them: 'هذا الشخص',
       dismiss: 'إغلاق',
       send_failed_away: 'لم يُرسل {project}. افتح صفحة {link} لمعرفة السبب وإعادة الإرسال.',
-      r_clock_today: 'إن لم يؤكد أحد الاستلام فستُحذف المخططات وكل ملفات المشروع اليوم، بعد {days} من اعتماد V{n}. الإبلاغ عن ملاحظة يوقف العدّ حتى صدور الإصدار التالي.',
+      r_clock_today: 'إن لم يؤكد أحد الاستلام فسيُحذف المشروع وجدول كمياته اليوم، بعد {days} من أول فتح لـ V{n}. الإبلاغ عن ملاحظة يوقف العدّ حتى صدور الإصدار التالي.',
+      r_clock_wait: 'لا يُحذف شيء قبل أن تفتح V{n} أنت أو أحد المشاركين. ومن حينها، إن لم يؤكد أحد، يُحذف المشروع وجدول كمياته بعد {days}.',
       i_types: 'الملفات المقبولة: {list}',
       rec_search: 'ابحث بالرقم أو المشروع أو الشخص أو الملخص',
       np_team_self: 'لم يُضف عنوانك: ترى كل مشروع ترسله.',
@@ -928,7 +950,14 @@
       q_estimate: 'هذا تقدير، على أساس نحو {days} لكل مشروع، من الأحد إلى الخميس.',
 
       versions: 'الإصدارات', v_col: 'الإصدار', v_issued: 'تاريخ الإصدار', v_files: 'الملفات', v_note: 'ملاحظة',
-      v_view: 'عرض', v_zip: 'تنزيل الكل', v_lines: '{n} بنداً في جدول الكميات', v_pages: '{n} صفحة',
+      v_view: 'عرض', v_zip: 'تنزيل الكل',
+      v_files_wait: 'تبقى الملفات إلى أن تفتح هذا الإصدار أنت أو أحد المشاركين، ثم {hours} ساعة بعد ذلك.',
+      v_files_until: 'تبقى الملفات حتى {date}.',
+      v_files_gone: 'حُذفت الملفات في {date}، ويبقى جدول الكميات.',
+      v_keep_72: 'أبقِها 72 ساعة بدلاً من ذلك', v_keep_24: 'أبقِها 24 ساعة بدلاً من ذلك',
+      v_keep_now: 'فُتح V{n} أول مرة قبل أكثر من 24 ساعة، لذا ستُحذف ملفاته خلال ساعة. هل تريد إبقاءها 24 ساعة على أي حال؟',
+      v_keep_say: 'تبقى ملفات V{n} الآن {hours} ساعة بعد أول فتح له',
+      v_all_hint: 'يحفظ الملفات واحداً تلو الآخر. قد يطلب متصفحك مرة واحدة السماح بعدة تنزيلات.',
       v_checking: 'الإصدار V1 قيد المراجعة، وسيصلك بريد إلكتروني عند اعتماده.',
       v_none: 'لم يصدر شيء بعد. يظهر V1 هنا مع جدول الكميات والمخططات بعد الحصر وملاحظات الحصر.',
       v_caution: 'الأعداد مسودة عمل وغير مضمونة. راجعها مقابل المخططات قبل التسعير.',
@@ -942,13 +971,13 @@
       date_given: 'التاريخ المدخل {date}',
 
       r_title: 'تأكيد الاستلام',
-      r_body: 'بعد مراجعة V{n} والتأكد من صحته، أكّد الاستلام هنا. بعد {days} تُحذف المخططات وكل ملفات المشروع نهائياً، ولا يبقى إلا اسم المشروع وملخص الحصر.',
+      r_body: 'بعد مراجعة V{n} والتأكد من صحته، أكّد الاستلام هنا. بعد {days} يُحذف المشروع وجدول كمياته وما بقي من ملفاته على الموقع نهائياً، ولا يبقى إلا اسم المشروع وملخص الحصر.',
       r_btn: 'تم الاستلام، كل شيء سليم',
-      r_confirm: 'هل تؤكد استلام V{n} وصحته؟\n\nستُحذف كل ملفات المشروع، ومنها المخططات، نهائياً بعد {days}. نزّل ما تحتاجه أولاً.',
+      r_confirm: 'هل تؤكد استلام V{n} وصحته؟\n\nسيُحذف المشروع وجدول كمياته وما بقي من ملفاته على الموقع نهائياً بعد {days}. نزّل ما تحتاجه أولاً.',
       r_say: 'تم التأكيد',
-      r_clock: 'إن لم يؤكد أحد الاستلام فستُحذف المخططات وكل ملفات المشروع في {date}، بعد {days} من اعتماد V{n} (المتبقي {left}). الإبلاغ عن ملاحظة يوقف العدّ حتى صدور الإصدار التالي.',
+      r_clock: 'إن لم يؤكد أحد الاستلام فسيُحذف المشروع وجدول كمياته في {date}، بعد {days} من أول فتح لـ V{n} (المتبقي {left}). الإبلاغ عن ملاحظة يوقف العدّ حتى صدور الإصدار التالي.',
       d_title: 'تم التأكيد',
-      d_body: 'تم التأكيد في {a}. تُحذف الملفات في {b}، {when}. نزّل ما تحتاجه قبل ذلك.',
+      d_body: 'تم التأكيد في {a}. يُحذف المشروع وجدول كمياته وما بقي من ملفاته على الموقع في {b}، {when}. نزّل ما تحتاجه قبل ذلك.',
       d_tomorrow: 'أي غداً', d_in: 'أي بعد {days}', d_today: 'أي اليوم',
       d_keep: 'حدّد أحد المراجعين هذا المشروع للاحتفاظ به للاختبار، لذا تبقى مخططاته بعد ذلك التاريخ.',
 
@@ -966,7 +995,7 @@
       sh_intro: 'امنح مستقلاً أو شركة شريكة وصولاً إلى جزء من هذا المشروع. لا يرون إلا ما تختاره حتى التاريخ الذي تحدده، ويسجّلون الدخول {guest_how}.',
       sh_email: 'بريدهم', sh_what: 'ما يمكنهم فتحه', sh_which: 'أي إصدار',
       sh_follow: 'آخر إصدار معتمد دائماً', sh_only: 'V{n} فقط',
-      sh_input: 'المخططات الأصلية', sh_boq: 'جدول الكميات', sh_drawings: 'المخططات بعد الحصر', sh_zip: 'كل ملفات الإصدار (ZIP)',
+      sh_input: 'المخططات الأصلية', sh_boq: 'جدول الكميات', sh_drawings: 'المخططات بعد الحصر', sh_zip: 'كل ملفات الإصدار',
       sh_until: 'حتى', sh_note: 'ملاحظة لهم', sh_btn: 'مشاركة',
       sh_none: 'لا توجد مشاركة خارج الشركة.',
       sh_end: 'إنهاء المشاركة', sh_end_q: 'هل تريد إنهاء وصول {email} الآن؟',
@@ -1030,6 +1059,8 @@
       a_ready: 'الإصدار V{v} جاهز للمراجعة', a_released: 'اعتُمد V{v} وأُرسل للفريق', a_issue: 'أبلغ {by} عن ملاحظة',
       a_confirmed: 'أكّده {by}', a_answers: 'أرسل {by} الإجابات', a_sentback: 'أُعيد للتعديل: {note}',
       a_keep: 'حُدّد للاحتفاظ به للاختبار', a_unkeep: 'أُلغي الاحتفاظ به للاختبار',
+      a_received: 'فتح {by} الإصدار V{v} أول مرة', a_filesgone: 'حُذفت ملفات V{v} من الموقع، وبقي جدول الكميات.',
+      a_keephours: 'اختار {by} إبقاء الملفات {hours} ساعة بعد أول فتح',
       a_shared: 'شاركه {by} مع {to}', a_unshared: 'أنهى {by} المشاركة مع {to}', a_team: 'عدّل {by} المشاركين',
 
       vw_title: 'V{n}', vw_back: 'العودة إلى المشروع', vw_boq: 'جدول الكميات', vw_drawings: 'المخططات بعد الحصر', vw_files: 'الملفات',
@@ -1103,6 +1134,7 @@
       e_state: 'تغيّرت حالة هذا المشروع منذ فتحته. أعد تحميل الصفحة.',
       e_upload_missing: 'لم يكتمل رفع بعض الملفات: {names}. أرسلها مرة أخرى.',
       e_gone: 'لم يعد هذا الملف محفوظًا على الموقع.',
+      e_not_sender: 'لا يغيّر هذا إلا من بدأ المشروع.',
       e_details: 'أكمل بياناتك أولاً.',
       e_failed: 'حدث خطأ في الخادم. حاول مرة أخرى، وأبلغ مسؤول الموقع إن تكرر ذلك.',
       e_use_microsoft: 'تسجّل حسابات الشركة الدخول عبر Microsoft من صفحة تسجيل دخول الموظفين.',
@@ -1164,6 +1196,17 @@
     return n + ' يوماً';
   }
 
+  // BOQ lines and pages on a version, with the word that fits the number in each language.
+  const COUNTS = {
+    lines: { en: ['1 BOQ line', '{n} BOQ lines'], ar: ['بند واحد في جدول الكميات', 'بندان في جدول الكميات', '{n} بنود في جدول الكميات', '{n} بنداً في جدول الكميات'] },
+    pages: { en: ['1 page', '{n} pages'], ar: ['صفحة واحدة', 'صفحتان', '{n} صفحات', '{n} صفحة'] }
+  };
+  function count(what, n) {
+    const f = COUNTS[what][lang];
+    const s = lang === 'en' ? f[n === 1 ? 0 : 1] : f[n === 1 ? 0 : n === 2 ? 1 : n >= 3 && n <= 10 ? 2 : 3];
+    return fill(s, { n });
+  }
+
   function workDays(n) {
     if (lang === 'en') return n === 1 ? '1 working day' : n + ' working days';
     if (n === 1) return 'يوم عمل واحد';
@@ -1200,6 +1243,7 @@
     axPos: (k) => pick('ax_pos', k),
     days,
     workDays,
+    count,
     locale() { return lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB'; }
   };
 })();
