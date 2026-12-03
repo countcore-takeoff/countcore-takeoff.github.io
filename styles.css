@@ -507,6 +507,19 @@ html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var
   transition: inset-inline-start .12s linear, top .12s linear, opacity .3s;
 }
 .steps-wrap:has(.steps.playing) .runner { opacity: 1; }
+/* While the page holds for the steps, the line glides from one dot to the next instead of following the scroll. */
+.steps-wrap.timed .steps::after, .steps.timed::after { transition: width .5s var(--ease), height .5s var(--ease); }
+.steps-wrap.timed .runner { transition: inset-inline-start .5s var(--ease), top .5s var(--ease), opacity .3s; }
+/* The way out of the hold, at the foot of the screen while the steps play. */
+.steps-skip {
+  position: fixed; inset-block-end: 22px; inset-inline: 0; margin-inline: auto; width: max-content; z-index: 36;
+  font: 600 15px/1 var(--sans); padding: 13px 20px; border-radius: 999px; cursor: pointer;
+  color: var(--ink); background: var(--sheet); border: 1px solid var(--rule-strong);
+  animation: skip-in .3s var(--ease) both;
+}
+.steps-skip:hover { border-color: var(--accent); }
+@keyframes skip-in { from { opacity: 0; transform: translateY(10px); } }
+@media (max-width: 660px) { .steps-skip { inset-block-end: calc(22px + var(--tray-h, 0px)); } }
 .step-no { display: block; font-size: 15px; font-weight: 650; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .steps h3 { font-size: 18px; margin: 8px 0 8px; transition: color .3s; }
 .steps p { color: var(--ink-2); font-size: 15px; transition: color .3s; }
@@ -1178,9 +1191,9 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
    scrolls under it, the pieces that float over the page, and the panels over the drafting grid. Panels that nothing
    passes behind stay solid. Without blur support, or when someone asks for less transparency, all stay solid. */
 .top, .tray { --glass: var(--header); }
-.to-top, .readout, .sign-panel, .pg-status { --glass: var(--sheet); }
+.to-top, .steps-skip, .readout, .sign-panel, .pg-status { --glass: var(--sheet); }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .top, .tray, .to-top, .readout, .sign-panel, .pg-status {
+  .top, .tray, .to-top, .steps-skip, .readout, .sign-panel, .pg-status {
     background: color-mix(in srgb, var(--glass) 72%, transparent);
     -webkit-backdrop-filter: saturate(1.6) blur(18px);
     backdrop-filter: saturate(1.6) blur(18px);
@@ -1188,9 +1201,9 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   /* The sign-in panel carries the most text, so it lets the least through. */
   .sign-panel { background: color-mix(in srgb, var(--glass) 84%, transparent); }
 }
-.tray, .to-top, .readout, .sign-panel { box-shadow: inset 0 1px 0 var(--glass-edge), 0 14px 32px -18px var(--shadow); }
+.tray, .to-top, .steps-skip, .readout, .sign-panel { box-shadow: inset 0 1px 0 var(--glass-edge), 0 14px 32px -18px var(--shadow); }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .top, .tray, .to-top, .readout, .sign-panel, .pg-status { background: var(--glass); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .top, .tray, .to-top, .steps-skip, .readout, .sign-panel, .pg-status { background: var(--glass); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* ---------- narrower screens ---------- */
@@ -1410,7 +1423,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   html[data-theme=dark] .on-light { display: block !important; }
   html[data-theme=dark] .on-dark { display: none !important; }
   body { background: #ffffff; }
-  .skip, .progress, .top .nav, .top .who, .svc, .foot, .tray, .to-top, .upload-progress, .back,
+  .skip, .progress, .top .nav, .top .who, .svc, .foot, .tray, .to-top, .steps-skip, .upload-progress, .back,
   button:not(.file-link):not(.sheet-tab[aria-pressed="true"]), .btn, input, select, textarea, .date-send, .filters, .vw-filter, .pg-nav, .pg-zoom, .send-row, .add-row,
   .np-actions, .hero-stage, section[aria-labelledby="i-h"], section[aria-labelledby="r-h"], .block-review, .share-form,
   .team-edit, .pd-form, form.np, .guest-form, .agree, .details-form, .ax-block:not(.ax-loaded) { display: none !important; }

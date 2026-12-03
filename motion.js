@@ -63,20 +63,53 @@
     safety = setTimeout(() => items.forEach((el) => el.classList.add('in')), 4000);
   }
 
-  // The five steps follow the scroll. As the list moves up the screen the line runs along it, the small
-  // sheet rides at its end, and each step lights and plays its drawing once the line reaches its dot; the
-  // steps still to come wait dimmed. Scrolling back runs it back, and when the reader stops, it stops, so
-  // nothing moves once the list is off screen. On narrow screens the steps run down the page and the line
-  // follows the reading point instead. With motion turned off every step shows at once, finished.
+  // The five steps play in turn, two seconds each, and the page holds still while they do. On a wide screen the
+  // steps sit in a row: once the row comes up the screen the page holds for the whole run, about ten seconds,
+  // while the line runs from dot to dot. On a narrow screen the steps run down the page and the page holds two
+  // seconds at each step as it arrives, then scrolling carries on. If the steps are cut off when the hold starts,
+  // the page first moves the least it can to show them whole. Escape, Tab, a click on any link or button, or the
+  // Show all steps button at the foot of the screen ends the hold at once with every step shown. It plays once a
+  // visit: anyone carried past the steps by a jump, or coming back up to them, sees them finished. With motion
+  // turned off every step shows at once, finished, and nothing holds.
+  const STEP_MS = 2000;
+  const MOVE_MS = 500;
+  const SCROLL_KEYS = [' ', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
+  let stepsSeen = false;
+  // When the reader last scrolled by hand, so a hold starts only for someone moving down the page themselves,
+  // or once the page has come to rest after a jump.
+  let lastInput = 0;
+  const noteInput = (e) => { if (e.type !== 'keydown' || SCROLL_KEYS.includes(e.key)) lastInput = performance.now(); };
+  window.addEventListener('wheel', noteInput, { passive: true });
+  window.addEventListener('touchmove', noteInput, { passive: true });
+  window.addEventListener('keydown', noteInput, { passive: true });
+
   function setUpSteps() {
     const list = document.querySelector('.steps');
     if (!list) return;
     const wrap = list.closest('.steps-wrap');
     const host = wrap || list;
     const items = Array.from(list.children);
-    if (reduce()) { list.classList.add('ended'); setRun(Infinity, Infinity); return; }
+    if (reduce() || stepsSeen) { list.classList.add('ended'); setRun(Infinity, Infinity); return; }
     let at = -2;
     let frame = 0;
+    let settle = 0;
+    let timer = 0;
+    let arriveTimer = 0;
+    let played = -1;
+    let holding = false;
+    let finished = false;
+    let lastY = window.scrollY;
+    // While holding: where the page is kept, whether it is still gliding there, and what starts on arrival.
+    let holdY = 0;
+    let arriving = false;
+    let onArrive = null;
+    const skip = document.createElement('button');
+    skip.type = 'button';
+    skip.className = 'steps-skip';
+    let label = 'Show all steps';
+    try { if (window.I18N) label = window.I18N.t('steps_skip') || label; } catch (e) { /* strings not loaded */ }
+    skip.textContent = label;
+    skip.addEventListener('click', () => finishAll());
 
     function setRun(x, y) {
       const box = list.getBoundingClientRect();
@@ -94,52 +127,185 @@
       list.classList.toggle('ended', ended);
       list.classList.toggle('playing', !ended);
     }
-    function update() {
-      frame = 0;
-      if (!list.isConnected) return;
+    function barBottom() {
+      const bar = document.querySelector('.top');
+      return bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    }
+    // Where each step's dot sits along the line, and whether the steps sit in a row.
+    function measure() {
       const box = list.getBoundingClientRect();
-      const vh = window.innerHeight;
       const rtl = getComputedStyle(list).direction === 'rtl';
-      // Where each step's dot sits along the line.
       const dots = items.map((li) => {
         const r = li.getBoundingClientRect();
         return { x: rtl ? box.right - r.right : r.left - box.left, y: r.top - box.top };
       });
-      const across = dots.length > 1 && Math.abs(dots[1].y - dots[0].y) < 4;
-      let run;
-      if (across) {
-        // In a row: the line starts once the list is in the lower part of the screen and reaches the end
-        // when it is near the top, just under the bar.
-        const bar = document.querySelector('.top');
-        const top = (bar ? bar.getBoundingClientRect().bottom : 0) + 32;
-        const from = vh * 0.72;
-        const to = Math.min(from - 120, Math.max(top, vh * 0.22));
-        const p = Math.max(0, Math.min(1, (from - box.top) / (from - to)));
-        run = p * box.width;
-        setRun(run, 0);
-        show(p <= 0 ? -1 : p >= 1 ? items.length : lastReached(dots.map((d) => d.x), run));
+      return { box, dots, across: dots.length > 1 && Math.abs(dots[1].y - dots[0].y) < 4 };
+    }
+    // The scroll position that shows a box whole, moving the page as little as it can: down until its foot is
+    // clear of the screen's edge, but never so far that its top goes under the bar.
+    function placeFor(r) {
+      const top = barBottom() + 16;
+      const bottom = window.innerHeight - 16;
+      let d = 0;
+      if (r.top < top) d = r.top - top;
+      else if (r.bottom > bottom) d = Math.min(r.bottom - bottom, r.top - top);
+      const room = document.documentElement.scrollHeight - window.innerHeight;
+      return Math.round(Math.max(0, Math.min(window.scrollY + d, room)));
+    }
+
+    // ---- holding the page still
+    function blockInput(e) { if (holding) e.preventDefault(); }
+    function onKey(e) {
+      if (!holding) return;
+      if (e.key === 'Escape' || e.key === 'Tab') { finishAll(); return; }
+      const t = e.target;
+      const own = t && t.closest && t.closest('input, textarea, select, [contenteditable]');
+      if (SCROLL_KEYS.includes(e.key) && !own) e.preventDefault();
+    }
+    function onPress(e) {
+      if (holding && e.target.closest && e.target.closest('a, button, input, select, textarea, label, summary')) finishAll();
+    }
+    // Focus moving anywhere outside the steps, by a screen reader or otherwise, ends the hold too.
+    function onFocus(e) {
+      if (holding && !host.contains(e.target)) finishAll();
+    }
+    function arrived() {
+      arriving = false;
+      clearTimeout(arriveTimer);
+      const go = onArrive;
+      onArrive = null;
+      if (go) go();
+    }
+    function keepStill() {
+      if (!holding) return;
+      const y = window.scrollY;
+      if (arriving) { if (Math.abs(y - holdY) < 2) arrived(); return; }
+      if (Math.abs(y - holdY) > 1) window.scrollTo(0, holdY);
+    }
+    function startHold(y, then) {
+      holding = true;
+      holdY = y;
+      onArrive = then;
+      window.addEventListener('wheel', blockInput, { passive: false });
+      window.addEventListener('touchmove', blockInput, { passive: false });
+      window.addEventListener('keydown', onKey, true);
+      document.addEventListener('pointerdown', onPress, true);
+      document.addEventListener('focusin', onFocus);
+      window.addEventListener('scroll', keepStill, { passive: true });
+      host.classList.add('timed');
+      if (!skip.isConnected) document.body.append(skip);
+      if (Math.abs(window.scrollY - y) > 2) {
+        arriving = true;
+        window.scrollTo({ top: y, behavior: 'smooth' });
+        arriveTimer = setTimeout(arrived, 900);
       } else {
-        // In a column: the line runs down to the reading point, a little below the middle of the screen.
-        run = vh * 0.62 - box.top;
-        setRun(0, run);
-        const end = box.height - 8;
-        show(run <= 0 ? -1 : run >= end ? items.length : lastReached(dots.map((d) => d.y), run));
+        // Stop any glide the wheel or a flick left going, so the page does not drift against the hold.
+        window.scrollTo({ top: y, behavior: 'instant' });
+        arrived();
       }
     }
-    // The last step whose dot the line has reached.
-    function lastReached(stops, run) {
-      let n = -1;
-      stops.forEach((v, k) => { if (run >= v - 1) n = k; });
-      return n;
+    function endHold() {
+      holding = false;
+      arriving = false;
+      onArrive = null;
+      clearTimeout(arriveTimer);
+      window.removeEventListener('wheel', blockInput);
+      window.removeEventListener('touchmove', blockInput);
+      window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPress, true);
+      document.removeEventListener('focusin', onFocus);
+      window.removeEventListener('scroll', keepStill);
+      skip.remove();
+      lastY = window.scrollY;
     }
-    const onMove = () => { if (!frame) frame = requestAnimationFrame(update); };
+    function finishAll() {
+      clearTimeout(timer);
+      if (holding) endHold();
+      finished = true;
+      stepsSeen = true;
+      played = items.length - 1;
+      setRun(Infinity, Infinity);
+      show(items.length);
+    }
+
+    // ---- wide screens: one hold for the whole row
+    function playRow(m) {
+      setRun(m.dots[0].x, 0);
+      startHold(placeFor(m.box), () => {
+        let k = 0;
+        show(0);
+        const next = () => {
+          if (k + 1 >= items.length) {
+            setRun(Infinity, 0);
+            timer = setTimeout(finishAll, MOVE_MS);
+            return;
+          }
+          k += 1;
+          setRun(measure().dots[k].x, 0);
+          timer = setTimeout(() => { show(k); timer = setTimeout(next, STEP_MS - MOVE_MS); }, MOVE_MS);
+        };
+        timer = setTimeout(next, STEP_MS - MOVE_MS);
+      });
+    }
+
+    // ---- narrow screens: a hold at each step
+    function holdStep(k) {
+      startHold(placeFor(items[k].getBoundingClientRect()), () => {
+        setRun(0, measure().dots[k].y);
+        timer = setTimeout(() => {
+          show(k);
+          timer = setTimeout(() => {
+            played = k;
+            if (k + 1 >= items.length) { finishAll(); return; }
+            endHold();
+            host.classList.remove('timed');
+          }, STEP_MS - MOVE_MS);
+        }, MOVE_MS);
+      });
+    }
+
+    function update(settled) {
+      frame = 0;
+      if (!list.isConnected || finished || holding) return;
+      const y = window.scrollY;
+      const down = y > lastY + 0.5;
+      lastY = y;
+      const m = measure();
+      const vh = window.innerHeight;
+      const byHand = performance.now() - lastInput < 500;
+      const above = m.box.bottom < barBottom();
+      if (above) { if (settled) finishAll(); return; }
+      if (m.across) {
+        if (m.box.top <= vh * 0.72 && ((byHand && down) || settled)) playRow(m);
+        return;
+      }
+      // In a column the line follows the reading point, a little below the middle of the screen, but stops at
+      // the next step that has not been held yet.
+      const next = played + 1;
+      const run = vh * 0.62 - m.box.top;
+      const cap = m.dots[next].y;
+      setRun(0, Math.max(played >= 0 ? m.dots[played].y : 0, Math.min(run, cap)));
+      if (run >= cap && ((byHand && down) || settled)) holdStep(next);
+    }
+
+    const onMove = () => {
+      if (!frame) frame = requestAnimationFrame(() => update(false));
+      clearTimeout(settle);
+      settle = setTimeout(() => update(true), 180);
+    };
+    // Once finished the line stays full whatever the width.
+    const onResize = () => { if (finished) setRun(Infinity, Infinity); else onMove(); };
     window.addEventListener('scroll', onMove, { passive: true });
-    window.addEventListener('resize', onMove);
-    update();
+    window.addEventListener('resize', onResize);
+    show(-1);
+    setRun(0, 0);
     stopSteps = () => {
       cancelAnimationFrame(frame);
+      clearTimeout(settle);
+      clearTimeout(timer);
+      if (holding) endHold();
       window.removeEventListener('scroll', onMove);
-      window.removeEventListener('resize', onMove);
+      window.removeEventListener('resize', onResize);
     };
   }
 
