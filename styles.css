@@ -56,7 +56,15 @@
   --shadow: rgba(20, 20, 22, 0.28);
 
   --sans: 'Archivo', 'Segoe UI', Tahoma, system-ui, sans-serif;
-  --radius: 4px;
+  /* Corners grow with the size of the thing: marks inside text 6 px, buttons and fields 10, panels and tables 14,
+     panels that float over the page 18. Tags, chips and everything in the top bar are fully round. A box inside a
+     box takes a smaller curve than the one around it. */
+  --radius-s: 6px;
+  --radius: 10px;
+  --radius-l: 14px;
+  --radius-xl: 18px;
+  /* The light catching the top edge of a glass surface. */
+  --glass-edge: rgba(255, 255, 255, 0.65);
   --ease: cubic-bezier(.22, .61, .36, 1);
 }
 
@@ -98,6 +106,7 @@ html[data-theme=dark] {
   --demo-text: #f0c98a;
   --grid: rgba(236, 230, 218, 0.07);
   --shadow: rgba(0, 0, 0, 0.55);
+  --glass-edge: rgba(255, 255, 255, 0.08);
 }
 
 /* ---------- base ---------- */
@@ -159,7 +168,7 @@ html[data-theme=dark] .on-dark { display: block !important; }
 }
 .skip {
   position: absolute; inset-inline-start: 16px; top: -48px; z-index: 50;
-  background: var(--sheet); color: var(--ink); padding: 8px 12px; border: 2px solid var(--frame);
+  background: var(--sheet); color: var(--ink); padding: 8px 12px; border: 2px solid var(--frame); border-radius: var(--radius);
 }
 .skip:focus { top: 8px; }
 
@@ -169,11 +178,11 @@ html[data-theme=dark] .on-dark { display: block !important; }
 .empty { color: var(--ink-2); padding: 20px 0; }
 .error {
   color: var(--red); background: var(--red-wash); border-inline-start: 3px solid var(--red);
-  padding: 10px 14px; margin-top: 14px;
+  padding: 10px 14px; margin-top: 14px; border-radius: var(--radius);
 }
 .error ul { margin: 6px 0 0; padding-inline-start: 20px; }
 .error p + p { margin-top: 4px; }
-.ok { background: var(--accent-wash); border-inline-start: 3px solid var(--accent-ink); padding: 10px 14px; margin-top: 14px; }
+.ok { background: var(--accent-wash); border-inline-start: 3px solid var(--accent-ink); padding: 10px 14px; margin-top: 14px; border-radius: var(--radius); }
 
 /* ---------- header ---------- */
 
@@ -195,7 +204,7 @@ html[data-theme=dark] .on-dark { display: block !important; }
 /* Inside the demo the name carries a tag in the app's yellow, the same in both themes. */
 .brand-demo {
   font: 600 12px/1 var(--sans); color: #1f1f21; background: #f5d13f; border: 1px solid #f5d13f;
-  border-radius: var(--radius); padding: 4px 7px; white-space: nowrap;
+  border-radius: 999px; padding: 4px 9px; white-space: nowrap;
 }
 .brand-co {
   height: 26px; width: auto; display: block; box-sizing: content-box;
@@ -239,7 +248,7 @@ html[data-theme=dark] .on-dark { display: block !important; }
 }
 .toggle:hover { border-color: var(--header-dim); }
 .toggle[lang=ar] { font-size: 14px; }
-.btn-top { padding: 8px 14px; font-size: 14px; }
+.btn-top { padding: 8px 14px; font-size: 14px; border-radius: 999px; }
 /* When the links do not fit beside the name and buttons, app.js adds nav-row and they get a row of
    their own. Phones always give them their own row and scroll them sideways. */
 @media (min-width: 721px) {
@@ -282,13 +291,14 @@ html[data-theme=dark] .on-dark { display: block !important; }
 .btn {
   display: inline-block; font: 600 15px/1.1 var(--sans); color: var(--btn-text); background: var(--btn-bg);
   border: 1px solid var(--btn-edge); border-radius: var(--radius); padding: 11px 18px; cursor: pointer; text-decoration: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
   transition: background .15s, border-color .15s, transform .1s;
 }
 .btn:hover { background: var(--btn-bg-hover); border-color: var(--btn-edge); color: var(--btn-text); }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { background: var(--rule-strong); border-color: var(--rule-strong); cursor: default; }
-.btn-big { padding: 16px 30px; font-size: 17px; border-radius: 6px; }
-.btn-quiet { background: var(--sheet); color: var(--ink); border-color: var(--rule-strong); }
+.btn-big { padding: 16px 30px; font-size: 17px; border-radius: 12px; }
+.btn-quiet { background: var(--sheet); color: var(--ink); border-color: var(--rule-strong); box-shadow: inset 0 1px 0 var(--glass-edge); }
 .btn-quiet:hover { background: var(--grey-wash); color: var(--ink); border-color: var(--ink-2); }
 .link {
   font: inherit; color: var(--accent-ink); background: none; border: 0; padding: 0;
@@ -298,7 +308,7 @@ html[data-theme=dark] .on-dark { display: block !important; }
 
 input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select {
   width: 100%; font: 15px/1.4 var(--sans); color: var(--ink); background: var(--sheet);
-  border: 1px solid var(--field-edge); border-radius: 2px; padding: 9px 10px;
+  border: 1px solid var(--field-edge); border-radius: var(--radius); padding: 9px 11px;
 }
 select { padding-block: 8px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent-ink); }
@@ -351,7 +361,7 @@ html[lang=ar] .hero-lede { font-size: 19px; line-height: 1.8; }
 }
 .sign-panel {
   position: relative; z-index: 3; width: min(100%, 470px);
-  background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 34px 34px 28px;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-xl); padding: 34px 34px 28px;
 }
 .sign-panel h1 { font-size: clamp(30px, 3vw, 40px); line-height: 1.1; letter-spacing: -0.02em; font-weight: 720; }
 html[lang=ar] .sign-panel h1 { letter-spacing: 0; line-height: 1.35; }
@@ -415,7 +425,7 @@ html[dir=rtl] .hero-stage:not(.settled) .sheet3d { transform: rotateX(64deg) rot
 /* What has been counted so far, read off the sheet as the circles go on. */
 .readout {
   position: absolute; inset-inline-start: 0; bottom: 2%; z-index: 3; width: min(290px, 48%);
-  background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 16px 6px;
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-l); padding: 12px 16px 6px;
   opacity: 0; transform: translateY(10px); transition: opacity .5s ease .8s, transform .5s var(--ease) .8s;
 }
 .hero-stage.settled .readout { opacity: 1; transform: none; }
@@ -465,14 +475,14 @@ html[dir=rtl] .register.outs td, html[dir=rtl] .register.outs tbody th { padding
 .register.outs td:last-child { padding-inline-end: 0; }
 .register.outs tbody tr:last-child th { border-bottom: 0; }
 .register.outs tbody tr:hover { background: none; }
-.fmt { display: inline-block; font-size: 12.5px; font-weight: 650; padding: 3px 8px; border: 1.5px solid var(--accent); color: var(--accent-ink); border-radius: 3px; line-height: 1.3; }
+.fmt { display: inline-block; font-size: 12.5px; font-weight: 650; padding: 3px 8px; border: 1.5px solid var(--accent); color: var(--accent-ink); border-radius: 999px; line-height: 1.3; }
 
 /* The five steps hang off one line. When they come into view they play in turn (motion.js): the line runs
    to the step, a small sheet travels along it, the step's drawing plays, and the steps to come wait dimmed. */
 .how { grid-template-columns: minmax(0, 1fr); }
 .steps-wrap { position: relative; margin-top: 10px; }
 .steps { position: relative; list-style: none; margin: 0; padding: 30px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 28px; }
-.steps::before, .steps::after { content: ''; position: absolute; top: 0; inset-inline-start: 0; height: 2px; }
+.steps::before, .steps::after { content: ''; position: absolute; top: 0; inset-inline-start: 0; height: 2px; border-radius: 2px; }
 .steps::before { inset-inline-end: 0; background: var(--rule); }
 /* motion.js moves the line with the scroll; the short transition only smooths the steps between frames. */
 .steps::after { width: var(--run-x, 0px); background: var(--accent); transition: width .12s linear; }
@@ -555,7 +565,7 @@ html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var
 .systems li { padding: 14px 0; border-bottom: 1px solid var(--rule); font-size: 17px; font-weight: 550; }
 
 /* Dashed, as drawings show work that is proposed but not built. */
-.next .hb-body { border: 1.5px dashed var(--rule-strong); border-radius: 6px; padding: 22px 26px 26px; }
+.next .hb-body { border: 1.5px dashed var(--rule-strong); border-radius: var(--radius-l); padding: 22px 26px 26px; }
 
 @media (max-width: 960px) {
   .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-top: 8px; }
@@ -647,7 +657,7 @@ html:not([data-theme=dark]) .progress { background: var(--accent-line); }
 
 .details-page { max-width: 880px; }
 .details-page .lede { color: var(--ink-2); font-size: 16px; margin: 8px 0 22px; max-width: 66ch; }
-.details-form { background: var(--sheet); border: 2px solid var(--frame); padding: 6px 24px 24px; }
+.details-form { background: var(--sheet); border: 2px solid var(--frame); border-radius: var(--radius-l); padding: 6px 24px 24px; }
 .pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .pf-email { padding: 9px 0 0; font-weight: 500; overflow-wrap: anywhere; }
 .rules { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--rule-strong); }
@@ -661,7 +671,7 @@ html[lang=ar] .accept input { margin-top: 6px; }
 /* ---------- send ---------- */
 
 .block-send h1 { margin-bottom: 18px; }
-.send { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 20px; }
+.send { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-l); padding: 20px; }
 .drop {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   min-height: 190px; padding: 24px; text-align: center; cursor: pointer;
@@ -691,12 +701,20 @@ html[lang=ar] .accept input { margin-top: 6px; }
 .send-row { display: flex; align-items: center; gap: 16px; margin-top: 22px; flex-wrap: wrap; }
 .send-row input { max-width: 300px; }
 .upload-progress { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
-.progress-bar { height: 6px; width: 0; background: var(--accent); transition: width .1s linear; }
+.progress-bar { height: 6px; width: 0; background: var(--accent); border-radius: 999px; transition: width .1s linear; }
 .progress-text { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 /* ---------- register tables ---------- */
 
-.register, .revs { width: 100%; border-collapse: collapse; background: var(--sheet); border: 1px solid var(--rule); }
+.register, .revs {
+  width: 100%; border-collapse: separate; border-spacing: 0; background: var(--sheet);
+  border: 1px solid var(--rule); border-radius: var(--radius-l);
+}
+/* A table's rounded corners do not clip its cells, so the four corner cells take the same curve. */
+:is(.register, .revs) > :first-child > tr:first-child > :first-child { border-start-start-radius: calc(var(--radius-l) - 1px); }
+:is(.register, .revs) > :first-child > tr:first-child > :last-child { border-start-end-radius: calc(var(--radius-l) - 1px); }
+:is(.register, .revs) > :last-child > tr:last-child > :first-child { border-end-start-radius: calc(var(--radius-l) - 1px); }
+:is(.register, .revs) > :last-child > tr:last-child > :last-child { border-end-end-radius: calc(var(--radius-l) - 1px); }
 .register thead th, .revs thead th {
   text-align: start; font: 500 13px/1.3 var(--sans); color: var(--ink-2);
   padding: 10px 14px; border-bottom: 1px solid var(--rule-strong); background: var(--sheet);
@@ -712,7 +730,7 @@ html[lang=ar] .accept input { margin-top: 6px; }
 html[dir=rtl] .row-ask td:first-child { box-shadow: inset -3px 0 0 var(--amber-line); }
 
 .tag { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; }
-.tag::before { content: ''; width: 8px; height: 8px; flex: none; }
+.tag::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; }
 .tag-wait { color: var(--ink-2); }
 .tag-wait::before { border: 1.5px solid var(--ink-3); }
 .tag-work::before { background: var(--ink-3); }
@@ -723,7 +741,7 @@ html[dir=rtl] .row-ask td:first-child { box-shadow: inset -3px 0 0 var(--amber-l
 .tag-closed { color: var(--ink-3); }
 .tag-closed::before { border: 1.5px solid var(--rule-strong); background: var(--grey-wash); }
 /* On a tablet a long status ("V1 ready, confirm by 7 December") wraps in its cell instead of pushing the table
-   past the screen. The square stays level with the first line. */
+   past the screen. The dot stays level with the first line. */
 @media (max-width: 1000px) {
   .register td .tag { white-space: normal; align-items: flex-start; }
   .register td .tag::before { margin-top: 0.46em; margin-top: calc((1lh - 8px) / 2); }
@@ -735,7 +753,8 @@ html[dir=rtl] .row-ask td:first-child { box-shadow: inset -3px 0 0 var(--amber-l
 .back a::before { content: '\2039\00a0'; }
 html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 
-.titleblock { background: var(--sheet); border: 2px solid var(--frame); }
+/* Clipped to its curve, so the corner cells of the grid inside do not poke past it. */
+.titleblock { background: var(--sheet); border: 2px solid var(--frame); border-radius: var(--radius-l); overflow: clip; }
 .tb-head { display: flex; border-bottom: 2px solid var(--frame); }
 .tb-project { flex: 1; font-size: 28px; padding: 18px 20px; min-width: 0; overflow-wrap: anywhere; }
 .tb-no {
@@ -769,7 +788,7 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 
 .rev {
   display: inline-block; font: 650 14px/1 var(--sans); padding: 4px 7px 3px;
-  border: 1.5px solid var(--ink); font-variant-numeric: tabular-nums;
+  border: 1.5px solid var(--ink); border-radius: var(--radius-s); font-variant-numeric: tabular-nums;
 }
 .rev-cell { width: 80px; }
 /* On phones each cell is a grid, which would stretch the mark across the card. */
@@ -779,7 +798,7 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .dl li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .dl .link { text-align: start; overflow-wrap: anywhere; }
 
-.block-ask { background: var(--amber-wash); border: 1px solid var(--amber-rule); padding: 18px 20px 20px; }
+.block-ask { background: var(--amber-wash); border: 1px solid var(--amber-rule); border-radius: var(--radius-l); padding: 18px 20px 20px; }
 .block-ask > h2 { border-bottom-color: var(--amber-rule); }
 .q-list { margin: 12px 0 16px; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 16px; }
 .q-text { font-weight: 600; margin-bottom: 8px; }
@@ -787,8 +806,8 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 
 .block-receipt p { max-width: 70ch; margin-bottom: 14px; }
 .clock { color: var(--ink-2); }
-.clock-near { color: var(--amber); background: var(--amber-wash); border-inline-start: 3px solid var(--amber-line); padding: 10px 14px; font-weight: 500; }
-.block-review { border-inline-start: 3px solid var(--ink); padding-inline-start: 18px; }
+.clock-near { color: var(--amber); background: var(--amber-wash); border-inline-start: 3px solid var(--amber-line); border-radius: var(--radius); padding: 10px 14px; font-weight: 500; }
+.block-review { border-inline-start: 3px solid var(--ink); border-radius: 3px; padding-inline-start: 18px; }
 .block-review > h2 { border-bottom: 0; padding-bottom: 0; margin-bottom: 10px; }
 .block-review p { margin-bottom: 4px; }
 .block-review .send-row { margin: 10px 0 18px; }
@@ -826,7 +845,7 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .block > h2 { display: flex; align-items: baseline; gap: 14px; }
 .warn {
   color: var(--amber); background: var(--amber-wash); border-inline-start: 3px solid var(--amber-line);
-  padding: 10px 14px; margin-top: 12px; font-weight: 500;
+  padding: 10px 14px; margin-top: 12px; font-weight: 500; border-radius: var(--radius);
 }
 .warn-line { color: var(--amber); }
 .ok p + p { margin-top: 4px; }
@@ -834,7 +853,7 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 
 /* Work from the drawings is checked by people before it is used. The note reads like a red markup comment. */
 .caution {
-  color: var(--ink-2); font-size: 14px; border-inline-start: 3px solid var(--markup); padding: 4px 12px; margin: 0 0 14px; max-width: 80ch;
+  color: var(--ink-2); font-size: 14px; border-inline-start: 3px solid var(--markup); border-radius: 3px; padding: 4px 12px; margin: 0 0 14px; max-width: 80ch;
 }
 
 .radios { border: 0; padding: 0; margin: 22px 0 0; display: flex; flex-direction: column; gap: 8px; }
@@ -845,11 +864,11 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 .radios.ask legend { width: 100%; color: var(--ink); font-size: 15px; }
 
 /* Place in the takeoff queue on the project page. */
-.queue { margin-top: 16px; padding: 8px 14px; border-inline-start: 3px solid var(--accent); max-width: 80ch; }
+.queue { margin-top: 16px; padding: 8px 14px; border-inline-start: 3px solid var(--accent); border-radius: 3px; max-width: 80ch; }
 .queue .hint { margin-top: 2px; }
 
 /* The confidentiality note someone outside the company agrees to before opening the files. */
-.agree { border: 1.5px solid var(--frame); background: var(--page); padding: 14px 18px 16px; margin-top: 14px; max-width: 80ch; }
+.agree { border: 1.5px solid var(--frame); border-radius: var(--radius-l); background: var(--page); padding: 14px 18px 16px; margin-top: 14px; max-width: 80ch; }
 .agree h3 { font-size: 15.5px; margin-bottom: 6px; }
 .agree > p { color: var(--ink-2); }
 .agree .check { margin-top: 12px; align-items: flex-start; }
@@ -857,11 +876,11 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 .agree .send-row { margin-top: 12px; }
 .keep .hint { margin-top: 2px; padding-inline-start: 25px; font-size: 13px; }
 
-.progress-track { height: 6px; background: var(--rule); overflow: hidden; }
+.progress-track { height: 6px; background: var(--rule); border-radius: 999px; overflow: hidden; }
 
 .tray {
   position: fixed; inset-inline: 16px; bottom: 16px; z-index: 40; max-width: 560px;
-  background: var(--header); color: var(--header-text); border: 1px solid var(--header-rule);
+  background: var(--header); color: var(--header-text); border: 1px solid var(--header-rule); border-radius: var(--radius-l);
   padding: 4px 16px; font-size: 14px;
 }
 .tray-line { padding: 8px 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -878,7 +897,7 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 .filter-f label { font-size: 14px; color: var(--ink-2); white-space: nowrap; }
 .filter-f select { width: auto; min-width: 180px; }
 .filters .count { margin-inline-start: auto; }
-.start-empty { background: var(--sheet); border: 1.5px dashed var(--rule-strong); padding: 28px 24px; }
+.start-empty { background: var(--sheet); border: 1.5px dashed var(--rule-strong); border-radius: var(--radius-l); padding: 28px 24px; }
 .start-empty p + p { margin-top: 8px; }
 .register .sub { display: block; color: var(--ink-3); font-size: 13.5px; margin-top: 2px; }
 /* A name or address in the other script (Latin in Arabic, Arabic in English) keeps to the page's side of its cell
@@ -895,10 +914,10 @@ html[dir=rtl] .row-check td:first-child { box-shadow: inset -3px 0 0 var(--ink);
 
 /* ---------- positions and the people page ---------- */
 
-.pos-status { color: var(--ink-2); border-inline-start: 3px solid var(--accent); padding: 4px 12px; margin: 0 0 20px; max-width: 72ch; }
+.pos-status { color: var(--ink-2); border-inline-start: 3px solid var(--accent); border-radius: 3px; padding: 4px 12px; margin: 0 0 20px; max-width: 72ch; }
 .pos-status p + p { margin-top: 4px; }
 .pos-wait { border-inline-start-color: var(--amber-line); }
-.pos-line { color: var(--ink-2); font-size: 14.5px; border-inline-start: 3px solid var(--amber-line); padding: 4px 12px; margin: -6px 0 18px; max-width: 80ch; }
+.pos-line { color: var(--ink-2); font-size: 14.5px; border-inline-start: 3px solid var(--amber-line); border-radius: 3px; padding: 4px 12px; margin: -6px 0 18px; max-width: 80ch; }
 .pos-note { border-inline-start-color: var(--ink-3); margin: 0 0 16px; }
 .person { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
 .person-pos { color: var(--ink-3); font-size: 13px; font-weight: 400; }
@@ -914,7 +933,7 @@ html[dir=rtl] .row-check td:first-child { box-shadow: inset -3px 0 0 var(--ink);
 @media (max-width: 1180px) {
   .register.people { border: 0; background: none; }
   .people thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .people tr { display: block; background: var(--sheet); border: 1px solid var(--rule); margin-bottom: 10px; padding: 6px 0; }
+  .people tr { display: block; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-l); margin-bottom: 10px; padding: 6px 0; }
   .people td { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 2px 10px; border: 0; padding: 5px 14px; }
   .people td::before { content: attr(data-label); font: 500 13px/1.5 var(--sans); color: var(--ink-3); }
   .people td > * { grid-column: 2; }
@@ -945,12 +964,12 @@ button.st-btn:hover .st-label { text-decoration: underline; text-underline-offse
 .stepper li.now .st-btn { color: var(--ink); font-weight: 650; }
 .st-no {
   display: inline-block; min-width: 24px; text-align: center; font-weight: 700; font-size: 13px; line-height: 1.3;
-  padding: 1px 5px; border: 1.5px solid currentColor; font-variant-numeric: tabular-nums;
+  padding: 1px 7px; border: 1.5px solid currentColor; border-radius: 999px; font-variant-numeric: tabular-nums;
 }
 .stepper li.done .st-no { background: var(--accent-ink); border-color: var(--accent-ink); color: var(--sheet); }
 .st-label { min-width: 0; overflow-wrap: anywhere; }
 
-.np { background: var(--sheet); border: 2px solid var(--frame); padding: 22px 24px 24px; margin-top: 8px; }
+.np { background: var(--sheet); border: 2px solid var(--frame); border-radius: var(--radius-l); padding: 22px 24px 24px; margin-top: 8px; }
 .np-body > h2 { font-size: 21px; margin-bottom: 4px; }
 .np-body > h2:focus { outline: none; }
 .np-body > .hint { max-width: 70ch; }
@@ -970,14 +989,14 @@ button.st-btn:hover .st-label { text-decoration: underline; text-underline-offse
 .chips { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; font-size: 14px; padding: 4px 4px 4px 10px;
-  border: 1px solid var(--rule-strong); background: var(--sheet); max-width: 100%;
+  border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--sheet); max-width: 100%;
 }
 html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .chip > span { overflow-wrap: anywhere; min-width: 0; }
 .chip-owner { padding: 4px 10px; font-weight: 600; border-color: var(--ink); }
 .chip-x {
   font: 600 16px/1 var(--sans); color: var(--ink-2); background: none; border: 0; cursor: pointer;
-  width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
 }
 .chip-x:hover { color: var(--red); background: var(--red-wash); }
 
@@ -998,7 +1017,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .out-what, .out-until { color: var(--ink-2); font-size: 14px; }
 
 /* The zip advice is a drawing note: a framed box with its own heading. */
-.note-box { border: 1.5px solid var(--frame); background: var(--page); padding: 14px 18px 16px; margin: 16px 0 18px; max-width: 80ch; }
+.note-box { border: 1.5px solid var(--frame); border-radius: var(--radius-l); background: var(--page); padding: 14px 18px 16px; margin: 16px 0 18px; max-width: 80ch; }
 .note-box h3 { font-size: 15.5px; margin-bottom: 6px; }
 .note-box p { color: var(--ink-2); }
 
@@ -1028,10 +1047,10 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .date-send .field .hint { font-size: 13px; }
 /* Level with the date box whatever the length of the hint under it: the label is one 14 px line plus 6 px. */
 .date-send .btn, .issue .date-send .btn { margin-top: calc(14px * 1.3 + 6px + 1px); }
-.team-edit { margin-top: 8px; padding: 14px 16px 16px; border: 1px solid var(--rule-strong); background: var(--sheet); max-width: 720px; }
+.team-edit { margin-top: 8px; padding: 14px 16px 16px; border: 1px solid var(--rule-strong); border-radius: var(--radius-l); background: var(--sheet); max-width: 720px; }
 .team-edit .send-row { margin-top: 14px; }
 
-.share-form { margin-top: 18px; background: var(--sheet); border: 1px solid var(--rule-strong); padding: 16px 18px 18px; }
+.share-form { margin-top: 18px; background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: var(--radius-l); padding: 16px 18px 18px; }
 .share-form h3 { font-size: 16px; }
 .share-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 0 18px; }
 .share-grid .share-parts { grid-column: 1 / -1; }
@@ -1051,21 +1070,25 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .vw-tab {
   font: 600 15px/1.2 var(--sans); color: var(--ink-2); background: none; cursor: pointer; white-space: nowrap;
   border: 1px solid transparent; border-bottom: 0; padding: 11px 16px 10px; margin-bottom: -2px;
+  border-start-start-radius: var(--radius); border-start-end-radius: var(--radius);
 }
 .vw-tab:hover { color: var(--ink); }
 .vw-tab[aria-selected=true] { color: var(--ink); background: var(--sheet); border-color: var(--frame); border-width: 2px 2px 0; }
-.vw-panel { background: var(--sheet); border: 2px solid var(--frame); border-top: 0; padding: 14px 16px 16px; min-height: 240px; }
+.vw-panel {
+  background: var(--sheet); border: 2px solid var(--frame); border-top: 0; padding: 14px 16px 16px; min-height: 240px;
+  border-end-start-radius: var(--radius-l); border-end-end-radius: var(--radius-l);
+}
 .vw-panel:focus-visible { outline-offset: -3px; }
 .vw-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 12px; }
 .vw-filter { flex: 1 1 220px; max-width: 340px; }
 .sheet-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .sheet-tab {
   font: 500 14px/1.2 var(--sans); color: var(--ink-2); background: var(--sheet); cursor: pointer;
-  border: 1px solid var(--rule-strong); padding: 6px 10px;
+  border: 1px solid var(--rule-strong); border-radius: 999px; padding: 6px 12px;
 }
 .sheet-tab[aria-pressed=true] { color: var(--sheet); background: var(--ink); border-color: var(--ink); }
 
-.boq-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--rule-strong); }
+.boq-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--rule-strong); border-radius: var(--radius); }
 .boq { border-collapse: collapse; font-size: 14px; min-width: 100%; }
 .boq caption { caption-side: top; text-align: start; padding: 8px 10px; color: var(--ink-2); font-weight: 500; background: var(--page); }
 .boq th, .boq td { padding: 6px 10px; border-bottom: 1px solid var(--rule); border-inline-end: 1px solid var(--rule); text-align: start; vertical-align: top; }
@@ -1084,11 +1107,11 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .pg-zoom .btn { min-width: 38px; }
 .pg-count { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
 .pg-name { display: none; }
-.pg-view { position: relative; overflow: auto; max-height: 78vh; background: var(--page); border: 1px solid var(--rule-strong); }
+.pg-view { position: relative; overflow: auto; max-height: 78vh; background: var(--page); border: 1px solid var(--rule-strong); border-radius: var(--radius); }
 .pg-img { display: block; width: 100%; height: auto; max-width: none; background: #fff; transition: opacity .15s; }
 .pg-img.loading { opacity: .35; }
 .pg-img:not([src]) { min-height: 320px; }
-.pg-status { position: absolute; top: 12px; inset-inline-start: 12px; background: var(--sheet); padding: 4px 8px; }
+.pg-status { position: absolute; top: 12px; inset-inline-start: 12px; background: var(--sheet); padding: 4px 10px; border-radius: var(--radius-s); }
 .pg-status:empty { display: none; }
 .zoomed { cursor: grab; }
 
@@ -1098,7 +1121,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 /* ---------- people outside the company ---------- */
 
 .guest-page { max-width: 840px; }
-.guest-box { background: var(--sheet); border: 2px solid var(--frame); padding: 6px 22px 22px; max-width: 520px; }
+.guest-box { background: var(--sheet); border: 2px solid var(--frame); border-radius: var(--radius-l); padding: 6px 22px 22px; max-width: 520px; }
 .guest-box > div:first-child > .error { margin: 16px 0 0; }
 .guest-google { margin-top: 16px; }
 .guest-or { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; }
@@ -1123,7 +1146,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 @media (min-width: 721px) and (max-width: 900px) { .pd-table th, .pd-table td { padding-inline: 8px; } }
 .pd-table td { font-size: 14.5px; }
 .pd-edit { margin-top: 18px; }
-.pd-form { background: var(--sheet); border: 2px solid var(--frame); padding: 16px 20px 20px; }
+.pd-form { background: var(--sheet); border: 2px solid var(--frame); border-radius: var(--radius-l); padding: 16px 20px 20px; }
 .pd-form h2 { font-size: 18px; }
 .pd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 18px; }
 .pd-pref { margin-top: 16px; }
@@ -1145,8 +1168,30 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .trust p + p { margin-top: 12px; color: var(--ink-2); }
 .register td.n, .register .n { text-align: end; font-variant-numeric: tabular-nums; }
 .acc tbody tr:last-child th, .acc tbody tr:last-child td { font-weight: 650; border-top: 1.5px solid var(--rule-strong); }
+.acc tbody tr:nth-last-child(2) > * { border-bottom: 0; }
 .acc tbody th { text-align: start; font-weight: 500; padding: 12px 14px; border-bottom: 1px solid var(--rule); }
 .devices p { max-width: 70ch; }
+
+/* ---------- glass ---------- */
+
+/* Where something passes behind a surface, the surface lets it show through, blurred: the top bar as the page
+   scrolls under it, the pieces that float over the page, and the panels over the drafting grid. Panels that nothing
+   passes behind stay solid. Without blur support, or when someone asks for less transparency, all stay solid. */
+.top, .tray { --glass: var(--header); }
+.to-top, .readout, .sign-panel, .pg-status { --glass: var(--sheet); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .top, .tray, .to-top, .readout, .sign-panel, .pg-status {
+    background: color-mix(in srgb, var(--glass) 72%, transparent);
+    -webkit-backdrop-filter: saturate(1.6) blur(18px);
+    backdrop-filter: saturate(1.6) blur(18px);
+  }
+  /* The sign-in panel carries the most text, so it lets the least through. */
+  .sign-panel { background: color-mix(in srgb, var(--glass) 84%, transparent); }
+}
+.tray, .to-top, .readout, .sign-panel { box-shadow: inset 0 1px 0 var(--glass-edge), 0 14px 32px -18px var(--shadow); }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .top, .tray, .to-top, .readout, .sign-panel, .pg-status { background: var(--glass); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 
 /* ---------- narrower screens ---------- */
 
@@ -1240,7 +1285,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .grid3 .field:first-child { grid-column: auto; }
   .register, .revs { border: 0; background: none; }
   .register thead, .revs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .register tr, .revs tr { display: block; background: var(--sheet); border: 1px solid var(--rule); margin-bottom: 10px; padding: 6px 0; }
+  .register tr, .revs tr { display: block; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-l); margin-bottom: 10px; padding: 6px 0; }
   .register td, .revs td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; border: 0; padding: 5px 14px; }
   .register td::before, .revs td::before { content: attr(data-label); font: 500 13px/1.5 var(--sans); color: var(--ink-3); }
   /* The desktop width cap would squeeze the value beside its label into a narrow strip. */
@@ -1321,7 +1366,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 
 /* Forced colours swap every colour for the few the person picked and drop backgrounds. Marks that differed only by
    colour, or that are drawn as a background, get system colours here so they still tell things apart: the page
-   you are on, the open tab, the step reached, a status square, the lines of the title block. */
+   you are on, the open tab, the step reached, a status dot, the lines of the title block. */
 @media (forced-colors: active) {
   .nav a { border-bottom-color: Canvas; }
   .nav a.on, .nav a[aria-current] { border-bottom-color: Highlight; }
@@ -1369,13 +1414,13 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   button:not(.file-link):not(.sheet-tab[aria-pressed="true"]), .btn, input, select, textarea, .date-send, .filters, .vw-filter, .pg-nav, .pg-zoom, .send-row, .add-row,
   .np-actions, .hero-stage, section[aria-labelledby="i-h"], section[aria-labelledby="r-h"], .block-review, .share-form,
   .team-edit, .pd-form, form.np, .guest-form, .agree, .details-form, .ax-block:not(.ax-loaded) { display: none !important; }
-  .top { position: static; border-bottom: 1px solid #000000; }
+  .top { position: static; border-bottom: 1px solid #000000; background: #ffffff; -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* Examples printed from the demo still say they are examples. */
   .demo { border: 1px solid #888888; }
   /* The sheet and the drawing a printed page shows are named on it. */
   .sheet-tab[aria-pressed="true"] { border: 0; background: none; padding: 0; color: #000000; font-weight: 650; }
   .pg-name { display: inline; margin-inline-start: 10px; font-weight: 600; }
-  /* The title block's lines and the status squares are drawn as backgrounds, which browsers leave off paper
+  /* The title block's lines and the status dots are drawn as backgrounds, which browsers leave off paper
      unless told to keep them. */
   .tb-grid, .tag { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .file-link { text-decoration: none; color: var(--ink); }

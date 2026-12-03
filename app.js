@@ -2104,8 +2104,8 @@
       try { redraw(await api.reportIssue(j.id, text.value.trim(), files, date.box.value)); say(t('i_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
     el('div', { class: 'field' }, el('label', { for: 'issue-text', text: t('i_what') }), text, el('p', { class: 'hint', id: 'issue-text-hint', text: t('i_hint') })),
-    el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }), fileInput,
-      el('label', { class: 'btn btn-quiet file-btn', for: 'issue-files', text: t('files_add') }),
+    el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }),
+      el('div', { class: 'file-pick' }, fileInput, el('label', { class: 'btn btn-quiet file-btn', for: 'issue-files', text: t('files_add') })),
       el('p', { class: 'hint', id: 'issue-files-hint', text: t('i_types', { list: cfg.issueFiles.split(',').map((x) => x.slice(1).toUpperCase()).join(' ') }) }), fileMsg, list),
     el('div', { class: 'date-send' }, date.node, btn), msg);
     return el('section', { class: 'block', 'aria-labelledby': 'i-h' }, el('h2', { id: 'i-h', text: t('i_title') }), form);
