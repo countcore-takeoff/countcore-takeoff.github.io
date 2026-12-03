@@ -1,5 +1,5 @@
 // Data layer. Demo mode keeps example projects in this browser only.
-// Live mode talks to the Workspace backend set in config.js.
+// Live mode talks to the backend set in config.js.
 (function () {
   const cfg = window.APP_CONFIG;
   const DAY = 86400000;
@@ -891,17 +891,111 @@
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Staff sign-in with Microsoft: the authorization code flow with PKCE, by a full-page redirect. The verifier,
+  // state and nonce stay in this tab's sessionStorage; the backend redeems the code with the app's secret.
+
+  const MS_KEY = 'countcore-takeoff-ms';
+  const msBase = () => String(cfg.microsoftLoginBase || 'https://login.microsoftonline.com').replace(/\/+$/, '');
+
+  function base64url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function randomText(n) {
+    const a = new Uint8Array(n);
+    crypto.getRandomValues(a);
+    return base64url(a);
+  }
+  // The site's own address, which is the redirect URI registered for the app. A page opened as index.html
+  // still sends the folder address, so it matches the registration.
+  const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
+
+  // Makes the verifier, state and nonce, keeps them for this tab, and gives the address of Microsoft's
+  // sign-in page. opts.remember is the "keep me signed in" choice; opts.route is the page to return to.
+  async function microsoftStart(opts) {
+    if (!cfg.microsoftTenantId) throw fail('ms_not_set');
+    if (!window.crypto || !crypto.subtle || !crypto.getRandomValues || !window.TextEncoder) throw fail('ms_no_crypto');
+    const verifier = randomText(32);
+    const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+    const pending = {
+      state: randomText(16), nonce: randomText(16), verifier, redirectUri: redirectUri(),
+      remember: !!(opts && opts.remember), route: String((opts && opts.route) || '/')
+    };
+    try {
+      sessionStorage.setItem(MS_KEY, JSON.stringify(pending));
+    } catch (e) {
+      throw fail('ms_no_storage');
+    }
+    const q = new URLSearchParams({
+      client_id: cfg.microsoftClientId, response_type: 'code', response_mode: 'query', redirect_uri: pending.redirectUri,
+      scope: 'openid profile email', state: pending.state, nonce: pending.nonce,
+      code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account'
+    });
+    return msBase() + '/' + encodeURIComponent(cfg.microsoftTenantId) + '/oauth2/v2.0/authorize?' + q.toString();
+  }
+
+  // Microsoft's error codes in a form the page can show. Only the error name and the AADSTS number are kept.
+  function microsoftError(error, description) {
+    const name = String(error || '').replace(/[^a-z_]/gi, '').slice(0, 40) || 'error';
+    const aadsts = (String(description || '').match(/AADSTS\d{4,6}/) || [''])[0];
+    // Kept left to right inside Arabic sentences.
+    const code = '⁦' + (aadsts ? name + ', ' + aadsts : name) + '⁩';
+    // 65001: nobody has consented; 90094, 90095 and 90008: only an admin can approve the app.
+    if (name === 'consent_required' || /^AADSTS(65001|90094|90095|90008)$/.test(aadsts)) return fail('ms_e_consent', { code });
+    if (aadsts === 'AADSTS65004') return fail('ms_e_declined', { code });
+    if (name === 'access_denied') return fail('ms_e_denied', { code });
+    if (name === 'temporarily_unavailable' || name === 'server_error') return fail('ms_e_busy', { code });
+    return fail('ms_e_other', { code });
+  }
+
+  // Reads Microsoft's answer from the address on the way back. Null when the address carries none. The
+  // query comes off the address at once, so the code never stays in the history, and the address returns to
+  // the page the sign-in started from. The result holds error, or signIn() to send the code to the backend.
+  function microsoftReturn() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('code') && !q.has('error')) return null;
+    let pending = null;
+    try {
+      pending = JSON.parse(sessionStorage.getItem(MS_KEY) || 'null');
+      sessionStorage.removeItem(MS_KEY);
+    } catch (e) {
+      pending = null;
+    }
+    const route = pending && /^\/[A-Za-z0-9/_-]*$/.test(pending.route) ? pending.route : '/';
+    history.replaceState(null, '', location.pathname + '#' + route);
+    const out = { route, remember: !!(pending && pending.remember) };
+    if (q.has('error')) {
+      out.error = microsoftError(q.get('error'), q.get('error_description'));
+      return out;
+    }
+    if (!pending || !pending.state || q.get('state') !== pending.state) {
+      out.error = fail('ms_e_state');
+      return out;
+    }
+    const body = { action: 'signInMicrosoft', code: q.get('code'), codeVerifier: pending.verifier, redirectUri: pending.redirectUri, nonce: pending.nonce, remember: out.remember };
+    out.signIn = () => post(body);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------------------------
 
   window.TakeoffApi = {
-    isDemo() { return !cfg.backendUrl || !cfg.googleClientId; },
+    // Demo mode until the site has a backend and a Microsoft client ID.
+    isDemo() { return !cfg.backendUrl; },
     create(user) {
       if (this.isDemo()) return user.guest ? demoGuestApi(user) : demoApi(user);
       return user.guest ? remoteGuestApi(user) : remoteApi(user);
     },
-    // Staff: swaps the Google sign-in for a session signed by the backend.
+    // Staff: Microsoft sign-in. microsoftStart gives the address of Microsoft's page; microsoftReturn reads the answer.
+    microsoftStart,
+    microsoftReturn,
+    // A company Google account, signed in on the page for people outside the company: swaps the Google
+    // sign-in for a staff session signed by the backend.
     signIn(googleToken, remember) { return post({ action: 'signIn', googleToken, remember: !!remember }); },
-    // People outside the company whose address is a Google account. The backend gives a guest session
-    // only when something is shared with that address. The demo signs in as its example partner.
+    // People outside the company whose address is a Google account, when Google sign-in is set up. The
+    // backend gives a guest session only when something is shared with that address. The demo signs in as
+    // its example partner.
     async guestGoogle(googleToken, remember) {
       if (this.isDemo()) {
         return wait({ session: 'demo', exp: Math.floor(Date.now() / 1000) + 12 * 3600, email: 'partner@example.com', name: '', reviewer: false, guest: true, profile: null, demo: true }, 300);
@@ -911,7 +1005,7 @@
     // People outside the company: a 6-digit code by email.
     async codeStart(email, lang) {
       if (this.isDemo()) {
-        if (companyEmail(email)) throw fail('e_use_google');
+        if (companyEmail(email)) throw fail('e_use_microsoft');
         return wait({ sent: true }, 400);
       }
       return post({ action: 'codeStart', email, lang });

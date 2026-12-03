@@ -11,10 +11,19 @@ window.APP_CONFIG = {
   companyLogoOnDark: 'brand/datacore-logo-light.svg',
   allowedDomain: 'datacore.com.sa',
 
-  // Google sign-in client ID. While it is empty the site runs in demo mode.
+  // Staff sign in with Microsoft. The Application (client) ID and the Directory (tenant) ID of the app
+  // registration in Microsoft Entra, the same values as msClientId and msTenantId in the backend.
+  // While backendUrl is empty the site runs in demo mode.
+  microsoftClientId: '',
+  microsoftTenantId: '',
+  // Microsoft's sign-in address. Leave it as it is; the local test server points it at its stand-in.
+  microsoftLoginBase: 'https://login.microsoftonline.com',
+
+  // Optional: Google sign-in for people outside the company, on Files shared with you. It needs its own
+  // Google OAuth client. While it is empty they sign in with a code sent to their email.
   googleClientId: '',
 
-  // Address of the Workspace backend that keeps the projects and files. Empty means demo mode.
+  // Address of the backend that keeps the projects and files. Empty means demo mode.
   backendUrl: '',
 
   // Keep these in step with SETTINGS in the backend.
