@@ -27,7 +27,7 @@ window.APP_CONFIG = {
   googleClientId: '',
 
   // Address of the backend that keeps the projects and files. Empty means demo mode.
-  backendUrl: '',
+  backendUrl: 'https://script.google.com/macros/s/AKfycbxKkPDzM8cqe6KEGjfrZbcfSdZVDtstVootyQDGzDQJ48r9FW_o7O2SU9OWi5E45_DJ1w/exec',
 
   // Keep these in step with SETTINGS in the backend.
   deleteAfterDays: 7,
