@@ -14,7 +14,7 @@
       demo_reset: 'Reset the demo', demo_was_reset: 'Demo reset', signed_in_say: 'Signed in.',
       svc_away: 'The takeoff PC has not been in touch since {when}. New projects wait in the queue until it is back.',
       svc_never: 'The takeoff PC has not checked in yet. New projects wait in the queue until it does.',
-      foot_for: 'For {company} staff and the people they share projects with.',
+      foot_for: 'Run by {provider} for {company} staff and the people they share projects with.',
 
       // home page
       h_title: 'Counts and BOQs from ELV drawings',
@@ -67,7 +67,7 @@
       h_next_body: 'Counting is the first part. The plan is to build a first-pass solution from the same counts: cabling, patch panels, switch ports, recording storage and the AV equipment list, sized from the client specs and the company product list.',
       h_next_body2: 'That is why a new project already asks for the cable run, patch panel size, recording time, display size and preferred products.',
       h_files_title: 'Your files',
-      h_files_body: 'Files sent to the site pass through the takeoff team\'s Google account and are kept on the computer that runs the counts. Drawings leave the site once that computer has a checked copy, and no file is ever shared by link. Only the person who started the project, the collaborators they add, the takeoff team and anyone they share a part with can open them, and the site checks who is asking on every download. Every view and download is recorded on the project page.',
+      h_files_body: 'Files sent to the site pass through {provider}\'s Google account and are kept on the computer that runs the counts. Drawings leave the site once that computer has a checked copy, and no file is ever shared by link. Only the person who started the project, the collaborators they add, the {provider} takeoff team and anyone they share a part with can open them, and the site checks who is asking on every download. Every view and download is recorded on the project page.',
       h_files_body2: 'Each version\'s files stay on the site for 24 hours after you or a collaborator first open it, or 72 hours if the person who started the project chooses, and the BOQ stays. The project, its BOQ and any files still kept are deleted {days} after receipt is confirmed, or {days30} after the latest version is first opened if nobody confirms.',
       h_terms_link: 'Read the terms and rules',
       h_guide_link: 'Read how to use the site',
@@ -149,7 +149,7 @@
       // terms page
       terms_title: 'Terms and rules',
       terms_updated: 'Last updated {date}',
-      terms_intro: 'These terms apply to everyone who signs in to {app}. Staff accept them when they confirm their details at first sign-in, and again whenever they change.',
+      terms_intro: '{app} is run by {provider}, a separate company that does the takeoffs for {company}. These terms apply to everyone who signs in to it. Staff accept them when they confirm their details at first sign-in, and again whenever they change.',
       terms: [
         { h: 'Who can use the site', items: [
           'The site is for staff of {company} with {acct}, and for people outside the company that staff share part of a project with.',
@@ -166,7 +166,7 @@
         ] },
         { h: 'The output', items: [
           'The BOQ, the completed drawings and the takeoff notes are a working draft for the person preparing the quotation.',
-          'The counts are not guaranteed. {Company} gives no warranty that they are complete or correct.',
+          'The counts are not guaranteed. {provider} gives no warranty that they are complete or correct.',
           'Counts follow the drawings as they were sent. Read the takeoff notes for the calls made where the drawings were unclear.',
           'Check the output against the drawings before pricing it or sending it to a client. {Company} stays responsible for every quotation and submittal.',
           'The needed-by date sets the order of the queue and is a target date only.'
@@ -184,15 +184,15 @@
           'People at {company} are added as collaborators, never through a share.'
         ] },
         { h: 'Files, access and deletion', items: [
-          'Uploads and output pass through the takeoff team\'s Google account, which holds them for the site, and are kept on the computer that runs the counts. Files are never shared by link.',
+          'Uploads and output pass through {provider}\'s Google account, which holds them for the site, and are kept on the computer that runs the counts. Files are never shared by link.',
           'The drawings and documents sent with a project leave the site once the computer that runs the counts has a checked copy. After that they cannot be downloaded from the project page or included in a share.',
-          'A project can be opened only by the person who started it, the collaborators they add, the takeoff team, the managers of the department of the person who started it and the directors of the company. Managers and directors reach projects this way only once an approver has approved their position. People outside the company see only what was shared with them.',
+          'A project can be opened only by the person who started it, the collaborators they add, the {provider} takeoff team, the managers of the department of the person who started it and the directors of the company. Managers and directors reach projects this way only once an approver has approved their position. People outside the company see only what was shared with them.',
           'Every view and download, by anyone, is recorded and shown on the project page.',
           'The files of each released version stay on the site for 24 hours after the sender or a collaborator first opens the version or downloads one of its files, then leave it. The sender can choose 72 hours instead, when starting the project or on the project page. The BOQ workbook, the BOQ table and the project\'s details stay until the project is deleted.',
           'When you confirm receipt, the project and every file still kept for it, on the site and on the computer that runs the counts, are deleted {days} later.',
           'If nobody confirms receipt, the project and its BOQ are deleted {days30} after the sender or a collaborator first opens the latest version. Nothing is deleted before someone opens it, and the team gets a reminder 2 days after the release and then every 7 days. Reporting an issue pauses the clock until the next version is released. The project page shows the date, and the team gets an email 7 days and 1 day before.',
           'After deletion the record keeps the project number, the project name, who sent it, the dates, the takeoff summary and the count of BOQ lines that changed between versions.',
-          'A reviewer can mark a project to keep its drawings for testing the counting. The project page shows when this is done, and kept drawings are used only inside the company for that purpose.'
+          'A reviewer can mark a project to keep its drawings for testing the counting. The project page shows when this is done, and kept drawings are used only by {provider} for that purpose.'
         ] },
         { h: 'Your details and privacy', items: [
           'The site gets your email from your sign-in, and your name too when you sign in with Microsoft. At first sign-in you confirm your name and add your position and department, and if you choose, a mobile number and office. An approver at the company checks your position before it counts.',
@@ -620,7 +620,7 @@
       demo_reset: 'إعادة ضبط العرض التجريبي', demo_was_reset: 'أُعيد ضبط العرض التجريبي', signed_in_say: 'تم تسجيل الدخول.',
       svc_away: 'لم يتصل جهاز الحصر منذ {when}. تنتظر المشاريع الجديدة في الدور حتى يعود.',
       svc_never: 'لم يتصل جهاز الحصر بعد. تنتظر المشاريع الجديدة في الدور حتى يتصل.',
-      foot_for: 'لموظفي {company} ومن يشاركونهم المشاريع.',
+      foot_for: 'تديره شركة {provider} لموظفي {company} ومن يشاركونهم المشاريع.',
 
       h_title: 'حصر الأجهزة وجداول الكميات من مخططات التيار الخفيف',
       h_lede: 'يُحصر كل جهاز على اللوحات ويُحاط بدائرة ويُرقَّم، ثم يعود إليك جدول الكميات والمخططات بعد الحصر وملاحظات الحصر في الإصدار V1.',
@@ -672,7 +672,7 @@
       h_next_body: 'الحصر هو الجزء الأول. والخطة أن يُبنى حل أولي من الكميات نفسها: الكابلات ولوحات التوصيل ومنافذ المبدّلات وسعة تخزين التسجيل وقائمة أجهزة الصوتيات والمرئيات، بحسب مواصفات العميل وقائمة منتجات الشركة.',
       h_next_body2: 'ولهذا يطلب المشروع الجديد من الآن متوسط طول الكابل وسعة لوحة التوصيل ومدة التسجيل ومقاس الشاشة والمنتجات المفضلة.',
       h_files_title: 'ملفاتك',
-      h_files_body: 'تمرّ الملفات المرسلة إلى الموقع عبر حساب Google الخاص بفريق الحصر، وتُحفظ على الجهاز الذي يجري الحصر. وتغادر المخططات الموقع حين يحصل ذلك الجهاز على نسخة تم التحقق منها، ولا يُشارك أي ملف عبر رابط. ولا يفتحها إلا من بدأ المشروع والمشاركون الذين يضيفهم وفريق الحصر ومن يشاركه جزءاً منه، ويتحقق الموقع ممن يطلب الملف في كل تنزيل. ويُسجَّل كل عرض وتنزيل في صفحة المشروع.',
+      h_files_body: 'تمرّ الملفات المرسلة إلى الموقع عبر حساب Google الخاص بشركة {provider}، وتُحفظ على الجهاز الذي يجري الحصر. وتغادر المخططات الموقع حين يحصل ذلك الجهاز على نسخة تم التحقق منها، ولا يُشارك أي ملف عبر رابط. ولا يفتحها إلا من بدأ المشروع والمشاركون الذين يضيفهم وفريق الحصر في {provider} ومن يشاركه جزءاً منه، ويتحقق الموقع ممن يطلب الملف في كل تنزيل. ويُسجَّل كل عرض وتنزيل في صفحة المشروع.',
       h_files_body2: 'تبقى ملفات كل إصدار على الموقع 24 ساعة بعد أن تفتحه أول مرة أنت أو أحد المشاركين، أو 72 ساعة إن اختار ذلك من بدأ المشروع، ويبقى جدول الكميات. ويُحذف المشروع وجدول كمياته وما بقي من ملفاته بعد {days} من تأكيد الاستلام، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد.',
       h_terms_link: 'اقرأ الشروط والقواعد',
       h_guide_link: 'اقرأ طريقة استخدام الموقع',
@@ -751,7 +751,7 @@
 
       terms_title: 'الشروط والقواعد',
       terms_updated: 'آخر تحديث {date}',
-      terms_intro: 'تسري هذه الشروط على كل من يسجّل الدخول إلى {app}. ويوافق عليها الموظفون عند تأكيد بياناتهم في أول تسجيل دخول، ثم كلما تغيّرت.',
+      terms_intro: 'تدير شركة {provider} موقع {app}، وهي شركة مستقلة تُجري الحصر لصالح {company}. وتسري هذه الشروط على كل من يسجّل الدخول إليه. ويوافق عليها الموظفون عند تأكيد بياناتهم في أول تسجيل دخول، ثم كلما تغيّرت.',
       terms: [
         { h: 'من يحق له استخدام الموقع', items: [
           'الموقع مخصص لموظفي {company} أصحاب {acct}، ولمن يشاركهم الموظفون جزءاً من مشروع من خارج الشركة.',
@@ -768,7 +768,7 @@
         ] },
         { h: 'الناتج', items: [
           'جدول الكميات والمخططات بعد الحصر وملاحظات الحصر مسودة عمل لمن يعدّ عرض السعر.',
-          'الأعداد غير مضمونة، ولا تقدّم {company} أي ضمان لاكتمالها أو صحتها.',
+          'الأعداد غير مضمونة، ولا تقدّم {provider} أي ضمان لاكتمالها أو صحتها.',
           'تتبع الكميات المخططات كما أُرسلت. اقرأ ملاحظات الحصر لمعرفة القرارات المتخذة حيث كانت المخططات غير واضحة.',
           'راجع الناتج مقابل المخططات قبل تسعيره أو إرساله إلى العميل، وتبقى {company} مسؤولة عن كل عرض سعر وكل تقديم.',
           'يُستخدم التاريخ المطلوب لترتيب قائمة الانتظار، وهو تاريخ مستهدف فقط.'
@@ -786,15 +786,15 @@
           'يُضاف موظفو {company} مشاركين في المشروع، ولا يُشارك معهم عبر المشاركة الخارجية.'
         ] },
         { h: 'الملفات والوصول والحذف', items: [
-          'تمرّ الملفات المرفوعة والناتج عبر حساب Google الخاص بفريق الحصر، الذي يحفظها للموقع، وتُحفظ على الجهاز الذي يجري الحصر. ولا تُشارك الملفات أبداً عبر رابط.',
+          'تمرّ الملفات المرفوعة والناتج عبر حساب Google الخاص بشركة {provider}، الذي يحفظها للموقع، وتُحفظ على الجهاز الذي يجري الحصر. ولا تُشارك الملفات أبداً عبر رابط.',
           'تغادر المخططات والمستندات المرسلة مع المشروع الموقع حين يحصل الجهاز الذي يجري الحصر على نسخة تم التحقق منها. وبعد ذلك لا يمكن تنزيلها من صفحة المشروع ولا إدراجها في مشاركة.',
-          'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر ومديرو قسم من بدأه والمديرون التنفيذيون في الشركة. ولا يصل المديرون والمديرون التنفيذيون إلى المشاريع بهذه الطريقة إلا بعد اعتماد مناصبهم. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
+          'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر في {provider} ومديرو قسم من بدأه والمديرون التنفيذيون في الشركة. ولا يصل المديرون والمديرون التنفيذيون إلى المشاريع بهذه الطريقة إلا بعد اعتماد مناصبهم. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
           'يُسجَّل كل عرض وتنزيل، أياً كان صاحبه، ويظهر في صفحة المشروع.',
           'تبقى ملفات كل إصدار معتمد على الموقع 24 ساعة بعد أن يفتحه المرسِل أو أحد المشاركين أول مرة أو ينزّل أحد ملفاته، ثم تغادره. ويمكن للمرسِل اختيار 72 ساعة بدلاً من ذلك عند بدء المشروع أو في صفحة المشروع. ويبقى ملف جدول الكميات وجدوله وتفاصيل المشروع حتى يُحذف المشروع.',
           'عند تأكيد الاستلام يُحذف المشروع وكل ملف ما زال محفوظاً له، على الموقع وعلى الجهاز الذي يجري الحصر، بعد {days}.',
           'إن لم يؤكد أحد الاستلام يُحذف المشروع وجدول كمياته بعد {days30} من أول فتح لآخر إصدار من المرسِل أو أحد المشاركين. ولا يُحذف شيء قبل أن يفتحه أحدهم، ويصل الفريق تذكير بعد يومين من الاعتماد ثم كل سبعة أيام. والإبلاغ عن ملاحظة يوقف العدّ حتى اعتماد الإصدار التالي. وتُظهر صفحة المشروع التاريخ، ويصل الفريق بريد إلكتروني قبل الحذف بسبعة أيام وبيوم واحد.',
           'بعد الحذف يحتفظ السجل برقم المشروع واسمه والمرسِل والتواريخ وملخص الحصر وعدد بنود جدول الكميات التي تغيّرت بين الإصدارات.',
-          'يمكن للمراجع تحديد مشروع للاحتفاظ بمخططاته لاختبار الحصر. وتُظهر صفحة المشروع ذلك عند حدوثه، ولا تُستخدم المخططات المحتفظ بها إلا داخل الشركة ولهذا الغرض فقط.'
+          'يمكن للمراجع تحديد مشروع للاحتفاظ بمخططاته لاختبار الحصر. وتُظهر صفحة المشروع ذلك عند حدوثه، ولا تُستخدم المخططات المحتفظ بها إلا لدى {provider} ولهذا الغرض فقط.'
         ] },
         { h: 'بياناتك وخصوصيتك', items: [
           'يحصل الموقع على بريدك الإلكتروني من تسجيل دخولك، وعلى اسمك أيضاً حين تسجّل الدخول عبر Microsoft. وفي أول تسجيل دخول تؤكد اسمك وتضيف منصبك وقسمك، ورقم جوالك ومكتبك إن رغبت. ويراجع أحد المعتمِدين في الشركة منصبك قبل أن يُحتسب.',

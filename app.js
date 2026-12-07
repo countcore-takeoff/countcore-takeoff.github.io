@@ -972,7 +972,7 @@
     return el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
       staffSignedIn() ? companyLogo('foot-logo') : null,
       // The company is named only to people who are signed in.
-      user ? el('p', { class: 'foot-for' }, tn('foot_for', { company: cfg.company })) : null,
+      user ? el('p', { class: 'foot-for' }, tn('foot_for', { provider: cfg.provider, company: cfg.company })) : null,
       el('p', { class: 'foot-links' },
         user && user.guest ? null : el('a', { href: user ? '#/about' : '#/', text: t('nav_about') }),
         user && user.guest ? null : el('a', { href: '#/guide', text: t('nav_guide') }),
@@ -1196,7 +1196,7 @@
         el('p', { text: t('h_next_body2') })),
 
       block('files-h', t('h_files_title'), 'home-files',
-        el('p', { class: 'lead', text: t('h_files_body') }),
+        el('p', { class: 'lead', text: t('h_files_body', { provider: cfg.provider }) }),
         el('p', { text: t('h_files_body2', { days, days30 }) }),
         el('p', null, el('a', { href: '#/terms', text: t('h_terms_link') })))));
     stage.play(!homePlayed);
@@ -1208,7 +1208,7 @@
   function textParams() {
     return {
       // Signed-out readers of the terms and the guide see no company name or address.
-      app: cfg.appName, company: user ? cfg.company : t('co_generic'), Company: user ? cfg.company : t('co_generic_start'),
+      app: cfg.appName, provider: cfg.provider, company: user ? cfg.company : t('co_generic'), Company: user ? cfg.company : t('co_generic_start'),
       acct: user ? t('acct_domain', { d: DOMAIN }) : t('acct_company'), d: DOMAIN, days: L.days(cfg.deleteAfterDays), days30: L.days(cfg.unconfirmedDeleteDays),
       max: L.days(cfg.shareMaxDays), remember: L.days(cfg.rememberDays), guest_how: guestHow()
     };

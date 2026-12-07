@@ -1,11 +1,12 @@
 // Site settings, kept in one place.
 window.APP_CONFIG = {
-  // The application's own brand. It stays the same for every company that uses the site.
+  // The application's own brand and the company that runs it, CountCore. They stay the same for every client.
   appName: 'CountCore TakeOff',
+  provider: 'CountCore',
   appMark: 'brand/app-mark.svg',
   appMarkOnDark: 'brand/app-mark-on-dark.svg',
 
-  // The company using this copy of the site. Another company swaps these four lines and its logo files.
+  // The client company using this copy of the site. Another client swaps these four lines and its logo files.
   company: 'Datacore',
   companyLogo: 'brand/datacore-logo.svg',
   companyLogoOnDark: 'brand/datacore-logo-light.svg',
@@ -48,7 +49,7 @@ window.APP_CONFIG = {
 
   // Date of the current terms and rules. Change it whenever the terms change, and everyone
   // is asked to read and accept them again at their next sign-in.
-  termsVersion: '2026-12-03',
+  termsVersion: '2026-12-07',
 
   // Choices for "Department" on the details form shown after first sign-in.
   departments: ['Sales', 'Presales', 'Projects', 'Engineering', 'Operations', 'Management', 'Other'],
