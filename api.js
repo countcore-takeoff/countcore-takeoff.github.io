@@ -203,7 +203,9 @@
         from = at;
       }
       const out = { took: 0, stage, since: stage ? iso(from) : '' };
-      for (const k of Object.keys(ms)) { out[k] = Math.round(ms[k] / 1000); out.took += out[k]; }
+      // The total is the app's own time; waiting for answers and for the reviewer is left out, as on the backend.
+      for (const k of Object.keys(ms)) out[k] = Math.round(ms[k] / 1000);
+      out.took = out.wait + out.count;
       return out;
     }
     const measure = (j) => {

@@ -303,6 +303,8 @@ html[data-theme=dark] .on-dark { display: block !important; }
 .btn-big { padding: 16px 30px; font-size: 17px; border-radius: 12px; }
 .btn-quiet { background: var(--sheet); color: var(--ink); border-color: var(--rule-strong); box-shadow: inset 0 1px 0 var(--glass-edge); }
 .btn-quiet:hover { background: var(--grey-wash); color: var(--ink); border-color: var(--ink-2); }
+/* A quiet button that can't be used fades back instead of filling in, so it never looks stronger than the live one beside it. */
+.btn-quiet:disabled, .btn-quiet:disabled:hover { background: var(--sheet); color: var(--ink-3); border-color: var(--rule); box-shadow: none; transform: none; }
 .link {
   font: inherit; color: var(--accent-ink); background: none; border: 0; padding: 0;
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
@@ -820,6 +822,7 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .tm-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--ink-2); }
 .tm-stages li { display: flex; justify-content: space-between; gap: 16px; max-width: 340px; }
 .tm-stages li.now { color: var(--ink); font-weight: 600; }
+.tm-people { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; font-size: 14px; }
 .tb-files { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 22px; }
 .tb-files li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .tb-files .link { text-align: start; overflow-wrap: anywhere; }
@@ -860,6 +863,11 @@ html[dir=rtl] .back a::before { content: '\203A\00a0'; }
 .block-review > h2 { border-bottom: 0; padding-bottom: 0; margin-bottom: 10px; }
 .block-review p { margin-bottom: 4px; }
 .block-review .send-row { margin: 10px 0 18px; }
+.block-review .rv-back { margin: 4px 0 18px; max-width: 80ch; }
+.rv-back textarea { width: 100%; min-height: 9.5em; line-height: 1.5; }
+.rv-back-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.rv-count { margin: 0; font-variant-numeric: tabular-nums; }
+.log-note { display: block; margin-top: 4px; color: var(--ink-2); max-width: 80ch; }
 
 .issue { max-width: 760px; }
 .issue .btn { margin-top: 18px; }
@@ -1116,17 +1124,21 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .vw-head h1 .rev { font-size: 16px; }
 .vw-meta { color: var(--ink-3); font-size: 14px; }
 .vw-note { color: var(--ink-2); max-width: 80ch; }
-.vw-tabs { display: flex; gap: 2px; border-bottom: 2px solid var(--frame); overflow-x: auto; scrollbar-width: none; }
+/* Folder tabs on a panel rounded at every corner: the tabs start in from the corner, and the chosen one sits over
+   the panel's top edge so the two read as one sheet. */
+.vw-tabs {
+  display: flex; gap: 4px; padding-inline: 14px; margin: 18px 0 -2px; position: relative; z-index: 1;
+  overflow-x: auto; scrollbar-width: none;
+}
 .vw-tab {
   font: 600 15px/1.2 var(--sans); color: var(--ink-2); background: none; cursor: pointer; white-space: nowrap;
-  border: 1px solid transparent; border-bottom: 0; padding: 11px 16px 10px; margin-bottom: -2px;
+  border: 2px solid transparent; border-bottom: 0; padding: 10px 16px 12px;
   border-start-start-radius: var(--radius); border-start-end-radius: var(--radius);
 }
-.vw-tab:hover { color: var(--ink); }
-.vw-tab[aria-selected=true] { color: var(--ink); background: var(--sheet); border-color: var(--frame); border-width: 2px 2px 0; }
+.vw-tab:hover { color: var(--ink); background: var(--grey-wash); }
+.vw-tab[aria-selected=true] { color: var(--ink); background: var(--sheet); border-color: var(--frame); }
 .vw-panel {
-  background: var(--sheet); border: 2px solid var(--frame); border-top: 0; padding: 14px 16px 16px; min-height: 240px;
-  border-end-start-radius: var(--radius-l); border-end-end-radius: var(--radius-l);
+  background: var(--sheet); border: 2px solid var(--frame); border-radius: var(--radius-l); padding: 14px 16px 16px; min-height: 240px;
 }
 .vw-panel:focus-visible { outline-offset: -3px; }
 .vw-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -1153,17 +1165,45 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 
 .pg-nav, .pg-zoom { display: flex; align-items: center; gap: 6px; }
 .pg-nav select { width: auto; max-width: 280px; }
-.pg-zoom { margin-inline-start: auto; }
+.pg-zoom { margin-inline-start: auto; flex-wrap: wrap; }
 .pg-zoom .btn { min-width: 38px; }
+.btn-ic { display: inline-flex; align-items: center; justify-content: center; padding: 6px 9px; }
+.btn-ic .ic { display: block; }
+.btn-ic[aria-pressed=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.pg-level { min-width: 4.4em; text-align: center; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pg-pdf:empty { display: none; }
 .pg-count { color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
 .pg-name { display: none; }
-.pg-view { position: relative; overflow: auto; max-height: 78vh; background: var(--page); border: 1px solid var(--rule-strong); border-radius: var(--radius); }
-.pg-img { display: block; width: 100%; height: auto; max-width: none; background: #fff; transition: opacity .15s; }
+/* The drawing sits in a box that scrolls both ways; a grid with an auto margin centres a page smaller than the box
+   and lets a bigger one scroll from its start. Touches are handled by the page, for dragging and pinching. */
+.pg-view {
+  position: relative; display: grid; overflow: auto; height: clamp(320px, 75vw, 72vh); padding: 12px;
+  background: var(--page); border: 1px solid var(--rule-strong); border-radius: var(--radius);
+  touch-action: none; overscroll-behavior: contain; user-select: none; -webkit-user-select: none;
+}
+.pg-stage { position: relative; margin: auto; }
+.pg-img { position: absolute; display: block; max-width: none; background: #fff; transform-origin: center; transition: opacity .15s; }
 .pg-img.loading { opacity: .35; }
-.pg-img:not([src]) { min-height: 320px; }
 .pg-status { position: absolute; top: 12px; inset-inline-start: 12px; background: var(--sheet); padding: 4px 10px; border-radius: var(--radius-s); }
 .pg-status:empty { display: none; }
-.zoomed { cursor: grab; }
+.pg-view.zoomed { cursor: grab; }
+.pg-view.zoomed.dragging { cursor: grabbing; }
+.pg-hint { margin-top: 8px; font-size: 13.5px; }
+.pg-panel:fullscreen { background: var(--page); padding: 14px 16px; display: flex; flex-direction: column; }
+.pg-panel:fullscreen .pg-view { flex: 1; height: auto; min-height: 0; }
+.pg-panel:fullscreen .pg-hint { display: none; }
+.pg-panel::backdrop { background: var(--page); }
+
+/* Boxes that scroll keep their rounded corners: a slim rounded bar on a clear track that stops short of the
+   corners. Browsers without these settings get their thin bar in the same colours. */
+:is(.boq-wrap, .pg-view, .table-scroll)::-webkit-scrollbar { width: 12px; height: 12px; }
+:is(.boq-wrap, .pg-view, .table-scroll)::-webkit-scrollbar-track { background: transparent; margin: 10px; }
+:is(.boq-wrap, .pg-view, .table-scroll)::-webkit-scrollbar-thumb { background: var(--rule-strong); border: 3px solid transparent; background-clip: padding-box; border-radius: 999px; }
+:is(.boq-wrap, .pg-view, .table-scroll)::-webkit-scrollbar-thumb:hover { background-color: var(--ink-3); }
+:is(.boq-wrap, .pg-view, .table-scroll)::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  .boq-wrap, .pg-view, .table-scroll { scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+}
 
 .files-panel .send-row { margin-top: 4px; }
 .dl-big { margin-top: 16px; gap: 10px; }
@@ -1395,8 +1435,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .date-send .field { flex-basis: 100%; }
   .date-send .btn, .issue .date-send .btn { margin-top: 0; }
 
-  .vw-panel { padding: 10px 10px 12px; border-width: 1.5px; border-top: 0; }
-  .vw-tabs { border-bottom-width: 1.5px; }
+  .vw-panel { padding: 10px 10px 12px; }
+  .vw-tabs { padding-inline: 8px; }
   .vw-tab { padding: 10px 12px 9px; font-size: 14.5px; }
   .vw-filter { max-width: none; flex-basis: 100%; }
   .boq { font-size: 13px; }
@@ -1404,7 +1444,6 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .pg-nav { flex-basis: 100%; min-width: 0; }
   .pg-nav select { flex: 1; width: 0; max-width: none; min-width: 0; }
   .pg-zoom { margin-inline-start: auto; }
-  .pg-view { max-height: 70vh; }
   .guest-box { padding: 4px 16px 18px; }
   .pd-form { padding: 14px 16px 18px; }
   .tray { inset-inline: 8px; bottom: 8px; }
@@ -1477,6 +1516,10 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .tb-grid, .tag { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .file-link { text-decoration: none; color: var(--ink); }
   .boq-wrap, .pg-view, .table-scroll, .imp-table { max-height: none !important; overflow: visible !important; }
+  .pg-view { display: block !important; height: auto !important; padding: 0 !important; }
+  .pg-stage { width: auto !important; height: auto !important; }
+  .pg-img { position: static !important; width: 100% !important; height: auto !important; transform: none !important; }
+  .pg-level, .pg-hint { display: none !important; }
   .boq th, .boq thead th { position: static; }
   .pg-view img { width: 100% !important; height: auto; }
   .rv { opacity: 1 !important; transform: none !important; }

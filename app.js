@@ -1484,8 +1484,11 @@
 
   // ---------- time taken
 
-  // A project's time with the takeoff team, from the backend. A backend from before the timing sends none, and
-  // then the time runs from sending to the latest release, with no stages.
+  // A project's time, from the backend, by stage. The total is the app's own time: waiting for the takeoff PC and
+  // counting. Waiting for answers and for the reviewer is people's time, kept by stage but left out of the total,
+  // which stands still while they run. A backend from before the timing sends none, and then the time runs from
+  // sending to the latest release, with no stages.
+  const APP_STAGES = ['wait', 'count'];
   function timingOf(j) {
     if (j.timing) return j.timing;
     const sent = Date.parse(j.sentOn);
@@ -1511,20 +1514,34 @@
     const now = Date.now();
     document.querySelectorAll('.clock[data-since]').forEach((n) => { n.textContent = clockText(Number(n.dataset.took) + (now - Number(n.dataset.since)) / 1000); });
   }
+  // The total from the stages when the backend sends them, so a backend that still added people's time in is read
+  // the same way, and a clock that runs only while the app has the project.
+  function appTime(tm) {
+    const staged = tm.wait !== undefined;
+    return { took: staged ? (tm.wait || 0) + (tm.count || 0) : tm.took, since: APP_STAGES.includes(tm.stage) ? tm.since : '' };
+  }
+  function totalNote(tm) {
+    return t(!tm.stage ? 'tm_total' : APP_STAGES.includes(tm.stage) ? 'tm_so_far' : 'tm_paused_' + tm.stage);
+  }
   function timeTaken(j) {
     const tm = timingOf(j);
     if (!tm) return null;
-    return [clock(tm.took, tm.since), el('span', { class: 'sub', text: t(tm.since ? 'tm_so_far' : 'tm_total') })];
+    const total = appTime(tm);
+    return [clock(total.took, total.since), el('span', { class: 'sub', text: totalNote(tm) })];
   }
-  // The project page: the time taken and the stages it went to so far, the running one marked.
+  // The project page: the total, the app's stages that make it up, and apart from them the time with people.
   function timeBlock(j) {
     const tm = timingOf(j);
     if (!tm) return null;
-    const stages = ['wait', 'count', 'ask', 'check'].filter((k) => tm[k] || tm.stage === k);
-    return el('span', { class: 'tm' },
-      el('span', { class: 'tm-total' }, clock(tm.took, tm.since), ' ', el('span', { class: 'muted', text: t(tm.since ? 'tm_so_far' : 'tm_total') })),
-      stages.length ? el('ul', { class: 'tm-stages' }, stages.map((k) => el('li', { class: tm.stage === k ? 'now' : null },
-        el('span', { class: 'tm-stage', text: t('tm_' + k) }), clock(tm[k] || 0, tm.stage === k ? tm.since : '')))) : null);
+    const total = appTime(tm);
+    const shown = (keys) => keys.filter((k) => tm[k] || tm.stage === k);
+    const list = (keys) => el('ul', { class: 'tm-stages' }, keys.map((k) => el('li', { class: tm.stage === k ? 'now' : null },
+      el('span', { class: 'tm-stage', text: t('tm_' + k) }), clock(tm[k] || 0, tm.stage === k ? tm.since : ''))));
+    const app = shown(APP_STAGES), people = shown(['ask', 'check']);
+    return el('div', { class: 'tm' },
+      el('span', { class: 'tm-total' }, clock(total.took, total.since), ' ', el('span', { class: 'muted', text: totalNote(tm) })),
+      app.length ? list(app) : null,
+      people.length ? el('div', { class: 'tm-people' }, el('span', { class: 'muted', text: t('tm_people') }), list(people)) : null);
   }
 
   // ---------- new project ----------
@@ -2688,28 +2705,46 @@
     const n = j.versions.length;
     const parts = [];
     if (j.status === 'checking') {
-      const note = el('input', { id: 'sendback-note', dir: 'auto', placeholder: t('rv_change') });
+      // The note can run to paragraphs: the box grows with it, and the count says how much room is left.
+      const note = el('textarea', { id: 'sendback-note', rows: '6', dir: 'auto', maxlength: String(REVIEW_NOTE_MAX), 'aria-describedby': 'sendback-hint sendback-count' });
+      const count = el('span', { id: 'sendback-count', class: 'hint rv-count' });
+      const sized = () => {
+        count.textContent = t('rv_count', { n: note.value.length.toLocaleString(L.locale()), max: REVIEW_NOTE_MAX.toLocaleString(L.locale()) });
+        note.style.height = 'auto';
+        note.style.height = Math.min(note.scrollHeight + 4, Math.round(window.innerHeight * 0.6)) + 'px';
+      };
+      note.addEventListener('input', sized);
+      requestAnimationFrame(sized);
       parts.push(el('p', null, tn('rv_wait', { n })),
         el('p', null, el('a', { href: '#/job/' + j.id + '/v/' + n, text: t('rv_view', { n }) })),
         el('div', { class: 'send-row' },
           el('button', { class: 'btn', type: 'button', text: t('rv_release', { n }), onclick: async () => {
             try { redraw(await api.releaseVersion(j.id)); say(t('rv_released')); } catch (err) { msg.replaceChildren(errorBox(err)); }
-          } }),
-          el('label', { class: 'sr-only', for: 'sendback-note', text: t('rv_change') }), note,
-          el('button', { class: 'btn btn-quiet', type: 'button', text: t('rv_back'), onclick: async () => {
-            const scope = note.closest('section') || document.body;
-            if (!note.value.trim()) { const errs = errorBox(new Error(t('rv_back_empty'))); msg.replaceChildren(errs); flagFields(scope, [note], errs); return; }
-            flagFields(scope, []);
-            try { redraw(await api.sendBack(j.id, note.value.trim())); say(t('rv_sent_back')); } catch (err) { msg.replaceChildren(errorBox(err)); }
-          } })));
+          } })),
+        el('div', { class: 'field rv-back' },
+          el('label', { for: 'sendback-note', text: t('rv_change') }),
+          el('p', { id: 'sendback-hint', class: 'hint', text: t('rv_change_hint') }),
+          note,
+          el('div', { class: 'rv-back-row' }, count,
+            el('button', { class: 'btn btn-quiet', type: 'button', text: t('rv_back'), onclick: async () => {
+              const scope = note.closest('section') || document.body;
+              if (!note.value.trim()) { const errs = errorBox(new Error(t('rv_back_empty'))); msg.replaceChildren(errs); flagFields(scope, [note], errs); return; }
+              flagFields(scope, []);
+              try { redraw(await api.sendBack(j.id, note.value.trim())); say(t('rv_sent_back')); } catch (err) { msg.replaceChildren(errorBox(err)); }
+            } }))));
     }
     parts.push(el('label', { class: 'check' }, keep, el('span', { text: t('rv_keep') })));
     return el('section', { class: 'block block-review', 'aria-labelledby': 'rv-h' }, el('h2', { id: 'rv-h', text: t('rv_title') }), parts, msg);
   }
 
+  // The longest note a reviewer can send back, as the backend's maxReviewNote.
+  const REVIEW_NOTE_MAX = 10000;
+
   function activityText(a) {
     if (!a.kind) return [el('bdi', { text: a.text || '' })];
-    const out = tn('a_' + a.kind, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, note: a.note, hours: a.hours });
+    // A send-back note keeps its paragraphs, on lines of its own under the entry.
+    const note = a.kind === 'sentback' && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
+    const out = tn('a_' + a.kind, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
@@ -2781,7 +2816,7 @@
         b.tabIndex = on ? 0 : -1;
       });
       panel.setAttribute('aria-labelledby', 'vw-tab-' + k);
-      panel.replaceChildren(k === 'boq' ? boqPanel(d.boq) : k === 'drawings' ? pagesPanel(o, d.pages) : filesPanel(o, d));
+      panel.replaceChildren(k === 'boq' ? boqPanel(d.boq) : k === 'drawings' ? pagesPanel(o, d.pages, d.files) : filesPanel(o, d));
     }
 
     const node = el('article', { class: 'viewer', 'aria-labelledby': 'vw-h' },
@@ -2841,50 +2876,228 @@
       wrap);
   }
 
-  const ZOOMS = [1, 1.5, 2, 3];
-  function pagesPanel(o, pages) {
+  // The completed drawings, one page at a time. Zoom with the buttons, the wheel, a pinch, a double click or tap
+  // and the keys; move the drawing by dragging it or with the arrow keys; fit the page or the width; turn the page
+  // a quarter at a time; and show it all on the full screen. A fitted page stays fitted when the window or the
+  // page changes. The view keeps left to right, as a drawing has no reading direction.
+  const VIEW_ICONS = {
+    fitPage: 'M4 4h16v16H4z M8 8h8v8H8z',
+    fitWidth: 'M3 5v14 M21 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3',
+    turn: 'M20 12a8 8 0 1 1-2.34-5.66 M20 4v4.5h-4.5',
+    full: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+    fullOff: 'M9 4v5H4 M15 4v5h5 M20 15h-5v5 M4 15h5v5',
+    pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14'
+  };
+  const viewIcon = (k) => svgEl('svg', { class: 'ic', viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', focusable: 'false' },
+    svgEl('path', { d: VIEW_ICONS[k], fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  const ZOOM_STEP = 1.25;
+  const VIEW_PAD = 12;
+  function pagesPanel(o, pages, files) {
     let at = 0;
-    let zoom = 0;
-    const img = el('img', { class: 'pg-img', alt: '' });
+    let fit = 'page';
+    let scale = 1;
+    let turn = 0;
+    const img = el('img', { class: 'pg-img', alt: '', draggable: 'false' });
+    const stage = el('div', { class: 'pg-stage' }, img);
     const status = el('p', { class: 'muted pg-status', role: 'status' });
-    const view = el('div', { class: 'pg-view', tabindex: '0', role: 'region', 'aria-label': t('vw_drawings') }, img, status);
+    const view = el('div', { class: 'pg-view', tabindex: '0', role: 'region', dir: 'ltr', 'aria-label': t('vw_drawings') }, stage, status);
     const pick = el('select', { id: 'pg-pick' },
       pages.map((p, i) => el('option', { value: String(i), text: (i + 1) + '. ' + (p.label || p.name) })));
     const label = el('span', { class: 'pg-count' });
     // On screen the page picker names the drawing; on paper, where the picker is left out, this does.
     const pgName = el('span', { class: 'pg-name', dir: 'auto' });
+    const tool = (k, name, onclick) => el('button', { type: 'button', class: 'btn btn-quiet btn-small btn-ic', 'aria-label': name, title: name, onclick }, viewIcon(k));
     const prev = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_prev'), onclick: () => go(at - 1) });
     const next = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_next'), onclick: () => go(at + 1) });
-    const zoomOut = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-label': t('vw_zoom_out'), text: '−', onclick: () => setZoom(zoom - 1) });
-    const fit = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('vw_fit'), onclick: () => setZoom(0) });
-    const zoomIn = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-label': t('vw_zoom_in'), text: '+', onclick: () => setZoom(zoom + 1) });
-    pick.addEventListener('change', () => go(Number(pick.value)));
-    view.addEventListener('keydown', (e) => {
+    const zoomOut = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-label': t('vw_zoom_out'), title: t('vw_zoom_out'), text: '−', onclick: () => zoomBy(1 / ZOOM_STEP) });
+    const zoomIn = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-label': t('vw_zoom_in'), title: t('vw_zoom_in'), text: '+', onclick: () => zoomBy(ZOOM_STEP) });
+    const level = el('output', { class: 'pg-level', 'aria-live': 'off', title: t('vw_zoom_level') });
+    const fitPage = tool('fitPage', t('vw_fit_page'), () => setFit('page'));
+    const fitWidth = tool('fitWidth', t('vw_fit_width'), () => setFit('width'));
+    const turnBtn = tool('turn', t('vw_turn'), () => turnPage());
+    const fullBtn = tool('full', t('vw_full'), () => toggleFull());
+    const pdfSlot = el('span', { class: 'pg-pdf' });
+    const panel = el('div', { class: 'pg-panel' });
+
+    // Sizes: the page image as it lies after turning, and the scales that fit it to the view.
+    function dims() {
+      const p = pages[at];
+      const w = img.naturalWidth || p.w || 1600;
+      const h = img.naturalHeight || p.h || 1100;
+      return turn % 2 ? { rw: h, rh: w, w, h } : { rw: w, rh: h, w, h };
+    }
+    function fitScale(mode) {
+      const { rw, rh } = dims();
+      const cw = Math.max(50, view.clientWidth - 2 * VIEW_PAD);
+      const ch = Math.max(50, view.clientHeight - 2 * VIEW_PAD);
+      return mode === 'width' ? cw / rw : Math.min(cw / rw, ch / rh);
+    }
+    const minScale = () => fitScale('page') * 0.5;
+    const maxScale = () => Math.max(3, fitScale('page') * 2);
+    function layout() {
+      if (fit) scale = fitScale(fit);
+      const { rw, rh, w, h } = dims();
+      stage.style.width = Math.round(rw * scale) + 'px';
+      stage.style.height = Math.round(rh * scale) + 'px';
+      img.style.width = (w * scale) + 'px';
+      img.style.height = (h * scale) + 'px';
+      img.style.left = ((rw - w) * scale / 2) + 'px';
+      img.style.top = ((rh - h) * scale / 2) + 'px';
+      img.style.transform = turn ? 'rotate(' + (turn * 90) + 'deg)' : '';
+      level.textContent = Math.round(scale / fitScale('page') * 100) + '%';
+      const bigger = stage.offsetWidth > view.clientWidth || stage.offsetHeight > view.clientHeight;
+      view.classList.toggle('zoomed', bigger);
+      fitPage.setAttribute('aria-pressed', fit === 'page' ? 'true' : 'false');
+      fitWidth.setAttribute('aria-pressed', fit === 'width' ? 'true' : 'false');
+      // The button that becomes usable is enabled first, so the one being disabled can hand the keyboard to it.
+      if (scale > minScale() * 1.001) zoomOut.disabled = false;
+      if (scale < maxScale() * 0.999) zoomIn.disabled = false;
+      handOff(zoomOut, zoomIn, scale <= minScale() * 1.001);
+      handOff(zoomIn, zoomOut, scale >= maxScale() * 0.999);
+    }
+    // Zoom so the point under (x, y) in the view stays where it is; without a point, the middle of the view.
+    function zoomTo(want, x, y) {
+      const px = x == null ? view.clientWidth / 2 : x;
+      const py = y == null ? view.clientHeight / 2 : y;
+      const next = Math.max(minScale(), Math.min(maxScale(), want));
+      const ix = (view.scrollLeft + px - stage.offsetLeft) / scale;
+      const iy = (view.scrollTop + py - stage.offsetTop) / scale;
+      fit = '';
+      scale = next;
+      layout();
+      view.scrollLeft = ix * scale + stage.offsetLeft - px;
+      view.scrollTop = iy * scale + stage.offsetTop - py;
+    }
+    const zoomBy = (f, x, y) => zoomTo(scale * f, x, y);
+    function setFit(mode) {
+      fit = mode;
+      layout();
+      view.scrollLeft = 0;
+      view.scrollTop = 0;
+    }
+    function turnPage() {
+      turn = (turn + 1) % 4;
+      if (!fit) fit = 'page';
+      layout();
+    }
+    const fullEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+    function toggleFull() {
+      if (fullEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      else if (panel.requestFullscreen) panel.requestFullscreen().catch(() => {});
+      else if (panel.webkitRequestFullscreen) panel.webkitRequestFullscreen();
+    }
+    function fullChanged() {
+      if (!panel.isConnected) { document.removeEventListener('fullscreenchange', fullChanged); return; }
+      const on = fullEl() === panel;
+      const name = t(on ? 'vw_full_off' : 'vw_full');
+      fullBtn.replaceChildren(viewIcon(on ? 'fullOff' : 'full'));
+      fullBtn.setAttribute('aria-label', name);
+      fullBtn.title = name;
+      requestAnimationFrame(layout);
+    }
+    document.addEventListener('fullscreenchange', fullChanged);
+    if (!(panel.requestFullscreen || panel.webkitRequestFullscreen)) fullBtn.hidden = true;
+    new ResizeObserver(() => { if (fit) layout(); }).observe(view);
+
+    // The wheel and a pinch on a touchpad zoom; dragging moves the drawing; two fingers pinch; two quick clicks or
+    // taps zoom in there, or back to the whole page once zoomed all the way.
+    view.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const r = view.getBoundingClientRect();
+      const step = e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.0015;
+      zoomBy(Math.exp(-e.deltaY * step), e.clientX - r.left - view.clientLeft, e.clientY - r.top - view.clientTop);
+    }, { passive: false });
+    const touches = new Map();
+    let drag = null;
+    let pinch = null;
+    let lastTap = null;
+    const spot = (e) => { const r = view.getBoundingClientRect(); return { x: e.clientX - r.left - view.clientLeft, y: e.clientY - r.top - view.clientTop }; };
+    view.addEventListener('pointerdown', (e) => {
+      // A press on the box's own scroll bars is left to them.
+      const at0 = spot(e);
+      if (e.button > 1 || at0.x > view.clientWidth || at0.y > view.clientHeight) return;
+      if (e.button === 1) e.preventDefault();
+      view.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 1) drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop, moved: false };
+      if (touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: scale };
+        drag = null;
+      }
+      view.classList.add('dragging');
+    });
+    view.addEventListener('pointermove', (e) => {
+      if (!touches.has(e.pointerId)) return;
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && touches.size === 2) {
+        const [a, b] = [...touches.values()];
+        const r = view.getBoundingClientRect();
+        zoomTo(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+      } else if (drag) {
+        const dx = e.clientX - drag.x;
+        const dy = e.clientY - drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+        view.scrollLeft = drag.l - dx;
+        view.scrollTop = drag.t - dy;
+      }
+    });
+    function lift(e) {
+      if (!touches.has(e.pointerId)) return;
+      const tap = drag && !drag.moved && touches.size === 1 && e.type === 'pointerup';
+      touches.delete(e.pointerId);
+      if (touches.size < 2) pinch = null;
+      if (touches.size === 1) { const [p] = [...touches.values()]; drag = { x: p.x, y: p.y, l: view.scrollLeft, t: view.scrollTop, moved: true }; }
+      if (!touches.size) { drag = null; view.classList.remove('dragging'); }
+      if (!tap) return;
+      const now = Date.now();
+      const p = spot(e);
+      if (lastTap && now - lastTap.at < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 24) {
+        lastTap = null;
+        if (scale >= maxScale() * 0.999) setFit('page'); else zoomBy(2, p.x, p.y);
+      } else lastTap = { at: now, x: p.x, y: p.y };
+    }
+    view.addEventListener('pointerup', lift);
+    view.addEventListener('pointercancel', lift);
+    // The keys work wherever the keyboard is in the drawing panel, except in the page picker.
+    panel.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('select, input, textarea')) return;
+      const k = e.key;
       const fwd = L.lang === 'ar' ? 'ArrowLeft' : 'ArrowRight';
       const bwd = L.lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
-      if (e.key === fwd && zoom === 0) { e.preventDefault(); go(at + 1); }
-      if (e.key === bwd && zoom === 0) { e.preventDefault(); go(at - 1); }
+      const zoomed = view.classList.contains('zoomed');
+      let done = true;
+      if (k === '+' || k === '=') zoomBy(ZOOM_STEP);
+      else if (k === '-' || k === '_') zoomBy(1 / ZOOM_STEP);
+      else if (k === '0') setFit('page');
+      else if (k === 'w' || k === 'W') setFit('width');
+      else if (k === 'r' || k === 'R') turnPage();
+      else if (k === 'f' || k === 'F') toggleFull();
+      else if (k === 'PageDown' || (k === fwd && !zoomed)) go(at + 1);
+      else if (k === 'PageUp' || (k === bwd && !zoomed)) go(at - 1);
+      else if (k === 'Home' && !zoomed) go(0);
+      else if (k === 'End' && !zoomed) go(pages.length - 1);
+      else done = false;
+      if (done) e.preventDefault();
     });
+    img.addEventListener('load', () => layout());
+    pick.addEventListener('change', () => go(Number(pick.value)));
 
     // A button that is about to be disabled under the keyboard hands it to its partner first.
     const handOff = (from, to, off) => { if (off && document.activeElement === from) to.focus(); from.disabled = off; };
-    function setZoom(z) {
-      zoom = Math.max(0, Math.min(ZOOMS.length - 1, z));
-      img.style.width = (ZOOMS[zoom] * 100) + '%';
-      view.classList.toggle('zoomed', zoom > 0);
-      // The button that becomes usable is enabled first, so the one being disabled can hand the keyboard to it.
-      if (zoom > 0) zoomOut.disabled = false;
-      if (zoom < ZOOMS.length - 1) zoomIn.disabled = false;
-      handOff(zoomOut, zoomIn, zoom === 0);
-      handOff(zoomIn, zoomOut, zoom === ZOOMS.length - 1);
-    }
     async function url(i) {
       const key = o.key + '|' + pages[i].name;
       if (!pageUrls.has(key)) pageUrls.set(key, URL.createObjectURL(await o.page(pages[i].name)));
       return pageUrls.get(key);
     }
+    // The PDF a page came from, while it is still on the site: the page label starts with its name.
+    function pdfOf(p) {
+      const stem = String(p.label || '').replace(/, (page|الصفحة) \d+$/, '');
+      return (files || []).find((f) => !f.gone && /\.pdf$/i.test(f.name) && f.name.slice(0, -4) === stem) || null;
+    }
     async function go(i, quiet) {
       if (i < 0 || i >= pages.length) return;
+      const same = i === at;
       at = i;
       pick.value = String(i);
       label.textContent = t('vw_page', { i: i + 1, n: pages.length });
@@ -2895,12 +3108,18 @@
       img.alt = pages[i].label || pages[i].name;
       pgName.textContent = img.alt;
       view.setAttribute('aria-label', t('vw_drawings') + ', ' + label.textContent);
+      const pdf = pdfOf(pages[i]);
+      pdfSlot.replaceChildren(...(pdf ? [el('button', { type: 'button', class: 'btn btn-quiet btn-small btn-ic', 'aria-label': t('vw_pdf', { name: pdf.name }), title: t('vw_pdf', { name: pdf.name }),
+        onclick: () => download(pdf.name, o.file('file', pdf.name)) }, viewIcon('pdf'))] : []));
       if (!quiet) say(label.textContent + ', ' + img.alt);
+      if (!same) { view.scrollLeft = 0; view.scrollTop = 0; }
       status.textContent = t('vw_loading_page');
       img.classList.add('loading');
       try {
         const u = await url(i);
         if (at !== i) return;
+        if (img.getAttribute('src') !== u) img.removeAttribute('src');
+        layout();
         img.src = u;
         status.textContent = '';
         img.classList.remove('loading');
@@ -2910,14 +3129,16 @@
         if (at === i) status.textContent = errText(err);
       }
     }
-    setZoom(0);
-    go(0, true);
-    return el('div', { class: 'pg-panel' },
-      el('div', { class: 'vw-bar' },
+    panel.append(
+      el('div', { class: 'vw-bar pg-bar' },
         el('div', { class: 'pg-nav' }, prev, el('label', { class: 'sr-only', for: 'pg-pick', text: t('vw_drawings') }), pick, next),
         label, pgName,
-        el('div', { class: 'pg-zoom' }, zoomOut, fit, zoomIn)),
-      view);
+        el('div', { class: 'pg-zoom', role: 'toolbar', 'aria-label': t('vw_tools') }, zoomOut, level, zoomIn, fitPage, fitWidth, turnBtn, fullBtn, pdfSlot)),
+      view,
+      el('p', { class: 'hint pg-hint', text: t('vw_hint') }));
+    go(0, true);
+    requestAnimationFrame(layout);
+    return panel;
   }
 
   function filesPanel(o, d) {
