@@ -1392,6 +1392,7 @@
       else if (p.level === 3) lines.push(t('ps_reach_3', { dept: L.dept(p.approvedDept) }));
     } else if (user && user.approver) lines.push(t('ps_admin'));
     else lines.push(t('ps_none'));
+    if (user && user.level >= 5) lines.push(t('ps_top'));
     if (p.positionNote) lines.push(t('ps_rejected', { why: p.positionNote }));
     const settled = (p.approved || (user && user.approver)) && !p.pending;
     return el('div', { class: settled ? 'pos-status' : 'pos-status pos-wait', role: 'status' }, lines.map((x) => el('p', { text: x })));
@@ -3534,8 +3535,14 @@
       }
     }
 
+    // An approver decides for people at their own level or below, as the backend checks.
+    const posLevel = (id) => (cfg.positions.find((x) => x.id === id) || { level: 1 }).level;
+    const mine = user.level || 1;
+
     function personRow(r) {
       const self = r.email === user.email;
+      const reach = mine >= (r.level || 1);
+      const decide = reach && mine >= posLevel(r.position);
       // Closing the form hands the keyboard back to the button that opened it.
       const closeForm = (opener) => { form.replaceChildren(); if (opener.isConnected) opener.focus(); };
       const actions = el('div', { class: 'pp-actions' });
@@ -3544,19 +3551,20 @@
       const seen = { position: r.position, dept: r.dept };
       if (self) actions.append(el('span', { class: 'muted', text: t('pp_self') }));
       else {
-        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, '', seen), 'pp_approved_say', r) }));
-        actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: (ev) => {
+        if (!decide) actions.append(el('span', { class: 'muted', text: t('pp_above') }));
+        if (decide && r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, '', seen), 'pp_approved_say', r) }));
+        if (decide) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: (ev) => {
           const opener = ev.currentTarget;
           const pick = el('select', { id: 'pp-pos-' + r.email, 'aria-label': t('pp_set') },
             el('option', { value: '', text: t('pf_position_pick') }),
-            [1, 2, 3, 4].map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
+            [1, 2, 3, 4].filter((level) => level <= mine).map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
               cfg.positions.filter((x) => x.level === level).map((x) => el('option', { value: x.id, selected: (r.position || r.approved) === x.id, text: posName(x.id) })))));
           form.replaceChildren(el('p', { class: 'hint', text: t('pp_set_hint', { dept: L.dept(r.dept) }) }), el('div', { class: 'add-row' }, pick,
             el('button', { type: 'button', class: 'btn btn-small', text: t('pp_set_btn'), onclick: () => { if (pick.value) act(() => api.approvePosition(r.email, pick.value, seen), 'pp_approved_say', r); } }),
             el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => closeForm(opener) })));
           pick.focus();
         } }));
-        if (r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_reject'), onclick: (ev) => {
+        if (decide && r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_reject'), onclick: (ev) => {
           const opener = ev.currentTarget;
           const why = el('input', { id: 'pp-why-' + r.email, dir: 'auto', maxlength: '200' });
           form.replaceChildren(el('label', { class: 'hint', for: why.id, text: t('pp_reason') }), el('div', { class: 'add-row' }, why,
@@ -3567,7 +3575,7 @@
             el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => closeForm(opener) })));
           why.focus();
         } }));
-        actions.append(el('button', { type: 'button', class: 'link', text: r.blocked ? t('pp_unblock') : t('pp_block'), onclick: () => {
+        if (reach) actions.append(el('button', { type: 'button', class: 'link', text: r.blocked ? t('pp_unblock') : t('pp_block'), onclick: () => {
           if (!confirm(t(r.blocked ? 'pp_unblock_q' : 'pp_block_q', { name: r.name || r.email }))) return;
           act(() => api.blockPerson(r.email, !r.blocked), r.blocked ? 'pp_unblocked_say' : 'pp_blocked_say', r);
         } }));
