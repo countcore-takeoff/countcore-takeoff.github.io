@@ -45,8 +45,9 @@
     return pos ? pos.level : 1;
   };
   const pendingOf = (p) => !!(p && p.position && (p.position !== p.approved || p.dept !== p.approvedDept));
-  // The highest clearance, above every position. The demo user holds it, as the site's administrator does.
-  const TOP = 5;
+  // The demo user is the demo's one approver. Level 4 lets it decide every demo request while it can still ask
+  // for a position of its own, so the demo shows staff how a request works. The top clearance, level 5, holds none.
+  const DEMO_LEVEL = 4;
 
   function bytesOf(b64) {
     const bin = atob(b64);
@@ -157,8 +158,8 @@
       email: x.email, name: x.name || '', title: x.title || '', dept: x.dept, position: x.position || '', approved: x.approved || '',
       approvedDept: x.approvedDept || '', approvedBy: x.approvedBy || '', approvedOn: x.approvedOn || '', note: x.positionNote || '',
       lastSignIn: x.lastSignIn || '', pending: pendingOf(x), blocked: x.access === 'blocked',
-      // The demo user is the demo's one approver, so its one administrator, with the top clearance.
-      admin: x.email === user.email, level: x.email === user.email ? TOP : levelOf(x),
+      // The demo user is the demo's one approver, so its one administrator.
+      admin: x.email === user.email, level: x.email === user.email ? DEMO_LEVEL : levelOf(x),
       status: x.access === 'blocked' ? 'blocked' : pendingOf(x) ? 'pending' : x.approved ? 'approved' : x.email === user.email ? 'admin' : 'none'
     });
     // An approver never decides their own position or access.
@@ -283,7 +284,7 @@
           }
         }
         const p = mine();
-        return wait(Object.assign({}, user, { approver: true, level: TOP, profile: p ? withState(p) : null }));
+        return wait(Object.assign({}, user, { approver: true, level: DEMO_LEVEL, profile: p ? withState(p) : null }));
       },
       async saveProfile(profile) {
         // The demo user is an approver, so an administrator, and may hold no position.

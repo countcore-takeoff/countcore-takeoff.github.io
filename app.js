@@ -1279,10 +1279,12 @@
 
     const name = el('input', { id: 'pf-name', autocomplete: 'name', dir: 'auto', required: true, value: p.name || user.name || '' });
     // The site's administrators, the people on the Approvers tab, may hold no position, so nobody has to approve one.
+    // The top clearance holds none at all: nobody is above it to approve one, and the backend keeps it empty.
     const admin = !!user.approver;
-    const position = el('select', { id: 'pf-position', required: !admin || null, 'aria-describedby': 'pf-position-hint' },
+    const top = user.level >= 5;
+    const position = el('select', { id: 'pf-position', required: !admin || null, disabled: top || null, 'aria-describedby': 'pf-position-hint' },
       el('option', { value: '', text: admin ? t('pf_position_admin') : t('pf_position_pick') }),
-      [1, 2, 3, 4].map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
+      [1, 2, 3, 4].filter(() => !top).map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
         cfg.positions.filter((x) => x.level === level).map((x) => el('option', { value: x.id, selected: p.position === x.id, text: posName(x.id) })))));
     const dept = el('select', { id: 'pf-dept', required: true },
       el('option', { value: '', text: t('pf_dept_pick') }),
@@ -1348,7 +1350,7 @@
           el('span', { class: 'label', text: t('pf_email') }),
           el('p', { class: 'pf-email' }, ltr(user.email)),
           el('p', { class: 'hint', text: t('pf_from_account') })),
-        field('pf-position', t('pf_position'), position, admin ? t('pf_position_hint_admin') : t('pf_position_hint')),
+        field('pf-position', t('pf_position'), position, top ? t('pf_position_hint_top') : admin ? t('pf_position_hint_admin') : t('pf_position_hint')),
         field('pf-dept', t('pf_dept'), dept),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
         field('pf-office', t('pf_office'), office, t('pf_office_hint'))),
@@ -3502,7 +3504,7 @@
     mount(shell('people',
       el('section', { 'aria-labelledby': 'pp-h' },
         el('h1', { id: 'pp-h', text: t('pp_title') }),
-        el('p', { class: 'lede', text: t('pp_intro') }),
+        el('p', { class: 'lede', text: t(user.level >= 5 ? 'pp_intro_top' : 'pp_intro') }),
         el('div', { class: 'filters' }, el('div', { class: 'filter-f' }, el('label', { for: 'pp-f', text: t('pp_show') }), f), count),
         msg, slot)));
     let rows;
@@ -3549,7 +3551,7 @@
       const form = el('div', { class: 'pp-form' });
       // The request as this row shows it. The backend refuses a decision if the person changed it since.
       const seen = { position: r.position, dept: r.dept };
-      if (self) actions.append(el('span', { class: 'muted', text: t('pp_self') }));
+      if (self) actions.append(el('span', { class: 'muted', text: t(mine >= 5 ? 'pp_self_top' : 'pp_self') }));
       else {
         if (!decide) actions.append(el('span', { class: 'muted', text: t('pp_above') }));
         if (decide && r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, '', seen), 'pp_approved_say', r) }));
