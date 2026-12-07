@@ -36,15 +36,6 @@
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   };
 
-  // Counts n working days on from a date, Sunday to Thursday. Same rule as the backend.
-  function addWorkDays(ymd, n) {
-    let t = Date.parse(ymd + 'T00:00:00Z');
-    for (let added = 0; added < n;) {
-      t += DAY;
-      if (new Date(t).getUTCDay() <= 4) added++;
-    }
-    return new Date(t).toISOString().slice(0, 10);
-  }
   const WAITING = ['received', 'counting', 'questions', 'checking'];
 
   // Positions, as the backend reads them.
@@ -230,14 +221,15 @@
       if (gone.length || changed) commit();
     }
 
-    // Place in the takeoff queue and an expected date, as the backend works them out.
+    // Place in the takeoff queue and the latest time the project should be ready, as the backend works them out.
     function queueFor(j) {
       if (!WAITING.includes(j.status)) return null;
       const list = db.jobs.filter((x) => WAITING.includes(x.status))
         .sort((a, b) => (a.sentOn < b.sentOn ? -1 : a.sentOn > b.sentOn ? 1 : a.id < b.id ? -1 : 1));
       const place = list.indexOf(j) + 1;
-      const days = cfg.queueDaysPerProject;
-      return { place, of: list.length, days, expected: addWorkDays(todayIso(), Math.ceil(place * days)) };
+      const hours = cfg.queueHoursPerProject;
+      const sent = Date.parse(j.sentOn) || Date.now();
+      return { place, of: list.length, quickest: cfg.queueHoursQuickest, hours, expected: new Date(sent + place * hours * 3600000).toISOString() };
     }
 
     function version(j, v) {

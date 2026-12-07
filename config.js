@@ -41,7 +41,10 @@ window.APP_CONFIG = {
   timeZone: 'Asia/Riyadh',
   // Used by demo mode only. In live mode the backend sends its own values.
   workerStaleHours: 2,
-  queueDaysPerProject: 2,
+  // How long one takeoff takes, quickest and longest, in hours. The demo uses them for the queue line, and so
+  // does the live site while the backend still sends a day in place of a time.
+  queueHoursQuickest: 0.5,
+  queueHoursPerProject: 8,
 
   // Date of the current terms and rules. Change it whenever the terms change, and everyone
   // is asked to read and accept them again at their next sign-in.

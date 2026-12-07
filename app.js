@@ -230,7 +230,7 @@
   // for readers in any time zone.
   const fmtDue = (s, year) => (s ? new Date(s).toLocaleDateString(L.locale(), year === false ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
   const fmtDay = (ymd) => (ymd ? new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  const fmtWeekday = (ymd) => new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtQueueTime = (ms) => new Date(ms).toLocaleString(L.locale(), { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   function fmtSize(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
     if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
@@ -438,6 +438,25 @@
     tray.append(line);
     tray.hidden = false;
   }
+  // A tab left open for days, or brought back by the browser from its cache, can go on running an old copy of
+  // the site. Soon after load, every ten minutes and whenever the tab comes back into view, the page reads the
+  // current index.html, and when its version marker differs from the one running it offers a reload.
+  const running = (/[?&]v=([^&#]+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src || '') || [])[1] || '';
+  let newerShown = false;
+  async function checkNewer() {
+    if (!running || newerShown || !/^https?:$/.test(location.protocol)) return;
+    try {
+      const r = await fetch(new URL('index.html', location.href), { cache: 'no-store' });
+      if (!r.ok) return;
+      const m = /app\.js\?v=([^"'&#]+)/.exec(await r.text());
+      if (!m || m[1] === running || newerShown) return;
+      newerShown = true;
+      trayNote([t('newer_line'), ' ', el('button', { type: 'button', class: 'link', text: t('newer_reload'), onclick: () => location.reload() })]);
+    } catch (e) { /* no connection: the next check tries again */ }
+  }
+  setTimeout(checkNewer, 5000);
+  setInterval(checkNewer, 10 * 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewer(); });
   // A file name that downloads the file. file-link keeps the name on paper, where other buttons are left out.
   const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link file-link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
   // Download all: every file still on the site, one after the other, each with its own line in the tray.
@@ -544,7 +563,8 @@
     for (const name of ['sessionStorage', 'localStorage']) {
       try {
         const u = JSON.parse(window[name].getItem(SESSION_KEY) || 'null');
-        if (u && (u.demo || (u.exp && u.exp * 1000 > Date.now()))) return u;
+        // A demo session saved before the site was connected to the backend is not brought back.
+        if (u && (u.demo ? isDemo() : u.exp && u.exp * 1000 > Date.now())) return u;
       } catch (e) { /* storage blocked */ }
     }
     clearSession();
@@ -2089,13 +2109,20 @@
     }, el('span', { text: t(s) }), i === 1 && j.status === 'questions' ? el('span', { class: 'track-flag', text: t('tr_flag') }) : null)));
   }
 
-  // Place in the takeoff queue while the project waits, with an expected date. It is only an estimate.
+  // Place in the takeoff queue while the project waits, and the latest time it should be ready. It is only an
+  // estimate: the project and each one ahead of it are given the longest a takeoff takes. A backend from before
+  // the hours setting sends a day in place of a time, so the time is then worked out here by the same rule.
   function queueLine(j) {
     const q = j.queue;
     if (!q || !q.place) return null;
+    const longest = q.hours || cfg.queueHoursPerProject;
+    const quickest = q.quickest || cfg.queueHoursQuickest;
+    const sent = Date.parse(j.sentOn) || Date.now();
+    const by = /T/.test(q.expected || '') ? Date.parse(q.expected) : sent + q.place * longest * 3600000;
+    const words = { place: q.place, of: q.of, time: fmtQueueTime(by), longest: L.duration(longest), quickest: L.duration(quickest) };
     return el('div', { class: 'queue' },
-      el('p', null, t('q_line', { place: q.place, of: q.of, date: fmtWeekday(q.expected) })),
-      el('p', { class: 'hint', text: t('q_estimate', { days: L.workDays(q.days) }) }));
+      el('p', null, t(by < Date.now() ? 'q_late' : 'q_line', words)),
+      el('p', { class: 'hint', text: t('q_estimate', words) }));
   }
 
   // How long a version's files stay on the site. The person who started the project can switch between 24 and

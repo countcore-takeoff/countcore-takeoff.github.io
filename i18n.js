@@ -366,8 +366,9 @@
       tb_legend: 'Legend in the set', tb_legend_yes: 'Yes', tb_legend_unsure: 'Not sure',
       tb_legend_no: 'No. Counted by symbol until the legend is sent.',
       tb_rfp: 'RFP or specification', tb_rfp_yes: 'Yes', tb_rfp_no: 'No',
-      q_line: 'Number {place} of {of} in the takeoff queue. Expected around {date}.',
-      q_estimate: 'This is an estimate, at about {days} for each project, counting Sunday to Thursday.',
+      q_line: 'Number {place} of {of} in the takeoff queue. Expected by {time} at the latest.',
+      q_late: 'Number {place} of {of} in the takeoff queue. It is taking longer than the usual {longest}.',
+      q_estimate: 'A takeoff takes between {quickest} and {longest}. The time above allows {longest} for this project and for each one ahead of it.',
 
       versions: 'Versions', v_col: 'Version', v_issued: 'Issued', v_files: 'Files', v_note: 'Note',
       v_view: 'View', v_zip: 'Download all',
@@ -548,6 +549,8 @@
       e_person_moved: 'This request changed since you opened the page. Reload it.',
       e_server: 'The server did not answer ({s}). Try again in a minute.',
       server_slow: 'Waiting for the server. This can take a few minutes.',
+      newer_line: 'A newer version of the site is out.',
+      newer_reload: 'Reload the page',
       e_refused: 'The request was refused.',
       e_upload: 'Upload of {name} stopped ({s}).',
       e_download: 'Download failed ({s}).',
@@ -961,8 +964,9 @@
       tb_legend: 'مفتاح الرموز في المجموعة', tb_legend_yes: 'نعم', tb_legend_unsure: 'غير متأكد',
       tb_legend_no: 'لا. يُحصر حسب الرمز حتى يصل مفتاح الرموز.',
       tb_rfp: 'كراسة الطلب أو المواصفات', tb_rfp_yes: 'نعم', tb_rfp_no: 'لا',
-      q_line: 'رقم {place} من {of} في دور الحصر. الموعد المتوقع نحو {date}.',
-      q_estimate: 'هذا تقدير، على أساس نحو {days} لكل مشروع، من الأحد إلى الخميس.',
+      q_line: 'رقم {place} من {of} في دور الحصر. الموعد المتوقع في موعد أقصاه {time}.',
+      q_late: 'رقم {place} من {of} في دور الحصر. تجاوز الحصر المدة المعتادة، وهي {longest}.',
+      q_estimate: 'يستغرق الحصر بين {quickest} و{longest}. يحسب الموعد أعلاه {longest} لهذا المشروع ولكل مشروع قبله.',
 
       versions: 'الإصدارات', v_col: 'الإصدار', v_issued: 'تاريخ الإصدار', v_files: 'الملفات', v_note: 'ملاحظة',
       v_view: 'عرض', v_zip: 'تنزيل الكل',
@@ -1141,6 +1145,8 @@
       e_person_moved: 'تغيّر هذا الطلب منذ فتحت الصفحة. أعد تحميلها.',
       e_server: 'لم يستجب الخادم ({s}). حاول مرة أخرى بعد دقيقة.',
       server_slow: 'بانتظار الخادم. قد يستغرق ذلك بضع دقائق.',
+      newer_line: 'صدر إصدار أحدث من الموقع.',
+      newer_reload: 'أعد تحميل الصفحة',
       e_refused: 'رُفض الطلب.',
       e_upload: 'توقف رفع {name} ({s}).',
       e_download: 'تعذّر التنزيل ({s}).',
@@ -1225,12 +1231,20 @@
     return fill(s, { n });
   }
 
-  function workDays(n) {
-    if (lang === 'en') return n === 1 ? '1 working day' : n + ' working days';
-    if (n === 1) return 'يوم عمل واحد';
-    if (n === 2) return 'يومي عمل';
-    if (n >= 3 && n <= 10) return n + ' أيام عمل';
-    return n + ' يوم عمل';
+  // A length of time given in hours: minutes below an hour, whole or half hours above.
+  function duration(hours) {
+    if (hours < 1) {
+      const m = Math.round(hours * 60);
+      if (lang === 'en') return m === 1 ? '1 minute' : m + ' minutes';
+      if (m === 1) return 'دقيقة واحدة';
+      if (m === 2) return 'دقيقتان';
+      return m + (m >= 3 && m <= 10 ? ' دقائق' : ' دقيقة');
+    }
+    const h = Math.round(hours * 2) / 2;
+    if (lang === 'en') return h === 1 ? '1 hour' : h + ' hours';
+    if (h === 1) return 'ساعة واحدة';
+    if (h === 2) return 'ساعتان';
+    return h + (Number.isInteger(h) && h >= 3 && h <= 10 ? ' ساعات' : ' ساعة');
   }
 
   const pick = (group, k) => (S[lang][group] && S[lang][group][k]) || S.en[group][k] || k;
@@ -1260,7 +1274,7 @@
     ax: (k) => pick('ax', k),
     axPos: (k) => pick('ax_pos', k),
     days,
-    workDays,
+    duration,
     count,
     locale() { return lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB'; }
   };
