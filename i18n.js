@@ -268,7 +268,7 @@
       pj_pos_none: 'You have no approved position yet. Choose yours in {link}. You can send and work on projects in the meantime.',
       pos_reach: 'You can open this project because of your position. The site records each time you open it or change something.',
       no_projects: 'Waiting for your first project. Press New project to send one.', no_match: 'No projects match.',
-      col_project_no: 'No.', col_project: 'Project', col_sent_by: 'Started by', col_date: 'Date', col_due: 'Needed by', col_status: 'Status',
+      col_project_no: 'No.', col_project: 'Project', col_sent_by: 'Started by', col_date: 'Date', col_due: 'Needed by', col_status: 'Status', col_time: 'Time taken',
       col_confirmed: 'Confirmed', col_deleted: 'Files deleted', col_summary: 'Summary',
       you: 'You',
 
@@ -367,6 +367,8 @@
       st_ready: 'V{n} ready', st_ready_by: 'V{n} ready, confirm by {date}', st_confirmed: 'Confirmed, files go {date}',
       tr_received: 'Received', tr_counting: 'Counting', tr_checking: 'Checking', tr_ready: 'Ready', tr_confirmed: 'Confirmed', tr_deleted: 'Files deleted',
       tr_flag: 'waiting on your answers', tr_label: 'Progress',
+      tb_time: 'Time taken', tm_so_far: 'so far', tm_total: 'in total',
+      tm_wait: 'Waiting for the takeoff PC', tm_count: 'Counting', tm_ask: 'Waiting for answers', tm_check: 'Checking',
 
       // project page
       all_projects: 'All projects',
@@ -885,7 +887,7 @@
       pj_pos_none: 'ليس لديك منصب معتمد بعد. اختر منصبك في {link}. يمكنك في الأثناء إرسال المشاريع والعمل عليها.',
       pos_reach: 'تستطيع فتح هذا المشروع بحكم منصبك. يسجّل الموقع كل مرة تفتحه فيها أو تغيّر فيه شيئًا.',
       no_projects: 'بانتظار مشروعك الأول. اضغط «مشروع جديد» لإرساله.', no_match: 'لا توجد مشاريع مطابقة.',
-      col_project_no: 'الرقم', col_project: 'المشروع', col_sent_by: 'بدأه', col_date: 'التاريخ', col_due: 'المطلوب في', col_status: 'الحالة',
+      col_project_no: 'الرقم', col_project: 'المشروع', col_sent_by: 'بدأه', col_date: 'التاريخ', col_due: 'المطلوب في', col_status: 'الحالة', col_time: 'المدة',
       col_confirmed: 'تاريخ التأكيد', col_deleted: 'تاريخ الحذف', col_summary: 'الملخص',
       you: 'أنت',
 
@@ -983,6 +985,8 @@
       st_ready: 'V{n} جاهز', st_ready_by: 'V{n} جاهز، أكّد قبل {date}', st_confirmed: 'مؤكَّد، تُحذف الملفات {date}',
       tr_received: 'الاستلام', tr_counting: 'الحصر', tr_checking: 'المراجعة', tr_ready: 'الجاهزية', tr_confirmed: 'التأكيد', tr_deleted: 'حذف الملفات',
       tr_flag: 'بانتظار إجاباتك', tr_label: 'مراحل المشروع',
+      tb_time: 'المدة المستغرقة', tm_so_far: 'حتى الآن', tm_total: 'إجمالًا',
+      tm_wait: 'بانتظار جهاز الحصر', tm_count: 'الحصر', tm_ask: 'بانتظار الإجابات', tm_check: 'المراجعة',
 
       all_projects: 'كل المشاريع',
       tb_label: 'بيانات المشروع', tb_no: 'رقم المشروع', tb_client: 'العميل أو الاستشاري', tb_sent_by: 'بدأه',

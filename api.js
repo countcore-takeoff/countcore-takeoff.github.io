@@ -141,6 +141,7 @@
       delete o._acc;
       for (const v of o.versions) { delete v.preview; delete v.pages; }
       if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
+      o.timing = timing(j);
       return o;
     };
     const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
@@ -180,6 +181,31 @@
     };
     const pubShare = (s) => Object.assign(clone(s), { follow: s.v === -1, active: !s.revoked && Date.parse(s.expires) > Date.now() });
     const dateGiven = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d : todayIso());
+    // As the backend's timing_: the time a project has been with the takeoff team, in seconds, in all and by
+    // stage, with the clock stopped while a released version is with the team.
+    function timing(j) {
+      const ms = { wait: 0, count: 0, ask: 0, check: 0 };
+      let stage = 'wait';
+      let from = Date.parse(j.sentOn);
+      if (isNaN(from)) return { took: 0, stage: '', since: '', wait: 0, count: 0, ask: 0, check: 0 };
+      for (const a of j.activity || []) {
+        let to = stage;
+        if (a.kind === 'counting' || a.kind === 'sentback') to = 'count';
+        else if (a.kind === 'answers') to = stage === 'ask' && !a.left ? 'count' : stage;
+        else if (a.kind === 'issue') to = stage || 'count';
+        else if (a.kind === 'questions') to = 'ask';
+        else if (a.kind === 'ready') to = 'check';
+        else if (a.kind === 'released') to = '';
+        if (to === stage) continue;
+        const at = Math.max(from, Date.parse(a.at) || from);
+        if (stage) ms[stage] += at - from;
+        stage = to;
+        from = at;
+      }
+      const out = { took: 0, stage, since: stage ? iso(from) : '' };
+      for (const k of Object.keys(ms)) { out[k] = Math.round(ms[k] / 1000); out.took += out[k]; }
+      return out;
+    }
     const measure = (j) => {
       const first = j.versions[0];
       if (!first || !first.lines) return null;
@@ -479,7 +505,7 @@
         for (const q of j.questions) {
           if (!q.answer && answers[q.id] != null && answers[q.id].trim()) { q.answer = answers[q.id].trim(); q.answerDate = d; }
         }
-        act(j, { kind: 'answers', by: user.email, date: d });
+        act(j, { kind: 'answers', by: user.email, date: d, left: j.questions.filter((q) => !q.answer).length || undefined });
         if (j.questions.every((q) => q.answer)) j.status = 'counting';
         commit();
         return this.getJob(id);

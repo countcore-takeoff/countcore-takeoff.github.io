@@ -482,6 +482,7 @@
   });
   setTimeout(checkNewer, 5000);
   setInterval(checkNewer, 10 * 60000);
+  setInterval(tickClocks, 1000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewer(); });
   // A file name that downloads the file. file-link keeps the name on paper, where other buttons are left out.
   const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link file-link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
@@ -1466,7 +1467,7 @@
   function jobTable(jobs) {
     const order = { questions: 0, ready: 1, checking: 2, counting: 3, received: 4, confirmed: 5 };
     jobs = jobs.slice().sort((a, b) => (order[a.status] - order[b.status]) || (b.sentOn > a.sentOn ? 1 : -1));
-    const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_due', 'col_status'];
+    const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_due', 'col_status', 'col_time'];
     return el('table', { class: 'register' },
       el('thead', null, el('tr', null, head.map((h) => el('th', { scope: 'col', text: t(h) })))),
       el('tbody', null, jobs.map((j) => el('tr', { class: j.status === 'questions' ? 'row-ask' : null },
@@ -1477,7 +1478,53 @@
         el('td', { 'data-label': t('col_sent_by') }, j.sentBy === user.email ? t('you') : ltr(shortName(j.sentBy))),
         el('td', { 'data-label': t('col_date'), text: j.dateGiven ? fmtDay(j.dateGiven) : fmtShort(j.sentOn) }),
         el('td', { 'data-label': t('col_due'), text: fmtDue(j.due, false) }),
-        el('td', { 'data-label': t('col_status') }, statusTag(j))))));
+        el('td', { 'data-label': t('col_status') }, statusTag(j)),
+        el('td', { class: 'time', 'data-label': t('col_time') }, timeTaken(j))))));
+  }
+
+  // ---------- time taken
+
+  // A project's time with the takeoff team, from the backend. A backend from before the timing sends none, and
+  // then the time runs from sending to the latest release, with no stages.
+  function timingOf(j) {
+    if (j.timing) return j.timing;
+    const sent = Date.parse(j.sentOn);
+    if (isNaN(sent)) return null;
+    const released = (j.status === 'ready' || j.status === 'confirmed') && Date.parse(j.releasedOn);
+    if (released) return { took: Math.max(0, Math.round((released - sent) / 1000)), stage: '', since: '' };
+    const stage = { received: 'wait', counting: 'count', questions: 'ask', checking: 'check' }[j.status] || '';
+    return { took: 0, stage, since: stage ? j.sentOn : '' };
+  }
+  // Hours, minutes and seconds, the hours running on past a day, as on a stopwatch.
+  function clockText(secs) {
+    const s = Math.max(0, Math.floor(secs));
+    return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }
+  // A clock that is running carries the seconds taken and when it started, and tickClocks moves it on each second.
+  function clock(secs, since) {
+    const at = since ? Date.parse(since) : NaN;
+    const running = !isNaN(at);
+    return el('span', { class: 'clock', dir: 'ltr', role: running ? 'timer' : null, 'data-took': running ? secs : null, 'data-since': running ? at : null,
+      text: clockText(running ? secs + (Date.now() - at) / 1000 : secs) });
+  }
+  function tickClocks() {
+    const now = Date.now();
+    document.querySelectorAll('.clock[data-since]').forEach((n) => { n.textContent = clockText(Number(n.dataset.took) + (now - Number(n.dataset.since)) / 1000); });
+  }
+  function timeTaken(j) {
+    const tm = timingOf(j);
+    if (!tm) return null;
+    return [clock(tm.took, tm.since), el('span', { class: 'sub', text: t(tm.since ? 'tm_so_far' : 'tm_total') })];
+  }
+  // The project page: the time taken and the stages it went to so far, the running one marked.
+  function timeBlock(j) {
+    const tm = timingOf(j);
+    if (!tm) return null;
+    const stages = ['wait', 'count', 'ask', 'check'].filter((k) => tm[k] || tm.stage === k);
+    return el('span', { class: 'tm' },
+      el('span', { class: 'tm-total' }, clock(tm.took, tm.since), ' ', el('span', { class: 'muted', text: t(tm.since ? 'tm_so_far' : 'tm_total') })),
+      stages.length ? el('ul', { class: 'tm-stages' }, stages.map((k) => el('li', { class: tm.stage === k ? 'now' : null },
+        el('span', { class: 'tm-stage', text: t('tm_' + k) }), clock(tm[k] || 0, tm.stage === k ? tm.since : '')))) : null);
   }
 
   // ---------- new project ----------
@@ -2173,7 +2220,8 @@
         cell(t('tb_date'), j.dateGiven ? fmtDay(j.dateGiven) : null),
         cell(t('tb_recorded'), fmtTime(j.sentOn)),
         cell(t('tb_due'), fmtDue(j.due)),
-        cell(t('tb_status'), statusTag(j), 'tb-span3'),
+        cell(t('tb_status'), statusTag(j)),
+        cell(t('tb_time'), timeBlock(j), 'tb-wide'),
         cell(t('tb_scope'), j.scopeFind === 'all' ? t('tb_scope_find') : listJoin(j.scope.map(L.scope)), 'tb-wide'),
         cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),
         cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
