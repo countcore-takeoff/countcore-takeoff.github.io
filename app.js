@@ -443,17 +443,43 @@
   // current index.html, and when its version marker differs from the one running it offers a reload.
   const running = (/[?&]v=([^&#]+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src || '') || [])[1] || '';
   let newerShown = false;
-  async function checkNewer() {
-    if (!running || newerShown || !/^https?:$/.test(location.protocol)) return;
+  // The version marker of the site now published, when it differs from the one running. Empty otherwise, and
+  // when it cannot be read.
+  async function newerMark() {
+    if (!running || !/^https?:$/.test(location.protocol)) return '';
     try {
       const r = await fetch(new URL('index.html', location.href), { cache: 'no-store' });
-      if (!r.ok) return;
+      if (!r.ok) return '';
       const m = /app\.js\?v=([^"'&#]+)/.exec(await r.text());
-      if (!m || m[1] === running || newerShown) return;
-      newerShown = true;
-      trayNote([t('newer_line'), ' ', el('button', { type: 'button', class: 'link', text: t('newer_reload'), onclick: () => location.reload() })]);
-    } catch (e) { /* no connection: the next check tries again */ }
+      return m && m[1] !== running ? m[1] : '';
+    } catch (e) { return ''; /* no connection: the next check tries again */ }
   }
+  async function checkNewer() {
+    if (newerShown) return;
+    const mark = await newerMark();
+    if (!mark || newerShown) return;
+    newerShown = true;
+    trayNote([t('newer_line'), ' ', el('button', { type: 'button', class: 'link', text: t('newer_reload'), onclick: () => location.reload() })]);
+  }
+  // The backend asks for the details form when the terms changed after this page loaded, or when this tab runs an
+  // old copy of the site that still thinks the old terms are current. A newer copy is loaded once; otherwise the
+  // details page opens with the terms to read and accept.
+  let detailsAsked = false;
+  window.addEventListener('takeoff:details', async () => {
+    if (detailsAsked || !user || user.guest) return;
+    detailsAsked = true;
+    const mark = await newerMark();
+    let tried = '';
+    try { tried = sessionStorage.getItem('cc-reload-for') || ''; } catch (e) { /* storage blocked */ }
+    if (mark && tried !== mark) {
+      try { sessionStorage.setItem('cc-reload-for', mark); } catch (e) { /* storage blocked */ }
+      location.reload();
+      return;
+    }
+    if (!user || user.guest) return;
+    if (user.profile) user.profile = Object.assign({}, user.profile, { termsVersion: '' });
+    if (route() === '/profile') render(); else location.hash = '#/profile';
+  });
   setTimeout(checkNewer, 5000);
   setInterval(checkNewer, 10 * 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewer(); });
@@ -1252,8 +1278,10 @@
     const mustAccept = first || again;
 
     const name = el('input', { id: 'pf-name', autocomplete: 'name', dir: 'auto', required: true, value: p.name || user.name || '' });
-    const position = el('select', { id: 'pf-position', required: true, 'aria-describedby': 'pf-position-hint' },
-      el('option', { value: '', text: t('pf_position_pick') }),
+    // The site's administrators, the people on the Approvers tab, may hold no position, so nobody has to approve one.
+    const admin = !!user.approver;
+    const position = el('select', { id: 'pf-position', required: !admin || null, 'aria-describedby': 'pf-position-hint' },
+      el('option', { value: '', text: admin ? t('pf_position_admin') : t('pf_position_pick') }),
       [1, 2, 3, 4].map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
         cfg.positions.filter((x) => x.level === level).map((x) => el('option', { value: x.id, selected: p.position === x.id, text: posName(x.id) })))));
     const dept = el('select', { id: 'pf-dept', required: true },
@@ -1275,7 +1303,7 @@
       const missing = [];
       const bad = [];
       if (!name.value.trim()) { missing.push(t('pf_name')); bad.push(name); }
-      if (!position.value) { missing.push(t('pf_position')); bad.push(position); }
+      if (!position.value && !admin) { missing.push(t('pf_position')); bad.push(position); }
       if (!dept.value) { missing.push(t('pf_dept')); bad.push(dept); }
       const problems = [];
       if (missing.length) problems.push(t('pf_missing', { list: listJoin(missing) }));
@@ -1320,7 +1348,7 @@
           el('span', { class: 'label', text: t('pf_email') }),
           el('p', { class: 'pf-email' }, ltr(user.email)),
           el('p', { class: 'hint', text: t('pf_from_account') })),
-        field('pf-position', t('pf_position'), position, t('pf_position_hint')),
+        field('pf-position', t('pf_position'), position, admin ? t('pf_position_hint_admin') : t('pf_position_hint')),
         field('pf-dept', t('pf_dept'), dept),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
         field('pf-office', t('pf_office'), office, t('pf_office_hint'))),
@@ -1362,9 +1390,11 @@
       lines.push(t('ps_approved', { now, date: fmtDate(p.approvedOn) }));
       if (p.level >= 4) lines.push(t('ps_reach_4'));
       else if (p.level === 3) lines.push(t('ps_reach_3', { dept: L.dept(p.approvedDept) }));
-    } else lines.push(t('ps_none'));
+    } else if (user && user.approver) lines.push(t('ps_admin'));
+    else lines.push(t('ps_none'));
     if (p.positionNote) lines.push(t('ps_rejected', { why: p.positionNote }));
-    return el('div', { class: p.approved && !p.pending ? 'pos-status' : 'pos-status pos-wait', role: 'status' }, lines.map((x) => el('p', { text: x })));
+    const settled = (p.approved || (user && user.approver)) && !p.pending;
+    return el('div', { class: settled ? 'pos-status' : 'pos-status pos-wait', role: 'status' }, lines.map((x) => el('p', { text: x })));
   }
 
   async function signOutEverywhere() {
@@ -1388,7 +1418,8 @@
     const live = stillHere();
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading_projects') }));
     const pp = user.profile || {};
-    const level1 = pp.approved ? null : el('p', { class: 'pos-line' },
+    // An administrator with no position has nothing waiting and nothing to choose.
+    const level1 = pp.approved || (user.approver && !pp.pending) ? null : el('p', { class: 'pos-line' },
       pp.pending ? t('pj_pos_waiting', { want: posName(pp.position) }) : tn('pj_pos_none', { link: el('a', { href: '#/profile', text: t('nav_profile') }) }));
     mount(shell('projects',
       el('div', { class: 'page-head' },
@@ -1453,9 +1484,14 @@
   function newDraft() {
     return {
       step: 0, reached: 0, team: [], outside: [], project: '', client: '', date: today(), due: '',
-      drawings: [], docs: [], legend: '', rfp: '', scope: [], specs: {}, products: {}, notes: '', keepHours: 24
+      drawings: [], docs: [], legend: '', rfp: '', scope: [], scopeFind: '', specs: {}, specsFrom: '', products: {}, notes: '', keepHours: 24
     };
   }
+  // The systems a draft covers: the ones ticked, or every system when the sender left them to the takeoff team.
+  const draftScope = (d) => (d.scopeFind === 'all' ? cfg.scopes.slice() : d.scope);
+  // Specs can come from the documents only when there is one: a file sent as a document, or an RFP answered yes.
+  const docsIn = (d) => d.docs.length > 0 || d.rfp === 'yes';
+  const specsFromDocs = (d) => d.specsFrom === 'documents' && docsIn(d);
 
   async function loadProducts() {
     if (productCache) return productCache;
@@ -1540,20 +1576,25 @@
       if (!d.legend) problems.push(t('p_legend'));
       if (!d.rfp) problems.push(t('p_rfp'));
       if (problems.length) { stop(problems); return; }
+      const scope = draftScope(d);
+      const findAll = d.scopeFind === 'all';
+      const fromDocs = specsFromDocs(d);
       const specs = {};
-      // Only the specs of the systems still ticked.
-      for (const [k, v] of Object.entries(d.specs)) {
-        if (SPEC_SCOPES[k] && !SPEC_SCOPES[k].some((s) => d.scope.includes(s))) continue;
+      // Only the specs of the systems still ticked, and none when they come from the documents.
+      for (const [k, v] of fromDocs ? [] : Object.entries(d.specs)) {
+        if (SPEC_SCOPES[k] && !SPEC_SCOPES[k].some((s) => scope.includes(s))) continue;
         if (v !== '' && v != null && isFinite(Number(v))) specs[k] = Number(v);
       }
+      // With the systems left to the team, the team picks the products too.
       const products = {};
-      for (const s of d.scope) for (const slot of cfg.productSlots[s] || []) {
+      for (const s of findAll ? [] : scope) for (const slot of cfg.productSlots[s] || []) {
         const p = d.products[slot.key];
         if (p && (p.maker || p.model)) products[slot.key] = { maker: p.maker || '', model: p.model || '' };
       }
       const meta = {
-        project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: d.scope.slice(), team: d.team.slice(),
-        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp, keepHours: keptHours(d)
+        project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: scope.slice(), team: d.team.slice(),
+        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp, keepHours: keptHours(d),
+        scopeFind: findAll ? 'all' : '', specsFrom: fromDocs ? 'documents' : ''
       };
       const files = d.drawings.map((file) => ({ file, kind: 'drawing' })).concat(d.docs.map((file) => ({ file, kind: 'document' })));
       next.disabled = true;
@@ -1870,26 +1911,71 @@
       const box = el('input', { type: 'checkbox', name: 'scope', value: s, checked: d.scope.includes(s) });
       box.addEventListener('change', () => {
         d.scope = cfg.scopes.filter((x) => (x === s ? box.checked : d.scope.includes(x)));
-        drawSpecs();
-        drawProducts();
+        scopeChanged();
       });
       return el('label', { class: 'check' }, box, el('span', { text: L.scope(s) }));
     });
+    const boxInputs = boxes.map((b) => b.querySelector('input'));
+    // Ticks every system, or clears them all once every one is ticked.
+    const allBtn = el('button', { type: 'button', class: 'link scope-all', onclick: () => {
+      d.scope = d.scope.length === cfg.scopes.length ? [] : cfg.scopes.slice();
+      scopeChanged();
+    } });
+    // For a sender who does not know which systems the client wants. The ticks they made stay under it, so
+    // taking it off again brings them back.
+    const find = el('input', { type: 'checkbox', id: 'np-find', checked: d.scopeFind === 'all', 'aria-describedby': 'np-find-hint' });
+    find.addEventListener('change', () => {
+      d.scopeFind = find.checked ? 'all' : '';
+      scopeChanged();
+    });
+    function syncScope() {
+      const findAll = d.scopeFind === 'all';
+      boxInputs.forEach((b) => { b.checked = findAll || d.scope.includes(b.value); b.disabled = findAll; });
+      allBtn.hidden = findAll;
+      allBtn.textContent = d.scope.length === cfg.scopes.length ? t('scope_clear') : t('scope_all');
+    }
+    function scopeChanged() {
+      syncScope();
+      drawSpecs();
+      drawProducts();
+    }
 
     function drawSpecs() {
-      const shown = cfg.specDefaults.filter((sd) => !SPEC_SCOPES[sd.key] || SPEC_SCOPES[sd.key].some((s) => d.scope.includes(s)));
-      specSlot.replaceChildren(el('details', { class: 'specs', open: Object.keys(d.specs).some((k) => d.specs[k] !== '') || null },
+      const scope = draftScope(d);
+      const fromDocs = specsFromDocs(d);
+      const shown = cfg.specDefaults.filter((sd) => !SPEC_SCOPES[sd.key] || SPEC_SCOPES[sd.key].some((s) => scope.includes(s)));
+      const inputs = shown.map((sd) => {
+        const inp = el('input', { id: 'spec-' + sd.key, type: 'number', min: '0', step: 'any', inputmode: 'decimal', dir: 'ltr', value: d.specs[sd.key] != null ? d.specs[sd.key] : '', placeholder: sd.value === '' ? t('as_drawn') : String(sd.value), disabled: fromDocs });
+        inp.addEventListener('input', () => { d.specs[sd.key] = inp.value; });
+        return { sd, inp };
+      });
+      const grid = el('div', { class: 'spec-grid' + (fromDocs ? ' spec-off' : '') }, inputs.map(({ sd, inp }) =>
+        el('div', { class: 'spec' }, el('label', { for: inp.id, text: L.spec(sd.key) }), el('div', { class: 'unit' }, inp, el('span', { text: L.unit(sd.unit) })))));
+      // The boxes stay filled in while the specs come from the documents, and count again if that is taken off.
+      let from;
+      if (docsIn(d)) {
+        const tick = el('input', { type: 'checkbox', id: 'np-specs-from', checked: fromDocs, 'aria-describedby': 'np-specs-from-hint' });
+        tick.addEventListener('change', () => {
+          d.specsFrom = tick.checked ? 'documents' : '';
+          inputs.forEach(({ inp }) => { inp.disabled = tick.checked; });
+          grid.classList.toggle('spec-off', tick.checked);
+        });
+        from = el('div', { class: 'specs-from' },
+          el('label', { class: 'check' }, tick, el('span', { text: t('specs_from') })),
+          el('p', { class: 'hint', id: 'np-specs-from-hint', text: t('specs_from_hint') }));
+      } else {
+        from = el('p', { class: 'hint specs-from', text: t('specs_from_need') });
+      }
+      specSlot.replaceChildren(el('details', { class: 'specs', open: fromDocs || Object.keys(d.specs).some((k) => d.specs[k] !== '') || null },
         el('summary', { text: t('specs_summary') }),
         el('p', { class: 'hint', text: t('specs_hint') }),
-        el('div', { class: 'spec-grid' }, shown.map((sd) => {
-          const inp = el('input', { id: 'spec-' + sd.key, type: 'number', min: '0', step: 'any', inputmode: 'decimal', dir: 'ltr', value: d.specs[sd.key] != null ? d.specs[sd.key] : '', placeholder: sd.value === '' ? t('as_drawn') : String(sd.value) });
-          inp.addEventListener('input', () => { d.specs[sd.key] = inp.value; });
-          return el('div', { class: 'spec' }, el('label', { for: inp.id, text: L.spec(sd.key) }), el('div', { class: 'unit' }, inp, el('span', { text: L.unit(sd.unit) })));
-        }))));
+        from,
+        grid));
     }
 
     async function drawProducts() {
       prodSlot.replaceChildren(el('h3', { text: t('pr_h') }), el('p', { class: 'hint', text: t('pr_hint') }));
+      if (d.scopeFind === 'all') { prodSlot.append(el('p', { class: 'muted', text: t('pr_find') })); return; }
       if (!d.scope.length) { prodSlot.append(el('p', { class: 'muted', text: t('pr_tick_scope') })); return; }
       const loading = el('p', { class: 'muted', text: t('loading') });
       prodSlot.append(loading);
@@ -1909,18 +1995,25 @@
       }));
     body.replaceChildren(
       el('h2', { text: t('np_scope_h') }),
-      el('fieldset', { class: 'scope' }, el('legend', { text: t('f_scope') }), el('div', { class: 'checks' }, boxes)),
+      el('fieldset', { class: 'scope' },
+        el('legend', { text: t('f_scope') }),
+        allBtn,
+        el('div', { class: 'checks' }, boxes),
+        el('div', { class: 'scope-find' },
+          el('label', { class: 'check' }, find, el('span', { text: t('scope_find') })),
+          el('p', { class: 'hint', id: 'np-find-hint', text: t('scope_find_hint') }))),
       specSlot,
       el('section', { class: 'np-part products-pick' }, prodSlot),
       field('f-notes', t('f_notes'), notes, t('f_notes_hint')),
       keepAsk,
       el('p', { class: 'hint', id: 'np-keep-hint', text: t('np_keep_hint') }));
+    syncScope();
     drawSpecs();
     drawProducts();
     return () => {
       const problems = [];
       problems.fields = [];
-      if (!d.scope.length) { problems.push(t('p_scope')); problems.fields.push(body.querySelector('input[name=scope]')); }
+      if (!d.scope.length && d.scopeFind !== 'all') { problems.push(t('p_scope')); problems.fields.push(body.querySelector('input[name=scope]')); }
       return problems;
     };
   }
@@ -2078,11 +2171,11 @@
         cell(t('tb_recorded'), fmtTime(j.sentOn)),
         cell(t('tb_due'), fmtDue(j.due)),
         cell(t('tb_status'), statusTag(j), 'tb-span3'),
-        cell(t('tb_scope'), listJoin(j.scope.map(L.scope)), 'tb-wide'),
+        cell(t('tb_scope'), j.scopeFind === 'all' ? t('tb_scope_find') : listJoin(j.scope.map(L.scope)), 'tb-wide'),
         cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),
         cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
         cell(t('tb_team'), list(j.team), 'tb-wide'),
-        cell(t('tb_specs'), specsText(j.specs), 'tb-wide'),
+        cell(t('tb_specs'), j.specsFrom === 'documents' ? t('tb_specs_docs') : specsText(j.specs), 'tb-wide'),
         cell(t('tb_products'), productsText(j), 'tb-full'),
         cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
         cell(t('tb_files'), fileLinks(j, drawings, true), 'tb-full'),
@@ -3396,7 +3489,7 @@
 
   // ---------- people (approvers only) ----------
 
-  const PP_TONE = { pending: 'ask', approved: 'done', none: 'wait', blocked: 'closed' };
+  const PP_TONE = { pending: 'ask', approved: 'done', admin: 'done', none: 'wait', blocked: 'closed' };
 
   async function renderPeople() {
     setTitle(t('pp_title'));

@@ -70,9 +70,11 @@
   // the page first moves the least it can to show them whole. Escape, Tab, a click on any link or button, or the
   // Show all steps button at the foot of the screen ends the hold at once with every step shown. It plays once a
   // visit: anyone carried past the steps by a jump, or coming back up to them, sees them finished. With motion
-  // turned off every step shows at once, finished, and nothing holds.
+  // turned off every step shows at once, finished, and nothing holds. Turning the mouse wheel down while the steps
+  // play speeds them up, up to six times, and the speed eases back once the wheel stops. They still play in order.
   const STEP_MS = 2000;
   const MOVE_MS = 500;
+  const MAX_PACE = 6;
   const SCROLL_KEYS = [' ', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
   let stepsSeen = false;
   // When the reader last scrolled by hand, so a hold starts only for someone moving down the page themselves,
@@ -94,6 +96,10 @@
     let frame = 0;
     let settle = 0;
     let timer = 0;
+    // How fast the steps play: 1 is normal. Each turn of the wheel adds to it; the extra halves every 600 ms.
+    let pace = 1;
+    let paceAt = 0;
+    let paceFrom = 0;
     let arriveTimer = 0;
     let played = -1;
     let holding = false;
@@ -111,7 +117,35 @@
     skip.textContent = label;
     skip.addEventListener('click', () => finishAll());
 
+    function paceNow() {
+      const now = performance.now();
+      pace = 1 + (pace - 1) * Math.pow(0.5, (now - paceAt) / 600);
+      paceAt = now;
+      return pace;
+    }
+    // A wheel turn down while the steps play. The turns that brought the steps onto the screen, and any glide
+    // still running when the hold begins, do not count.
+    function onPace(e) {
+      if (!holding || arriving || performance.now() < paceFrom || e.deltaY <= 0) return;
+      const turn = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 800 : e.deltaY;
+      pace = Math.min(MAX_PACE, paceNow() + Math.min(1.5, turn / 100) * 0.75);
+      host.style.setProperty('--move', (MOVE_MS / pace / 1000).toFixed(3) + 's');
+    }
+    // Waits ms of play time, which runs faster at a higher pace.
+    function wait(ms, fn) {
+      cancelAnimationFrame(timer);
+      let left = ms;
+      let last = performance.now();
+      const tick = (now) => {
+        left -= Math.max(0, now - last) * paceNow();
+        last = now;
+        if (left <= 0) { timer = 0; fn(); } else timer = requestAnimationFrame(tick);
+      };
+      timer = requestAnimationFrame(tick);
+    }
     function setRun(x, y) {
+      // The line's glide to the next dot takes as long as the pace allows.
+      if (host.classList.contains('timed')) host.style.setProperty('--move', (MOVE_MS / paceNow() / 1000).toFixed(3) + 's');
       const box = list.getBoundingClientRect();
       host.style.setProperty('--run-x', Math.max(0, Math.min(x, box.width)).toFixed(1) + 'px');
       host.style.setProperty('--run-y', Math.max(0, Math.min(y, box.height)).toFixed(1) + 'px');
@@ -171,6 +205,7 @@
     }
     function arrived() {
       arriving = false;
+      paceFrom = performance.now() + 300;
       clearTimeout(arriveTimer);
       const go = onArrive;
       onArrive = null;
@@ -187,6 +222,7 @@
       holdY = y;
       onArrive = then;
       window.addEventListener('wheel', blockInput, { passive: false });
+      window.addEventListener('wheel', onPace, { passive: true });
       window.addEventListener('touchmove', blockInput, { passive: false });
       window.addEventListener('keydown', onKey, true);
       document.addEventListener('pointerdown', onPress, true);
@@ -210,6 +246,7 @@
       onArrive = null;
       clearTimeout(arriveTimer);
       window.removeEventListener('wheel', blockInput);
+      window.removeEventListener('wheel', onPace);
       window.removeEventListener('touchmove', blockInput);
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onPress, true);
@@ -219,7 +256,7 @@
       lastY = window.scrollY;
     }
     function finishAll() {
-      clearTimeout(timer);
+      cancelAnimationFrame(timer);
       if (holding) endHold();
       finished = true;
       stepsSeen = true;
@@ -237,14 +274,14 @@
         const next = () => {
           if (k + 1 >= items.length) {
             setRun(Infinity, 0);
-            timer = setTimeout(finishAll, MOVE_MS);
+            wait(MOVE_MS, finishAll);
             return;
           }
           k += 1;
           setRun(measure().dots[k].x, 0);
-          timer = setTimeout(() => { show(k); timer = setTimeout(next, STEP_MS - MOVE_MS); }, MOVE_MS);
+          wait(MOVE_MS, () => { show(k); wait(STEP_MS - MOVE_MS, next); });
         };
-        timer = setTimeout(next, STEP_MS - MOVE_MS);
+        wait(STEP_MS - MOVE_MS, next);
       });
     }
 
@@ -252,15 +289,15 @@
     function holdStep(k) {
       startHold(placeFor(items[k].getBoundingClientRect()), () => {
         setRun(0, measure().dots[k].y);
-        timer = setTimeout(() => {
+        wait(MOVE_MS, () => {
           show(k);
-          timer = setTimeout(() => {
+          wait(STEP_MS - MOVE_MS, () => {
             played = k;
             if (k + 1 >= items.length) { finishAll(); return; }
             endHold();
             host.classList.remove('timed');
-          }, STEP_MS - MOVE_MS);
-        }, MOVE_MS);
+          });
+        });
       });
     }
 
@@ -302,7 +339,7 @@
     stopSteps = () => {
       cancelAnimationFrame(frame);
       clearTimeout(settle);
-      clearTimeout(timer);
+      cancelAnimationFrame(timer);
       if (holding) endHold();
       window.removeEventListener('scroll', onMove);
       window.removeEventListener('resize', onResize);

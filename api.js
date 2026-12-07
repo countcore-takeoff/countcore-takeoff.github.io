@@ -155,7 +155,9 @@
       email: x.email, name: x.name || '', title: x.title || '', dept: x.dept, position: x.position || '', approved: x.approved || '',
       approvedDept: x.approvedDept || '', approvedBy: x.approvedBy || '', approvedOn: x.approvedOn || '', note: x.positionNote || '',
       lastSignIn: x.lastSignIn || '', pending: pendingOf(x), blocked: x.access === 'blocked',
-      status: x.access === 'blocked' ? 'blocked' : pendingOf(x) ? 'pending' : x.approved ? 'approved' : 'none'
+      // The demo user is the demo's one approver, so its one administrator.
+      admin: x.email === user.email,
+      status: x.access === 'blocked' ? 'blocked' : pendingOf(x) ? 'pending' : x.approved ? 'approved' : x.email === user.email ? 'admin' : 'none'
     });
     // An approver never decides their own position or access.
     function other(email) {
@@ -282,7 +284,8 @@
         return wait(Object.assign({}, user, { approver: true, level: levelOf(p), profile: p ? withState(p) : null }));
       },
       async saveProfile(profile) {
-        if (!positionOf(profile.position)) throw fail('e_bad_request');
+        // The demo user is an approver, so an administrator, and may hold no position.
+        if (!positionOf(profile.position) && profile.position !== '') throw fail('e_bad_request');
         db.profiles = db.profiles || {};
         const old = db.profiles[user.email] || {};
         const p = Object.assign({}, profile, {
@@ -438,10 +441,13 @@
         if (meta.rfp && !['yes', 'no'].includes(meta.rfp)) throw fail('e_bad_request');
         const keepHours = meta.keepHours == null || meta.keepHours === '' ? 24 : Number(meta.keepHours);
         if (![24, 72].includes(keepHours)) throw fail('e_bad_request');
+        const scopeFind = meta.scopeFind === 'all' ? 'all' : '';
+        const specsFrom = meta.specsFrom === 'documents' ? 'documents' : '';
+        if (specsFrom && meta.rfp !== 'yes' && !files.some((x) => x.kind === 'document')) throw fail('e_bad_request');
         const job = {
           id, project: meta.project, client: meta.client, dateGiven: given, sentBy: user.email, team: meta.team,
-          sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00Z').toISOString() : '', scope: meta.scope, specs: meta.specs,
-          products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', keepHours, status: 'received',
+          sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00Z').toISOString() : '', scope: meta.scope, scopeFind,
+          specs: specsFrom ? {} : meta.specs, specsFrom, products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', keepHours, status: 'received',
           files: files.map((x) => ({ name: x.file.name, size: x.file.size, kind: x.kind })),
           versions: [], questions: [], issues: [], keepForTesting: false,
           activity: [{ at: now(), kind: 'sent', by: user.email, date: given }]
@@ -858,6 +864,8 @@
         return await post(Object.assign({ action, session: user.session }, body || {}));
       } catch (err) {
         if (err.key === 'e_signed_out') throw signedOut();
+        // The backend wants the details form and the current terms first. The page decides what to do.
+        if (err.key === 'e_details') window.dispatchEvent(new Event('takeoff:details'));
         throw err;
       }
     };

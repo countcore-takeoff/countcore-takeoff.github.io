@@ -268,6 +268,9 @@ html[data-theme=dark] .on-dark { display: block !important; }
 .svc { background: var(--grey-wash); border-bottom: 1px solid var(--rule); }
 .svc-in { max-width: 1160px; margin: 0 auto; padding: 8px 24px; font-size: 14px; color: var(--ink); }
 
+/* On a short page the footer stays at the bottom of the window, with no empty band under it. */
+.page { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+.page > .main { flex: 1 0 auto; width: 100%; }
 .main { --gutter: 24px; max-width: 1240px; margin: 0 auto; padding: 36px var(--gutter) 96px; }
 .block { margin-top: 40px; }
 .block:first-child { margin-top: 0; }
@@ -331,6 +334,13 @@ input[type=file]::file-selector-button:hover { background: var(--grey-wash); }
 .scope { border: 0; padding: 0; margin: 18px 0 0; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 15px; }
+.check:has(input:disabled) { cursor: default; color: var(--ink-2); }
+.scope-all { display: block; font-size: 14px; margin: -2px 0 10px; }
+.scope-all[hidden] { display: none; }
+/* The choice to leave the systems to the team sits under the boxes it overrides. The hints line up with the
+   label text, past the box. */
+.scope-find { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--rule); }
+.scope-find .hint, .specs-from .hint { margin-inline-start: 25px; }
 
 /* ---------- home ---------- */
 
@@ -522,8 +532,9 @@ html:not([data-theme=dark]) .steps li.on h3 { text-decoration: underline 3px var
 }
 .steps-wrap:has(.steps.playing) .runner { opacity: 1; }
 /* While the page holds for the steps, the line glides from one dot to the next instead of following the scroll. */
-.steps-wrap.timed .steps::after, .steps.timed::after { transition: width .5s var(--ease), height .5s var(--ease); }
-.steps-wrap.timed .runner { transition: inset-inline-start .5s var(--ease), top .5s var(--ease), opacity .3s; }
+/* --move shortens when the reader speeds the steps up with the wheel. */
+.steps-wrap.timed .steps::after, .steps.timed::after { transition: width var(--move, .5s) var(--ease), height var(--move, .5s) var(--ease); }
+.steps-wrap.timed .runner { transition: inset-inline-start var(--move, .5s) var(--ease), top var(--move, .5s) var(--ease), opacity .3s; }
 /* The way out of the hold, at the foot of the screen while the steps play. */
 .steps-skip {
   position: fixed; inset-block-end: 22px; inset-inline: 0; margin-inline: auto; width: max-content; z-index: 36;
@@ -722,6 +733,10 @@ html[lang=ar] .accept input { margin-top: 6px; }
 .specs { margin-top: 18px; border-top: 1px solid var(--rule); padding-top: 14px; }
 .specs summary { cursor: pointer; font-weight: 600; }
 .spec-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; margin-top: 12px; }
+.specs-from { margin-top: 12px; }
+/* Specs taken from the documents: the boxes stay in view, set back, and keep what was typed. */
+.spec-off .spec > label, .spec-off .unit span { color: var(--ink-3); }
+.spec-off input:disabled { opacity: .55; cursor: not-allowed; }
 .unit { display: flex; align-items: center; gap: 8px; }
 .unit input { max-width: 120px; }
 .unit span { color: var(--ink-2); font-size: 14px; }
