@@ -2306,6 +2306,7 @@
         track(j),
         queueLine(j),
         questionsBlock(j, drawJob),
+        queriesBlock(j),
         legendBlock(j),
         versionsBlock(j, drawJob),
         reviewerBlock(j, drawJob),
@@ -2935,7 +2936,8 @@
     const note = a.kind === 'sentback' && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
     // of their own.
-    const key = a.kind === 'released' && a.auto ? 'a_released_auto' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c' : 'a_' + a.kind;
+    const key = a.kind === 'released' && a.auto ? 'a_released_auto' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
+      : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m' : 'a_' + a.kind;
     const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, m: a.m, c: a.c, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
@@ -3117,6 +3119,197 @@
       slot);
   }
 
+  // ---------- questions on the count ----------
+
+  // What the takeoff could not settle from the drawings. Each question says what the count uses now, so counting
+  // goes on. Anyone on the project says the call is right, picks one of the choices given or writes the answer;
+  // an answer reaches the takeoff PC with the project. The panel loads the questions itself, and changed(list)
+  // hears each answer saved.
+  let queriesShow = 'all';
+  let queriesSeq = 0;
+  // The longest answer, as the backend's maxQueryText.
+  const QUERY_MAX = 2000;
+  function queryCounts(entries) {
+    const done = entries.filter((e) => e.answer).length;
+    return { n: entries.length, done, left: entries.length - done };
+  }
+  const querySum = (c) => tn('qc_sum', { n: c.n, done: c.done, left: c.left });
+  const queryIcon = () => viewIcon('ask');
+
+  function queriesPanel(id, changed) {
+    const uid = 'qc' + (++queriesSeq);
+    const box = el('div', { class: 'lg-panel qc-panel' }, el('p', { class: 'muted', text: t('loading') }));
+    const msg = el('div', { class: 'lg-msg' });
+    const mine = api;
+    let data = null;
+    let editing = '';
+    (async () => {
+      try { data = await mine.getQueries(id); } catch (err) { if (api === mine) box.replaceChildren(errorBox(err)); return; }
+      if (api === mine) draw();
+    })();
+    const shownOf = () => data.entries.filter((e) => queriesShow === 'all' || (queriesShow === 'open' ? !e.answer : !!e.answer));
+
+    function draw(focusKey) {
+      if (!data.entries.length) { box.replaceChildren(el('p', { class: 'empty', text: t('qc_empty') })); return; }
+      const c = queryCounts(data.entries);
+      const sel = el('select', { id: uid + '-show' }, [['all', c.n], ['open', c.left], ['done', c.done]]
+        .map(([k, n]) => el('option', { value: k, selected: queriesShow === k, text: t('qc_show_' + k, { n }) })));
+      sel.addEventListener('change', () => { queriesShow = sel.value; editing = ''; draw(); });
+      const shown = shownOf();
+      box.replaceChildren(
+        el('p', { class: 'lg-sum' }, querySum(c)),
+        el('p', { class: 'hint lg-intro', text: t(data.canAnswer ? 'qc_intro' : 'qc_closed') }),
+        el('div', { class: 'lg-bar' },
+          el('label', { for: uid + '-show', text: t('lg_show') }), sel,
+          data.updatedOn ? el('span', { class: 'muted lg-when', text: t('lg_updated', { when: fmtTime(data.updatedOn) }) }) : null),
+        msg,
+        shown.length ? el('ol', { class: 'lg-list qc-list' }, shown.map((e) => row(e, data.entries.indexOf(e))))
+          : el('p', { class: 'empty', text: t('qc_none_shown') }));
+      if (focusKey) {
+        const li = [...box.querySelectorAll('li[data-key]')].find((n) => n.dataset.key === focusKey);
+        if (li) land(li.querySelector('form.qc-form input:checked') || li.querySelector('form.qc-form input, form.qc-form textarea') || li.querySelector('.lg-acts button') || li);
+      }
+    }
+
+    function row(e, idx) {
+      const a = e.answer;
+      const n = idx + 1;
+      const pic = LEGEND_PIC.test(e.pic || '')
+        ? el('button', { type: 'button', class: 'lg-pic', 'aria-pressed': 'false', title: t('qc_bigger'), 'aria-label': t('qc_bigger_of', { n }),
+          onclick: (ev) => {
+            const b = ev.currentTarget;
+            const big = b.closest('li').classList.toggle('big');
+            b.setAttribute('aria-pressed', String(big));
+            b.title = t(big ? 'qc_smaller' : 'qc_bigger');
+          } }, el('img', { src: e.pic, alt: '' }))
+        : null;
+      const said = a && !a.ok ? (a.choice >= 0 ? e.choices[a.choice] || '' : a.text) : '';
+      const state = !a ? el('p', { class: 'lg-state', text: t('qc_none') })
+        : a.ok ? el('p', { class: 'lg-state ok' }, el('span', null, tn('qc_ok_by', { by: ltr(shortName(a.by)) })))
+          : el('p', { class: 'lg-state fixed' }, el('span', { class: 'pre' }, tn('qc_ans_by', { by: ltr(shortName(a.by)), answer: el('bdi', { text: said }) })));
+      const note = a && !a.ok && a.choice >= 0 && a.text ? el('p', { class: 'lg-note pre' }, tn('qc_note', { note: el('bdi', { text: a.text }) })) : null;
+      const acts = data.canAnswer ? el('div', { class: 'lg-acts' },
+        e.call && !(a && a.ok) ? el('button', { type: 'button', class: 'btn btn-small', 'aria-label': t('qc_right_of', { n }), text: t('qc_right'), onclick: () => save(e.key, { ok: true }) }) : null,
+        el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-expanded': editing === e.key ? 'true' : 'false',
+          'aria-label': t(a ? 'qc_change_of' : 'qc_answer_of', { n }), text: t(a ? 'qc_change' : 'qc_answer'),
+          onclick: () => { editing = editing === e.key ? '' : e.key; msg.replaceChildren(); draw(e.key); } }),
+        a ? el('button', { type: 'button', class: 'link lg-undo', 'aria-label': t('qc_undo_of', { n }), text: t('lg_undo'), onclick: () => save(e.key, null) }) : null) : null;
+      return el('li', { value: String(n), 'data-key': e.key, class: [pic ? '' : 'nopic', a ? (a.ok ? 'is-ok' : 'is-fixed') : ''].filter(Boolean).join(' ') || null },
+        pic,
+        el('div', { class: 'lg-body' },
+          el('p', { class: 'qc-q pre' }, el('bdi', { text: e.text })),
+          e.sheet ? el('p', { class: 'lg-meta' }, tn('qc_sheet', { sheet: el('bdi', { text: e.sheet }) })) : null,
+          e.call ? el('p', { class: 'qc-call' }, tn('qc_call', { call: el('bdi', { text: e.call }) })) : null,
+          e.choices && e.choices.length && !(editing === e.key && data.canAnswer)
+            ? el('p', { class: 'lg-meta' }, tn('qc_choices', { list: el('bdi', { text: e.choices.join('; ') }) })) : null,
+          state,
+          note,
+          acts,
+          editing === e.key && data.canAnswer ? answerForm(e, idx) : null));
+    }
+
+    // With choices: pick one, with a note if needed, or write another answer. Without: write the answer.
+    function answerForm(e, idx) {
+      const fid = uid + '-a-' + idx;
+      const a = e.answer && !e.answer.ok ? e.answer : null;
+      const choices = e.choices || [];
+      const area = el('textarea', { id: fid, dir: 'auto', rows: '3', maxlength: String(QUERY_MAX) });
+      area.value = a ? a.text : '';
+      const areaLabel = el('label', { for: fid });
+      let radios = [];
+      const pickedOf = () => { const r = radios.find((x) => x.checked); return r ? Number(r.value) : -2; };
+      const paintLabel = () => { areaLabel.textContent = t(choices.length && pickedOf() >= 0 ? 'qc_note_label' : 'qc_text_label'); };
+      let group = null;
+      if (choices.length) {
+        const name = fid + '-pick';
+        const opts = choices.map((c, i) => [String(i), c]).concat([['-1', t('qc_other')]]);
+        radios = opts.map(([v]) => el('input', { type: 'radio', name, value: v,
+          checked: a ? (a.choice >= 0 ? String(a.choice) === v : v === '-1') : false }));
+        radios.forEach((r) => r.addEventListener('change', paintLabel));
+        group = el('fieldset', { class: 'radios qc-pick', role: 'radiogroup', 'aria-labelledby': fid + '-l' },
+          el('legend', { id: fid + '-l', text: t('qc_pick') }),
+          opts.map(([, text], i) => el('label', { class: 'check' }, radios[i], el('span', null, el('bdi', { text })))));
+      }
+      paintLabel();
+      const form = el('form', { class: 'lg-fix qc-form', novalidate: true, onsubmit: (ev) => {
+        ev.preventDefault();
+        const picked = pickedOf();
+        const text = area.value.trim();
+        if (choices.length && picked === -2) {
+          const errs = errorBox(new Error(t('qc_pick_empty')));
+          msg.replaceChildren(errs);
+          flagFields(form, [radios[0]], errs);
+          return;
+        }
+        if (picked < 0 && !text) {
+          const errs = errorBox(new Error(t('qc_text_empty')));
+          msg.replaceChildren(errs);
+          flagFields(form, [area], errs);
+          return;
+        }
+        save(e.key, picked >= 0 ? { choice: picked, text } : { text });
+      } },
+        group,
+        areaLabel,
+        area,
+        el('div', { class: 'lg-fix-row' },
+          el('button', { type: 'submit', class: 'btn btn-small', text: t('lg_save') }),
+          el('button', { type: 'button', class: 'link', text: t('lg_cancel'), onclick: () => { editing = ''; msg.replaceChildren(); draw(e.key); } })));
+      return form;
+    }
+
+    async function save(key, value) {
+      msg.replaceChildren();
+      const order = shownOf().map((x) => x.key);
+      const at = order.indexOf(key);
+      let next;
+      try { next = await mine.answerQueries(id, { [key]: value }); } catch (err) { if (api === mine) msg.replaceChildren(errorBox(err)); return; }
+      if (api !== mine) return;
+      data = next;
+      editing = '';
+      // As in the legend list: the keyboard goes on to the next question after an answer, and stays on the
+      // question after an undo, or moves on when it has left the list shown.
+      const after = shownOf().map((x) => x.key);
+      const rest = order.slice(at + 1).filter((k) => after.includes(k));
+      const here = after.includes(key) ? key : '';
+      draw(value ? rest[0] || here || after[0] : here || rest[0] || after[0]);
+      say(t(value === null ? 'qc_undone' : value.ok ? 'qc_confirmed' : 'qc_saved'));
+      if (changed) changed(data);
+    }
+    return box;
+  }
+
+  // The project page: how many questions are answered, and the questions themselves, open while any are open
+  // unless the person closed them.
+  const queriesChosen = new Map();
+  function queriesBlock(j) {
+    const qs = j.queries;
+    if (!qs) return null;
+    const summary = el('p', { class: 'lg-sum' });
+    const paint = (c) => summary.replaceChildren(...querySum(c));
+    paint({ n: qs.n, done: qs.answered || 0, left: Math.max(0, qs.n - (qs.answered || 0)) });
+    const slot = el('div', { id: 'qc-slot', class: 'lg-slot' });
+    const label = el('span');
+    const btn = el('button', { type: 'button', class: 'btn btn-quiet lg-open', 'aria-controls': 'qc-slot' }, queryIcon(), label);
+    const set = (open) => {
+      slot.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      label.textContent = t(open ? 'qc_hide' : 'qc_open');
+      if (open && !slot.firstChild) slot.append(queriesPanel(j.id, (data) => paint(queryCounts(data.entries))));
+    };
+    btn.addEventListener('click', () => {
+      queriesChosen.set(j.id, slot.hidden);
+      set(slot.hidden);
+    });
+    set(queriesChosen.has(j.id) ? queriesChosen.get(j.id) : qs.open > 0);
+    return el('section', { class: 'block lg-block qc-block', 'aria-labelledby': 'qc-h' },
+      el('h2', { id: 'qc-h', text: t('qc_title') }),
+      summary,
+      el('p', { class: 'hint', text: t('qc_why') }),
+      el('p', { class: 'send-row' }, btn),
+      slot);
+  }
+
   // ---------- viewer: BOQ and completed drawings ----------
 
   let viewerTab = 'boq';
@@ -3253,6 +3446,7 @@
     full: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
     fullOff: 'M9 4v5H4 M15 4v5h5 M20 15h-5v5 M4 15h5v5',
     legend: 'M4 5h5v5H4z M12 7.5h8 M4 14h5v5H4z M12 16.5h8',
+    ask: 'M4 5h16v11h-9l-4.5 3.5V16H4z M10 8.8a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.3 M12 13.6v.1',
     side: 'M4 5h16v14H4z M14.5 5v14',
     pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14'
   };
@@ -3578,11 +3772,12 @@
     const reviewing = !!user.reviewer && j.status === 'checking' && d.v === j.versions.length;
     const sides = [];
     if (hasBoq && hasPages) sides.push('boq');
+    if (j.queries) sides.push('queries');
     if (j.symbols) sides.push('legend');
     sides.push('files');
     if (reviewing) sides.push('review');
     if (!sides.includes(checkSide)) checkSide = reviewing ? 'review' : sides[0];
-    const names = { boq: 'vw_boq', legend: 'lg_title', files: 'vw_files', review: 'ck_review' };
+    const names = { boq: 'vw_boq', queries: 'qc_tab', legend: 'lg_title', files: 'vw_files', review: 'ck_review' };
 
     // Each part is built once, so a BOQ filter, the legend list's place and a half-written note survive a switch.
     const built = {};
@@ -3603,6 +3798,7 @@
     function build(k) {
       if (k === 'boq') return boqPanel(d.boq);
       if (k === 'legend') return legendPanel(id, null);
+      if (k === 'queries') return queriesPanel(id, null);
       if (k === 'files') return filesPanel(o, d);
       // Released or sent back, the version has left the check: the project page shows what happened.
       return reviewerBlock(j, () => { location.hash = '#/job/' + id; }, true);

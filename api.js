@@ -149,6 +149,9 @@
       o.symbols = symbolsSummary(j);
       delete o.symbolList;
       delete o.symbolMarks;
+      o.queries = queriesSummary(j);
+      delete o.queryList;
+      delete o.queryAnswers;
       return o;
     };
     // The legend list as the backend keeps it: the entries the PC sent, and the team's marks by key.
@@ -163,6 +166,23 @@
       return {
         sentOn: list.sentOn, updatedOn: list.updatedOn, canMark: j.status !== 'confirmed',
         entries: list.entries.map((e) => Object.assign(clone(e), { mark: marks[e.key] ? { ok: !!marks[e.key].ok, fix: marks[e.key].fix || '', by: marks[e.key].by, at: marks[e.key].at } : null }))
+      };
+    }
+    // The questions on the count as the backend keeps them: the entries the PC sent, and the answers by key.
+    function queriesSummary(j) {
+      if (!j.queryList) return null;
+      const answers = j.queryAnswers || {};
+      const n = j.queryList.entries.length;
+      const answered = j.queryList.entries.filter((e) => answers[e.key]).length;
+      return { sentOn: j.queryList.sentOn, updatedOn: j.queryList.updatedOn, n, answered, open: n - answered };
+    }
+    function queriesOf(j) {
+      const answers = j.queryAnswers || {};
+      const list = j.queryList || { sentOn: '', updatedOn: '', entries: [] };
+      const pub1 = (a) => ({ ok: !!a.ok, choice: a.choice >= 0 ? a.choice : -1, text: a.text || '', by: a.by, at: a.at });
+      return {
+        sentOn: list.sentOn, updatedOn: list.updatedOn, canAnswer: j.status !== 'confirmed',
+        entries: list.entries.map((e) => Object.assign({ call: '', choices: [], sheet: '', pic: '' }, clone(e), { answer: answers[e.key] ? pub1(answers[e.key]) : null }))
       };
     }
     const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
@@ -635,7 +655,7 @@
         let fixed = 0;
         let cleared = 0;
         for (const k of keys) {
-          const e = byKey[k];
+          const e = Object.prototype.hasOwnProperty.call(byKey, k) ? byKey[k] : null;
           const g = marks[k];
           if (!e) throw fail('e_bad_request');
           if (g === null) { if (store[k]) { delete store[k]; cleared++; } continue; }
@@ -650,6 +670,52 @@
         logIt('legend marked', j.id, ok + ' right, ' + fixed + ' corrected');
         commit();
         return wait(symbolsOf(j));
+      },
+
+      async getQueries(id) {
+        return wait(queriesOf(find(id)));
+      },
+
+      // Say the call is right ({ ok: true }), pick a choice with an optional note ({ choice, text }), write the
+      // answer ({ text }) or take an answer back (null).
+      async answerQueries(id, given) {
+        const j = find(id);
+        if (j.status === 'confirmed') throw fail('e_state');
+        const byKey = {};
+        for (const e of (j.queryList || { entries: [] }).entries) byKey[e.key] = e;
+        const keys = Object.keys(given || {});
+        if (!keys.length) throw fail('e_bad_request');
+        const store = j.queryAnswers || {};
+        let n = 0;
+        let cleared = 0;
+        for (const k of keys) {
+          const e = Object.prototype.hasOwnProperty.call(byKey, k) ? byKey[k] : null;
+          const g = given[k];
+          if (!e) throw fail('e_bad_request');
+          if (g === null) { if (store[k]) { delete store[k]; cleared++; } continue; }
+          const text = String(g.text || '').trim();
+          if (text.length > 2000) throw fail('e_bad_request');
+          const a = { ok: false, choice: -1, text: '', by: user.email, at: now() };
+          if (g.ok === true) {
+            if (!e.call) throw fail('e_bad_request');
+            a.ok = true;
+          } else if (g.choice != null && g.choice !== -1) {
+            if (!Number.isInteger(g.choice) || g.choice < 0 || g.choice >= (e.choices || []).length) throw fail('e_bad_request');
+            a.choice = g.choice;
+            a.text = text;
+          } else {
+            if (!text) throw fail('e_bad_request');
+            a.text = text;
+          }
+          store[k] = a;
+          n++;
+        }
+        j.queryAnswers = store;
+        const left = j.queryList.entries.filter((e) => !store[e.key]).length;
+        act(j, { kind: 'replies', n, c: cleared || undefined, left: left || undefined, by: user.email });
+        logIt('questions answered', j.id, n + ' answered, ' + left + ' open');
+        commit();
+        return wait(queriesOf(j));
       },
 
       async setKeepForTesting(id, keep) {
@@ -880,7 +946,7 @@
   // a request sent a little later answers in seconds. So a read with no answer after 30 seconds is sent once
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
-    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols'];
+    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -1113,6 +1179,8 @@
       setReviewCheck: (id, on) => call('setReviewCheck', { id, on: !!on }),
       getSymbols: (id) => call('getSymbols', { id }),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
+      getQueries: (id) => call('getQueries', { id }),
+      answerQueries: (id, answers) => call('answerQueries', { id, answers }),
       setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),
       createShare: (body) => call('createShare', body),
       revokeShare: (id, shareId) => call('revokeShare', { id, shareId }),

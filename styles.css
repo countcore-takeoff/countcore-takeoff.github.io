@@ -1222,6 +1222,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .lg-sum { font-weight: 600; }
 .lg-block .send-row { margin-top: 12px; }
 .lg-slot { margin-top: 16px; }
+/* On the project page the block's own line above already gives the count. */
+.lg-slot .lg-panel > .lg-sum { display: none; }
 .lg-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin: 12px 0; }
 .lg-bar label { font-size: 14px; color: var(--ink-2); }
 .lg-bar select { width: auto; }
@@ -1231,8 +1233,10 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   display: grid; grid-template-columns: 2.2em 88px minmax(0, 1fr); gap: 4px 14px; align-items: start;
   padding: 12px 0; border-bottom: 1px solid var(--rule);
 }
+/* A grid row is not a list item, so the browser does not number it: each row prints its own number, which also
+   stays right when a filter hides the rows before it. */
 .lg-list li::before {
-  content: counter(list-item); font: 600 14px/1.5 var(--sans); color: var(--ink-3); text-align: end;
+  content: attr(value); font: 600 14px/1.5 var(--sans); color: var(--ink-3); text-align: end;
   font-variant-numeric: tabular-nums;
 }
 .lg-pic {
@@ -1258,6 +1262,15 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .lg-state.fixed::before { background: var(--amber-line); border-color: var(--amber); }
 .lg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
 .lg-undo { font-size: 14px; }
+/* Questions on the count: the list of the legend list, with the question in place of the reading. */
+.qc-list li.nopic { grid-template-columns: 2.2em minmax(0, 1fr); }
+.qc-q { font-weight: 600; overflow-wrap: anywhere; }
+.qc-call { margin-top: 4px; font-size: 14px; }
+.qc-form { max-width: 60ch; }
+.qc-form textarea { width: 100%; }
+.qc-pick { margin: 2px 0 6px; gap: 6px; }
+.qc-pick .check { align-items: flex-start; }
+.qc-pick input[type=radio] { margin-top: 2px; }
 .lg-fix { display: grid; gap: 6px; max-width: 46ch; margin-top: 10px; }
 .lg-fix label { font-size: 14px; font-weight: 500; }
 .lg-fix-row { display: flex; align-items: center; gap: 12px; }
@@ -1319,7 +1332,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .ck-side-body .boq-wrap { max-height: none; }
 .ck-side-body .block-review { margin: 0; }
 .ck-side-body .lg-list li { grid-template-columns: 2em 72px minmax(0, 1fr); gap: 4px 12px; }
-.ck-side-body .lg-list li.big { grid-template-columns: 2em minmax(0, 1fr); }
+.ck-side-body .lg-list li.big, .ck-side-body .qc-list li.nopic { grid-template-columns: 2em minmax(0, 1fr); }
 .ck-side-body .lg-pic { width: 72px; height: 72px; }
 @media (max-width: 760px) {
   .ck { height: auto; min-height: 100dvh; }
