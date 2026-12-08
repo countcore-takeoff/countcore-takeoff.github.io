@@ -37,6 +37,8 @@
   };
 
   const WAITING = ['received', 'counting', 'questions', 'checking'];
+  // As on the backend: a version waiting for the manual check takes no place in the takeoff queue.
+  const IN_QUEUE = ['received', 'counting', 'questions'];
 
   // Positions, as the backend reads them.
   const positionOf = (id) => cfg.positions.find((x) => x.id === id) || null;
@@ -142,8 +144,27 @@
       for (const v of o.versions) { delete v.preview; delete v.pages; }
       if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
       o.timing = timing(j);
+      // Projects from before the choice were always checked.
+      o.reviewCheck = j.reviewCheck !== false;
+      o.symbols = symbolsSummary(j);
+      delete o.symbolList;
+      delete o.symbolMarks;
       return o;
     };
+    // The legend list as the backend keeps it: the entries the PC sent, and the team's marks by key.
+    function symbolsSummary(j) {
+      if (!j.symbolList) return null;
+      const marks = Object.values(j.symbolMarks || {});
+      return { sentOn: j.symbolList.sentOn, updatedOn: j.symbolList.updatedOn, n: j.symbolList.entries.length, ok: marks.filter((m) => m.ok).length, fixed: marks.filter((m) => !m.ok).length };
+    }
+    function symbolsOf(j) {
+      const marks = j.symbolMarks || {};
+      const list = j.symbolList || { sentOn: '', updatedOn: '', entries: [] };
+      return {
+        sentOn: list.sentOn, updatedOn: list.updatedOn, canMark: j.status !== 'confirmed',
+        entries: list.entries.map((e) => Object.assign(clone(e), { mark: marks[e.key] ? { ok: !!marks[e.key].ok, fix: marks[e.key].fix || '', by: marks[e.key].by, at: marks[e.key].at } : null }))
+      };
+    }
     const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
     // The demo user's own details, and everyone else at the example company.
     const mine = () => (db.profiles || {})[user.email] || null;
@@ -182,15 +203,16 @@
     const pubShare = (s) => Object.assign(clone(s), { follow: s.v === -1, active: !s.revoked && Date.parse(s.expires) > Date.now() });
     const dateGiven = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d : todayIso());
     // As the backend's timing_: the time a project has been with the takeoff team, in seconds, in all and by
-    // stage, with the clock stopped while a released version is with the team.
+    // stage, with the clock stopped while a released version is with the team. The manual check is not timed.
     function timing(j) {
-      const ms = { wait: 0, count: 0, ask: 0, check: 0 };
+      const ms = { wait: 0, count: 0, appcheck: 0, ask: 0 };
       let stage = 'wait';
       let from = Date.parse(j.sentOn);
-      if (isNaN(from)) return { took: 0, stage: '', since: '', wait: 0, count: 0, ask: 0, check: 0 };
+      if (isNaN(from)) return { took: 0, stage: '', since: '', wait: 0, count: 0, appcheck: 0, ask: 0 };
       for (const a of j.activity || []) {
         let to = stage;
         if (a.kind === 'counting' || a.kind === 'sentback') to = 'count';
+        else if (a.kind === 'appcheck') to = 'appcheck';
         else if (a.kind === 'answers') to = stage === 'ask' && !a.left ? 'count' : stage;
         else if (a.kind === 'issue') to = stage || 'count';
         else if (a.kind === 'questions') to = 'ask';
@@ -198,14 +220,15 @@
         else if (a.kind === 'released') to = '';
         if (to === stage) continue;
         const at = Math.max(from, Date.parse(a.at) || from);
-        if (stage) ms[stage] += at - from;
+        if (stage && stage !== 'check') ms[stage] += at - from;
         stage = to;
         from = at;
       }
-      const out = { took: 0, stage, since: stage ? iso(from) : '' };
-      // The total is the app's own time; waiting for answers and for the reviewer is left out, as on the backend.
+      const out = { took: 0, stage, since: stage && stage !== 'check' ? iso(from) : '' };
+      // The total is the app's own time, its check included; waiting for answers is left out and the manual check
+      // is not measured, as on the backend.
       for (const k of Object.keys(ms)) out[k] = Math.round(ms[k] / 1000);
-      out.took = out.wait + out.count;
+      out.took = out.wait + out.count + out.appcheck;
       return out;
     }
     const measure = (j) => {
@@ -256,8 +279,8 @@
 
     // Place in the takeoff queue and the latest time the project should be ready, as the backend works them out.
     function queueFor(j) {
-      if (!WAITING.includes(j.status)) return null;
-      const list = db.jobs.filter((x) => WAITING.includes(x.status))
+      if (!IN_QUEUE.includes(j.status)) return null;
+      const list = db.jobs.filter((x) => IN_QUEUE.includes(x.status))
         .sort((a, b) => (a.sentOn < b.sentOn ? -1 : a.sentOn > b.sentOn ? 1 : a.id < b.id ? -1 : 1));
       const place = list.indexOf(j) + 1;
       const hours = cfg.queueHoursPerProject;
@@ -478,7 +501,8 @@
         const job = {
           id, project: meta.project, client: meta.client, dateGiven: given, sentBy: user.email, team: meta.team,
           sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00Z').toISOString() : '', scope: meta.scope, scopeFind,
-          specs: specsFrom ? {} : meta.specs, specsFrom, products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', keepHours, status: 'received',
+          specs: specsFrom ? {} : meta.specs, specsFrom, products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', keepHours,
+          reviewCheck: meta.reviewCheck === true, status: 'received',
           files: files.map((x) => ({ name: x.file.name, size: x.file.size, kind: x.kind })),
           versions: [], questions: [], issues: [], keepForTesting: false,
           activity: [{ at: now(), kind: 'sent', by: user.email, date: given }]
@@ -580,6 +604,52 @@
         logIt('files kept ' + h + ' hours', j.id, n ? 'V' + n : '');
         commit();
         return this.getJob(id);
+      },
+
+      // The sender or a reviewer turns the manual check on or off, except while a version waits for it.
+      async setReviewCheck(id, on) {
+        const j = find(id);
+        if (j.sentBy !== user.email && !user.reviewer) throw fail('e_refused');
+        if (j.status === 'checking' || j.status === 'confirmed') throw fail('e_state');
+        j.reviewCheck = on === true;
+        act(j, { kind: j.reviewCheck ? 'checkon' : 'checkoff', by: user.email });
+        logIt('reviewer check ' + (j.reviewCheck ? 'on' : 'off'), j.id, '');
+        commit();
+        return this.getJob(id);
+      },
+
+      async getSymbols(id) {
+        return wait(symbolsOf(find(id)));
+      },
+
+      // Confirm a reading ({ ok: true }), give the right one ({ ok: false, fix }) or take a mark back (null).
+      async markSymbols(id, marks) {
+        const j = find(id);
+        if (j.status === 'confirmed') throw fail('e_state');
+        const byKey = {};
+        for (const e of (j.symbolList || { entries: [] }).entries) byKey[e.key] = e;
+        const keys = Object.keys(marks || {});
+        if (!keys.length) throw fail('e_bad_request');
+        const store = j.symbolMarks || {};
+        let ok = 0;
+        let fixed = 0;
+        let cleared = 0;
+        for (const k of keys) {
+          const e = byKey[k];
+          const g = marks[k];
+          if (!e) throw fail('e_bad_request');
+          if (g === null) { if (store[k]) { delete store[k]; cleared++; } continue; }
+          if (g.ok === true) { store[k] = { ok: true, fix: '', by: user.email, at: now(), label: e.label }; ok++; continue; }
+          const fix = String(g.fix || '').trim();
+          if (!fix || fix.length > 300) throw fail('e_bad_request');
+          store[k] = { ok: false, fix, by: user.email, at: now(), label: e.label };
+          fixed++;
+        }
+        j.symbolMarks = store;
+        act(j, { kind: 'symbolmarks', n: ok, m: fixed, c: cleared || undefined, by: user.email });
+        logIt('legend marked', j.id, ok + ' right, ' + fixed + ' corrected');
+        commit();
+        return wait(symbolsOf(j));
       },
 
       async setKeepForTesting(id, keep) {
@@ -810,7 +880,7 @@
   // a request sent a little later answers in seconds. So a read with no answer after 30 seconds is sent once
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
-    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared'];
+    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -902,18 +972,54 @@
     };
   }
 
-  // Reads a whole file in 8 MB pieces. The backend checks who is asking on every piece.
-  async function readWhole(call, body, onProgress, type) {
-    const parts = [];
-    let start = 0;
-    let size = 0;
-    do {
-      const r = await call('readFile', Object.assign({}, body, { start }));
-      parts.push(bytesOf(r.data));
-      size = r.size;
-      start = r.end;
-      if (onProgress) onProgress(start, size);
-    } while (start < size);
+  // Reads a whole file in the backend's pieces (8 MB). The first piece comes alone: it is the one the backend logs
+  // as the download, and it shows the piece size. The rest are asked READ_AT_ONCE at a time, since each answer takes
+  // the backend some seconds to make, and are put back in order. The backend checks who is asking on every piece.
+  const READ_AT_ONCE = 4;
+  // stop, when given, is { stopped }: once set, no more pieces are asked and the read ends with e_stopped.
+  async function readWhole(call, body, onProgress, type, stop) {
+    const halted = () => !!(stop && stop.stopped);
+    const ask = (start) => {
+      if (halted()) return Promise.reject(fail('e_stopped'));
+      return call('readFile', Object.assign({}, body, { start }));
+    };
+    const first = await ask(0);
+    const size = first.size;
+    const step = first.end;
+    const parts = [bytesOf(first.data)];
+    let got = first.end;
+    if (onProgress) onProgress(got, size);
+    if (got < size) {
+      if (!(step > 0)) throw fail('e_failed');
+      const starts = [];
+      for (let at = step; at < size; at += step) starts.push(at);
+      let next = 0;
+      let failed = false;
+      const reader = async () => {
+        while (!failed && !halted() && next < starts.length) {
+          const i = next++;
+          const at = starts[i];
+          let r;
+          try {
+            r = await ask(at);
+          } catch (err) {
+            failed = true;
+            throw err;
+          }
+          const piece = bytesOf(r.data);
+          // A piece that does not start where it was asked, or holds the wrong number of bytes, spoils the file.
+          if (r.start !== at || r.end !== Math.min(at + step, size) || piece.length !== r.end - r.start) {
+            failed = true;
+            throw fail('e_failed');
+          }
+          parts[i + 1] = piece;
+          got += piece.length;
+          if (onProgress && !failed) onProgress(got, size);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, starts.length) }, reader));
+      if (halted()) throw fail('e_stopped');
+    }
     return new Blob(parts, { type: type || 'application/octet-stream' });
   }
 
@@ -1004,11 +1110,14 @@
       releaseVersion: (id) => call('releaseVersion', { id }),
       sendBack: (id, note) => call('sendBack', { id, note }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
+      setReviewCheck: (id, on) => call('setReviewCheck', { id, on: !!on }),
+      getSymbols: (id) => call('getSymbols', { id }),
+      markSymbols: (id, marks) => call('markSymbols', { id, marks }),
       setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),
       createShare: (body) => call('createShare', body),
       revokeShare: (id, shareId) => call('revokeShare', { id, shareId }),
       viewVersion: (id, v) => call('viewVersion', { id, v }),
-      readBlob: (where, onProgress) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : ''),
+      readBlob: (where, onProgress, stop) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : '', stop),
       serviceStatus: () => call('serviceStatus'),
       staffDirectory: () => call('staffDirectory'),
       listPeople: () => call('listPeople', { filter: 'all' }),
@@ -1029,7 +1138,7 @@
       listShared: () => call('listShared'),
       acceptShare: (shareId) => call('acceptShare', { shareId }),
       viewShared: (shareId) => call('viewVersion', { shareId }),
-      readShared: (where, onProgress) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : ''),
+      readShared: (where, onProgress, stop) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : '', stop),
       reportError: (body) => quietReport(user, body),
       reset() {}
     };

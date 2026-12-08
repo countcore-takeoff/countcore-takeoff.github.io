@@ -411,24 +411,75 @@
       trayRemove(line);
     }
   });
-  async function download(name, fetchBlob) {
-    // Tied to the session that asked for it: a file that arrives after sign-out is dropped, not saved.
+  // Downloads in the tray, by what each one fetches. A second click on a file that is already coming does not
+  // fetch it twice: the keyboard goes to the Stop button on its line.
+  const fetching = new Map();
+  // A browser lets a page save a file by itself only just after a click and quietly blocks the rest, so a file
+  // that arrives later waits in the tray with a Save button: the person's click on it saves the file.
+  const mayAutoSave = () => !!(navigator.userActivation && navigator.userActivation.isActive);
+  // One line in the tray for a download: work(progress, stop) fetches and returns { blob, name } to save. Stop
+  // drops the line and asks for no more pieces. Tied to the session that asked for it: a file that arrives after
+  // sign-out is dropped, not saved.
+  function trayJob(key, name, total, work) {
+    const busy = fetching.get(key);
+    if (busy) {
+      const stopBtn = busy.querySelector('button');
+      if (stopBtn) stopBtn.focus();
+      say(t('dl_already', { name }));
+      return;
+    }
     const mine = api;
-    const line = el('p', { class: 'tray-line' }, tn('downloading', { name, a: '0 B', b: '' }));
+    const stop = { stopped: false };
+    const text = el('span', null, tn('downloading', { name, a: '0 B', b: total ? fmtSize(total) : '' }));
+    const line = el('p', { class: 'tray-line' }, text, ' ',
+      el('button', { type: 'button', class: 'link', text: t('dl_stop'), 'aria-label': t('dl_stop_of', { name }), onclick: () => {
+        stop.stopped = true;
+        fetching.delete(key);
+        trayRemove(line);
+      } }));
+    fetching.set(key, line);
     tray.append(line);
     tray.hidden = false;
-    try {
-      const blob = await fetchBlob((a, b) => line.replaceChildren(...tn('downloading', { name, a: fmtSize(a), b: fmtSize(b) })));
-      if (api === mine) saveBlob(blob, isDemo() ? name + ' (demo).txt' : name);
-      line.remove();
-    } catch (err) {
-      if (api !== mine) { line.remove(); return; }
-      line.replaceChildren(el('span', { text: errText(err) }), ' ',
-        el('button', { type: 'button', class: 'link', text: t('remove'), onclick: () => trayRemove(line) }));
-      line.classList.add('tray-error');
-    } finally {
-      if (!tray.children.length) tray.hidden = true;
-    }
+    const progress = (a, b) => text.replaceChildren(...tn('downloading', { name, a: fmtSize(a), b: fmtSize(b) }));
+    (async () => {
+      try {
+        const out = await work(progress, stop);
+        if (stop.stopped || api !== mine) return;
+        fetching.delete(key);
+        if (mayAutoSave()) {
+          saveBlob(out.blob, out.name);
+          trayRemove(line);
+          return;
+        }
+        const keyHad = line.contains(document.activeElement);
+        const saveBtn = el('button', { type: 'button', class: 'link', text: t('dl_save'), 'aria-label': t('dl_save_of', { name }), onclick: () => {
+          saveBlob(out.blob, out.name);
+          trayRemove(line);
+        } });
+        line.replaceChildren(el('span', null, tn('dl_ready', { name, size: fmtSize(out.blob.size) })), ' ', saveBtn, ' ',
+          el('button', { type: 'button', class: 'link', text: t('remove'), 'aria-label': t('remove_file', { name }), onclick: () => trayRemove(line) }));
+        line.classList.add('tray-ready');
+        if (keyHad) saveBtn.focus();
+      } catch (err) {
+        if (stop.stopped || api !== mine) {
+          if (line.isConnected) trayRemove(line);
+          return;
+        }
+        fetching.delete(key);
+        line.replaceChildren(el('span', { text: errText(err) }), ' ',
+          el('button', { type: 'button', class: 'link', text: t('remove'), onclick: () => trayRemove(line) }));
+        line.classList.add('tray-error');
+      } finally {
+        if (fetching.get(key) === line && !line.isConnected) fetching.delete(key);
+        if (!tray.children.length) tray.hidden = true;
+      }
+    })();
+  }
+  // A file fetcher can carry its own key (project, version, part and name); otherwise its name is the key.
+  const fetcher = (key, fn) => Object.assign(fn, { key });
+  function download(name, fetchBlob) {
+    trayJob('file|' + (fetchBlob.key || name), name, 0, async (progress, stop) =>
+      ({ blob: await fetchBlob(progress, stop), name: isDemo() ? name + ' (demo).txt' : name }));
   }
   // A note in the corner panel for something that finished while the person was on another page. It stays until
   // they close it.
@@ -486,20 +537,98 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkNewer(); });
   // A file name that downloads the file. file-link keeps the name on paper, where other buttons are left out.
   const dlButton = (label, name, fetchBlob, cls) => el('button', { type: 'button', class: cls || 'link file-link', dir: 'auto', onclick: () => download(name, fetchBlob) }, label);
-  // Download all: every file still on the site, one after the other, each with its own line in the tray.
-  function allButton(files, fetchFor, cls) {
+  // Download all: every file still on the site, fetched one after the other and saved as one zip, so the version
+  // can be checked on the person's own computer. One line in the tray shows how far it has got.
+  function allButton(files, fetchFor, cls, zipName) {
     const size = files.reduce((s, f) => s + (f.size || 0), 0);
-    const btn = el('button', { type: 'button', class: cls, onclick: async () => {
-      const mine = api;
-      btn.disabled = true;
-      try {
-        for (const f of files) {
-          if (api !== mine) break;
-          await download(f.name, fetchFor(f));
-        }
-      } finally { btn.disabled = false; }
-    } }, el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(size) })));
+    const btn = el('button', { type: 'button', class: cls, onclick: () => zipDownload(btn, files, fetchFor, zipName) },
+      el('span', null, t('v_zip'), ' ', el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(size) })));
     return btn;
+  }
+  // A name the computer can save: no characters a file name cannot hold.
+  const fileSafe = (s) => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  function zipDownload(btn, files, fetchFor, zipName) {
+    const name = (fileSafe(zipName) || 'files') + '.zip';
+    const total = files.reduce((s, f) => s + (f.size || 0), 0);
+    trayJob('zip|' + zipName, name, total, async (progress, stop) => {
+      if (total > ZIP_MAX) throw Object.assign(new Error('e_zip_big'), { key: 'e_zip_big' });
+      const got = [];
+      let done = 0;
+      for (const f of files) {
+        if (stop.stopped) throw Object.assign(new Error('e_stopped'), { key: 'e_stopped' });
+        const blob = await fetchFor(f)((a) => progress(done + a, total), stop);
+        done += f.size || blob.size;
+        // In the demo each file is a short note, so it is named as one inside the zip too.
+        got.push({ name: isDemo() ? f.name + ' (demo).txt' : f.name, blob });
+      }
+      return { blob: await zipBlob(got), name: isDemo() ? name.slice(0, -4) + ' (demo).zip' : name };
+    });
+  }
+  // A zip of the given files, each stored as it is: drawings, PDFs and workbooks are already compressed, so
+  // packing them again would only take time. Names are marked as UTF-8 so Arabic names keep their letters. The
+  // plain zip format stops at 4 GB; past that the files are downloaded one at a time.
+  const ZIP_MAX = 0xfffffffe;
+  const CRC_TABLE = (() => {
+    const tb = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      tb[n] = c >>> 0;
+    }
+    return tb;
+  })();
+  // The checksum is read in slices, so a large drawing set is never held twice in memory.
+  async function crcOf(blob) {
+    let c = 0xffffffff;
+    const SLICE = 8 * 1024 * 1024;
+    for (let at = 0; at < blob.size; at += SLICE) {
+      const bytes = new Uint8Array(await blob.slice(at, at + SLICE).arrayBuffer());
+      for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  // A zip record of the given length, starting with its signature.
+  function head32(sig, len) {
+    const d = new DataView(new ArrayBuffer(len));
+    d.setUint32(0, sig, true);
+    return d;
+  }
+  async function zipBlob(entries) {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const parts = [];
+    const central = [];
+    const used = new Set();
+    let offset = 0;
+    for (const e of entries) {
+      // A name used twice gets a number, and no name can make a folder or climb out of one.
+      const plain = String(e.name).replace(/[\\/]+/g, '_').replace(/^\.+/, '_') || 'file';
+      let base = plain;
+      for (let k = 2; used.has(base.toLowerCase()); k++) base = plain.replace(/(\.[^.]*)?$/, ' (' + k + ')$1');
+      used.add(base.toLowerCase());
+      const nameBytes = enc.encode(base);
+      const size = e.blob.size;
+      const crc = await crcOf(e.blob);
+      const local = head32(0x04034b50, 30);
+      [[4, 20], [6, 0x0800], [8, 0], [10, time], [12, date], [26, nameBytes.length], [28, 0]].forEach(([at, v]) => local.setUint16(at, v, true));
+      [[14, crc], [18, size], [22, size]].forEach(([at, v]) => local.setUint32(at, v, true));
+      parts.push(local, nameBytes, e.blob);
+      const cen = head32(0x02014b50, 46);
+      [[4, 20], [6, 20], [8, 0x0800], [10, 0], [12, time], [14, date], [28, nameBytes.length]].forEach(([at, v]) => cen.setUint16(at, v, true));
+      [[16, crc], [20, size], [24, size], [42, offset]].forEach(([at, v]) => cen.setUint32(at, v, true));
+      central.push(cen, nameBytes);
+      offset += 30 + nameBytes.length + size;
+      if (offset > ZIP_MAX) throw Object.assign(new Error('e_zip_big'), { key: 'e_zip_big' });
+    }
+    const cenSize = central.reduce((s, p) => s + p.byteLength, 0);
+    const end = head32(0x06054b50, 22);
+    end.setUint16(8, entries.length, true);
+    end.setUint16(10, entries.length, true);
+    end.setUint32(12, cenSize, true);
+    end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end], { type: 'application/zip' });
   }
   // One file of a version: a button that downloads it, or its name and a note once it has left the site.
   const fileRow = (f, fetchBlob) => el('li', null,
@@ -614,6 +743,7 @@
     recState.q = '';
     peopleState.f = 'pending';
     viewerTab = 'boq';
+    fetching.clear();
     tray.replaceChildren();
     tray.hidden = true;
     service = null;
@@ -1484,11 +1614,11 @@
 
   // ---------- time taken
 
-  // A project's time, from the backend, by stage. The total is the app's own time: waiting for the takeoff PC and
-  // counting. Waiting for answers and for the reviewer is people's time, kept by stage but left out of the total,
-  // which stands still while they run. A backend from before the timing sends none, and then the time runs from
-  // sending to the latest release, with no stages.
-  const APP_STAGES = ['wait', 'count'];
+  // A project's time, from the backend, by stage. The total is the app's own time: waiting for the takeoff PC,
+  // counting and the app's check of its own work. Waiting for answers and the manual check are people's time,
+  // kept by stage but left out of the total, which stands still while they run. A backend from before the timing
+  // sends none, and then the time runs from sending to the latest release, with no stages.
+  const APP_STAGES = ['wait', 'count', 'appcheck'];
   function timingOf(j) {
     if (j.timing) return j.timing;
     const sent = Date.parse(j.sentOn);
@@ -1496,7 +1626,7 @@
     const released = (j.status === 'ready' || j.status === 'confirmed') && Date.parse(j.releasedOn);
     if (released) return { took: Math.max(0, Math.round((released - sent) / 1000)), stage: '', since: '' };
     const stage = { received: 'wait', counting: 'count', questions: 'ask', checking: 'check' }[j.status] || '';
-    return { took: 0, stage, since: stage ? j.sentOn : '' };
+    return { took: 0, stage, since: stage && stage !== 'check' ? j.sentOn : '' };
   }
   // Hours, minutes and seconds, the hours running on past a day, as on a stopwatch.
   function clockText(secs) {
@@ -1518,7 +1648,7 @@
   // the same way, and a clock that runs only while the app has the project.
   function appTime(tm) {
     const staged = tm.wait !== undefined;
-    return { took: staged ? (tm.wait || 0) + (tm.count || 0) : tm.took, since: APP_STAGES.includes(tm.stage) ? tm.since : '' };
+    return { took: staged ? APP_STAGES.reduce((sum, k) => sum + (tm[k] || 0), 0) : tm.took, since: APP_STAGES.includes(tm.stage) ? tm.since : '' };
   }
   function totalNote(tm) {
     return t(!tm.stage ? 'tm_total' : APP_STAGES.includes(tm.stage) ? 'tm_so_far' : 'tm_paused_' + tm.stage);
@@ -1529,7 +1659,8 @@
     const total = appTime(tm);
     return [clock(total.took, total.since), el('span', { class: 'sub', text: totalNote(tm) })];
   }
-  // The project page: the total, the app's stages that make it up, and apart from them the time with people.
+  // The project page: the total, the app's stages that make it up, and apart from them the time spent waiting for
+  // answers. The manual check has no clock: the total only says it is paused for it.
   function timeBlock(j) {
     const tm = timingOf(j);
     if (!tm) return null;
@@ -1537,7 +1668,7 @@
     const shown = (keys) => keys.filter((k) => tm[k] || tm.stage === k);
     const list = (keys) => el('ul', { class: 'tm-stages' }, keys.map((k) => el('li', { class: tm.stage === k ? 'now' : null },
       el('span', { class: 'tm-stage', text: t('tm_' + k) }), clock(tm[k] || 0, tm.stage === k ? tm.since : ''))));
-    const app = shown(APP_STAGES), people = shown(['ask', 'check']);
+    const app = shown(APP_STAGES), people = shown(['ask']);
     return el('div', { class: 'tm' },
       el('span', { class: 'tm-total' }, clock(total.took, total.since), ' ', el('span', { class: 'muted', text: totalNote(tm) })),
       app.length ? list(app) : null,
@@ -1551,7 +1682,9 @@
   function newDraft() {
     return {
       step: 0, reached: 0, team: [], outside: [], project: '', client: '', date: today(), due: '',
-      drawings: [], docs: [], legend: '', rfp: '', scope: [], scopeFind: '', specs: {}, specsFrom: '', products: {}, notes: '', keepHours: 24
+      drawings: [], docs: [], legend: '', rfp: '', scope: [], scopeFind: '', specs: {}, specsFrom: '', products: {}, notes: '', keepHours: 24,
+      // Off unless the sender asks: each version then reaches the team as soon as the takeoff PC sends it.
+      reviewCheck: false
     };
   }
   // The systems a draft covers: the ones ticked, or every system when the sender left them to the takeoff team.
@@ -1660,7 +1793,7 @@
       }
       const meta = {
         project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: scope.slice(), team: d.team.slice(),
-        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp, keepHours: keptHours(d),
+        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp, keepHours: keptHours(d), reviewCheck: !!d.reviewCheck,
         scopeFind: findAll ? 'all' : '', specsFrom: fromDocs ? 'documents' : ''
       };
       const files = d.drawings.map((file) => ({ file, kind: 'drawing' })).concat(d.docs.map((file) => ({ file, kind: 'document' })));
@@ -2060,6 +2193,13 @@
         r.addEventListener('change', () => { d.keepHours = h; });
         return el('label', { class: 'check' }, r, el('span', { text: t('np_keep_' + h) }));
       }));
+    // A reviewer's check before each version reaches the team. Off by default: the team can check the version
+    // themselves on the site or in the zip.
+    const checkBox = el('input', { type: 'checkbox', id: 'np-check', checked: !!d.reviewCheck, 'aria-describedby': 'np-check-hint' });
+    checkBox.addEventListener('change', () => { d.reviewCheck = checkBox.checked; });
+    const checkAsk = el('div', { class: 'ask np-check' },
+      el('label', { class: 'check' }, checkBox, el('span', { text: t('np_check') })),
+      el('p', { class: 'hint', id: 'np-check-hint', text: t('np_check_hint') }));
     body.replaceChildren(
       el('h2', { text: t('np_scope_h') }),
       el('fieldset', { class: 'scope' },
@@ -2073,7 +2213,8 @@
       el('section', { class: 'np-part products-pick' }, prodSlot),
       field('f-notes', t('f_notes'), notes, t('f_notes_hint')),
       keepAsk,
-      el('p', { class: 'hint', id: 'np-keep-hint', text: t('np_keep_hint') }));
+      el('p', { class: 'hint', id: 'np-keep-hint', text: t('np_keep_hint') }),
+      checkAsk);
     syncScope();
     drawSpecs();
     drawProducts();
@@ -2160,11 +2301,12 @@
       if (firstNote) { flash = firstNote; firstNote = null; }
       mount(shell('projects',
         backLink(),
-        titleBlock(j),
+        titleBlock(j, drawJob),
         j.access === 'position' ? el('p', { class: 'pos-line pos-note' }, t('pos_reach')) : null,
         track(j),
         queueLine(j),
         questionsBlock(j, drawJob),
+        legendBlock(j),
         versionsBlock(j, drawJob),
         reviewerBlock(j, drawJob),
         j.status === 'ready' ? receiptBlock(j, drawJob) : null,
@@ -2215,11 +2357,11 @@
         withNote ? el('p', { class: 'muted files-gone', text: t('files_on_pc', { date: fmtTime(j.inputGone) }) }) : null);
     }
     return el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
-      dlButton(f.name, f.name, (p) => api.readBlob({ id: j.id, part: 'input', name: f.name }, p)),
+      dlButton(f.name, f.name, fetcher(j.id + '|input|' + f.name, (p, s) => api.readBlob({ id: j.id, part: 'input', name: f.name }, p, s))),
       el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))));
   }
 
-  function titleBlock(j) {
+  function titleBlock(j, redraw) {
     const cell = (label, value, cls) => el('div', { class: 'tb-cell ' + (cls || '') },
       el('span', { class: 'tb-label', text: label }),
       el('span', { class: 'tb-value' }, value || el('span', { class: 'muted', text: t('none') })));
@@ -2242,12 +2384,31 @@
         cell(t('tb_scope'), j.scopeFind === 'all' ? t('tb_scope_find') : listJoin(j.scope.map(L.scope)), 'tb-wide'),
         cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),
         cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
+        cell(t('tb_check'), checkCell(j, redraw), 'tb-wide'),
         cell(t('tb_team'), list(j.team), 'tb-wide'),
         cell(t('tb_specs'), j.specsFrom === 'documents' ? t('tb_specs_docs') : specsText(j.specs), 'tb-wide'),
         cell(t('tb_products'), productsText(j), 'tb-full'),
         cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
         cell(t('tb_files'), fileLinks(j, drawings, true), 'tb-full'),
         cell(t('tb_docs'), fileLinks(j, docs, !drawings.length), 'tb-full')));
+  }
+
+  // Whether a reviewer checks each version before the team gets it, with a switch for the sender, a reviewer or a
+  // manager or director, except while a version waits for the check or once the project is confirmed.
+  function checkCell(j, redraw) {
+    const on = j.reviewCheck !== false;
+    const text = el('span', { text: t(on ? 'tb_check_on' : 'tb_check_off') });
+    const may = (j.sentBy === user.email || user.reviewer || j.access === 'position') && j.status !== 'checking' && j.status !== 'confirmed';
+    if (!may || !redraw) return text;
+    const msg = el('div');
+    const btn = el('button', { type: 'button', class: 'link tb-switch', text: t(on ? 'tb_check_stop' : 'tb_check_start'), onclick: async () => {
+      btn.disabled = true;
+      try {
+        redraw(await api.setReviewCheck(j.id, !on));
+        say(t(on ? 'tb_check_off' : 'tb_check_on'));
+      } catch (err) { btn.disabled = false; msg.replaceChildren(errorBox(err)); }
+    } });
+    return el('div', { class: 'tb-check' }, text, ' ', btn, msg);
   }
 
   function specsText(specs) {
@@ -2263,11 +2424,39 @@
   }
 
   function track(j) {
-    const steps = ['tr_received', 'tr_counting', 'tr_checking', 'tr_ready', 'tr_confirmed', 'tr_deleted'];
-    const at = { received: 0, counting: 1, questions: 1, checking: 2, ready: 3, confirmed: 4 }[j.status] || 0;
+    // The order the work runs in: received, counting, the app's check of its own work, ready, the manual check when
+    // one was asked for, changes if necessary, confirmed and the files deleted. Once a version is out, the project
+    // sits at changes: the team reports an issue or confirms, and a version being made again is a change.
+    const acts = j.activity || [];
+    // The first version out: ready from the app, or released when an older record has no ready line.
+    const firstReady = acts.findIndex((a) => a.kind === 'ready' || a.kind === 'released');
+    const again = firstReady >= 0 && ['received', 'counting', 'questions'].includes(j.status);
+    const stage = j.timing ? j.timing.stage : '';
+    const now = j.status === 'confirmed' ? 'tr_confirmed'
+      : j.status === 'checking' ? 'tr_manual'
+      : j.status === 'ready' || again ? 'tr_changes'
+      : stage === 'appcheck' ? 'tr_appcheck'
+      : j.status === 'received' ? 'tr_received' : 'tr_counting';
+    const steps = ['tr_received', 'tr_counting', 'tr_appcheck', 'tr_ready', 'tr_manual', 'tr_changes', 'tr_confirmed', 'tr_deleted'];
+    const at = steps.indexOf(now);
+    // The two steps that do not always happen: passed without happening, or still to come only if needed.
+    const happened = {
+      tr_manual: j.status === 'checking' || acts.some((a) => a.kind === 'released' && a.by && !a.auto),
+      tr_changes: firstReady >= 0 && acts.slice(firstReady).some((a) => a.kind === 'sentback' || a.kind === 'issue')
+    };
+    const sub = (s, i) => {
+      if (i === at) {
+        if (j.status === 'questions') return el('span', { class: 'track-flag', text: t('tr_flag') });
+        if (s === 'tr_changes') return el('span', { class: 'track-flag', text: again ? t('tr_flag_next', { n: j.versions.length + 1 }) : t('tr_flag_ready') });
+        return null;
+      }
+      if (!(s in happened) || happened[s]) return null;
+      if (i < at) return el('span', { class: 'track-sub', text: t(s === 'tr_manual' ? 'tr_not_asked' : 'tr_none') });
+      return s === 'tr_manual' && j.reviewCheck !== false ? null : el('span', { class: 'track-sub', text: t(s === 'tr_manual' ? 'tr_if_asked' : 'tr_if_needed') });
+    };
     return el('ol', { class: 'track', 'aria-label': t('tr_label') }, steps.map((s, i) => el('li', {
-      class: i < at ? 'past' : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null
-    }, el('span', { text: t(s) }), i === 1 && j.status === 'questions' ? el('span', { class: 'track-flag', text: t('tr_flag') }) : null)));
+      class: i < at ? (s in happened && !happened[s] ? 'past skip' : 'past') : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null
+    }, el('span', { text: t(s) }), sub(s, i))));
   }
 
   // Place in the takeoff queue while the project waits, and the latest time it should be ready. It is only an
@@ -2314,7 +2503,7 @@
   function versionsBlock(j, redraw) {
     const visible = j.versions;
     const contents = (v) => [v.lines ? L.count('lines', v.lines) : null, v.pageCount && !v.filesGoneOn ? L.count('pages', v.pageCount) : null].filter(Boolean);
-    const fetchFor = (v) => (f) => (p) => api.readBlob({ id: j.id, v: v.v, part: 'file', name: f.name }, p);
+    const fetchFor = (v) => (f) => fetcher(j.id + '|' + v.v + '|file|' + f.name, (p, s) => api.readBlob({ id: j.id, v: v.v, part: 'file', name: f.name }, p, s));
     const left = (v) => v.files.filter((f) => !f.gone);
     const unreleased = (v) => !!user.reviewer && j.status === 'checking' && v.v === j.versions.length;
     const body = visible.length
@@ -2331,8 +2520,8 @@
               unreleased(v) ? null : keptLine(j, v, redraw)),
             el('td', { 'data-label': t('v_note') }, v.note ? el('bdi', { text: v.note }) : ''),
             el('td', { class: 'v-actions' },
-              el('a', { class: 'btn btn-small', href: '#/job/' + j.id + '/v/' + v.v, text: unreleased(v) ? t('rv_view', { n: v.v }) : t('v_view') }),
-              left(v).length > 1 ? allButton(left(v), fetchFor(v), 'btn btn-quiet btn-small') : null)))))
+              el('a', { class: 'btn btn-small', href: '#/job/' + j.id + '/v/' + v.v + (unreleased(v) ? '/check' : ''), text: unreleased(v) ? t('rv_view', { n: v.v }) : t('v_view') }),
+              left(v).length > 1 ? allButton(left(v), fetchFor(v), 'btn btn-quiet btn-small', j.project + ' V' + v.v) : null)))))
       : el('p', { class: 'empty', text: j.status === 'checking' ? t('v_checking') : t('v_none') });
     return el('section', { class: 'block', 'aria-labelledby': 'v-h' },
       el('h2', { id: 'v-h', text: t('versions') }),
@@ -2695,7 +2884,7 @@
     return sec;
   }
 
-  function reviewerBlock(j, redraw) {
+  function reviewerBlock(j, redraw, inCheck) {
     if (!user.reviewer) return null;
     const msg = el('div');
     const keep = el('input', { type: 'checkbox', id: 'keep', onchange: async () => {
@@ -2716,7 +2905,7 @@
       note.addEventListener('input', sized);
       requestAnimationFrame(sized);
       parts.push(el('p', null, tn('rv_wait', { n })),
-        el('p', null, el('a', { href: '#/job/' + j.id + '/v/' + n, text: t('rv_view', { n }) })),
+        inCheck ? null : el('p', null, el('a', { href: '#/job/' + j.id + '/v/' + n + '/check', text: t('rv_view', { n }) })),
         el('div', { class: 'send-row' },
           el('button', { class: 'btn', type: 'button', text: t('rv_release', { n }), onclick: async () => {
             try { redraw(await api.releaseVersion(j.id)); say(t('rv_released')); } catch (err) { msg.replaceChildren(errorBox(err)); }
@@ -2744,7 +2933,10 @@
     if (!a.kind) return [el('bdi', { text: a.text || '' })];
     // A send-back note keeps its paragraphs, on lines of its own under the entry.
     const note = a.kind === 'sentback' && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
-    const out = tn('a_' + a.kind, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, note, hours: a.hours });
+    // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
+    // of their own.
+    const key = a.kind === 'released' && a.auto ? 'a_released_auto' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c' : 'a_' + a.kind;
+    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, m: a.m, c: a.c, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
@@ -2754,6 +2946,175 @@
       el('h2', { id: 'a-h', text: t('activity') }),
       el('ul', { class: 'log' }, j.activity.slice().reverse().map((a) => el('li', null,
         el('span', { class: 'log-at', text: fmtTime(a.at) }), el('span', null, activityText(a))))));
+  }
+
+  // ---------- legend list ----------
+
+  // The symbols the takeoff read from the legend and the drawings, each with its picture, its reading, its system
+  // and how many were counted. Anyone on the project confirms a reading or gives the right one; a correction
+  // reaches the takeoff PC with the project while the counting goes on. The panel loads the list itself, and
+  // changed(list) hears each mark saved.
+  let legendShow = 'all';
+  let legendSeq = 0;
+  const LEGEND_PIC = /^data:image\/(png|jpeg|webp|svg\+xml);base64,/;
+  function legendCounts(entries) {
+    const ok = entries.filter((e) => e.mark && e.mark.ok).length;
+    const fixed = entries.filter((e) => e.mark && !e.mark.ok).length;
+    return { n: entries.length, ok, fixed, left: Math.max(0, entries.length - ok - fixed) };
+  }
+  const legendSum = (c) => tn('lg_sum', { n: c.n, ok: c.ok, fixed: c.fixed, left: c.left });
+  const legendIcon = () => viewIcon('legend');
+
+  function legendPanel(id, changed) {
+    const uid = 'lg' + (++legendSeq);
+    const box = el('div', { class: 'lg-panel' }, el('p', { class: 'muted', text: t('loading') }));
+    const msg = el('div', { class: 'lg-msg' });
+    const mine = api;
+    let data = null;
+    let editing = '';
+    (async () => {
+      try { data = await mine.getSymbols(id); } catch (err) { if (api === mine) box.replaceChildren(errorBox(err)); return; }
+      if (api === mine) draw();
+    })();
+    const shownOf = () => data.entries.filter((e) => legendShow === 'all'
+      || (legendShow === 'left' ? !e.mark : legendShow === 'ok' ? e.mark && e.mark.ok : e.mark && !e.mark.ok));
+
+    function draw(focusKey) {
+      if (!data.entries.length) { box.replaceChildren(el('p', { class: 'empty', text: t('lg_empty') })); return; }
+      const c = legendCounts(data.entries);
+      const sel = el('select', { id: uid + '-show' }, [['all', c.n], ['left', c.left], ['ok', c.ok], ['fixed', c.fixed]]
+        .map(([k, n]) => el('option', { value: k, selected: legendShow === k, text: t('lg_show_' + k, { n }) })));
+      sel.addEventListener('change', () => { legendShow = sel.value; editing = ''; draw(); });
+      const shown = shownOf();
+      box.replaceChildren(
+        el('p', { class: 'lg-sum' }, legendSum(c)),
+        el('p', { class: 'hint lg-intro', text: t(data.canMark ? 'lg_intro' : 'lg_closed') }),
+        el('div', { class: 'lg-bar' },
+          el('label', { for: uid + '-show', text: t('lg_show') }), sel,
+          data.updatedOn ? el('span', { class: 'muted lg-when', text: t('lg_updated', { when: fmtTime(data.updatedOn) }) }) : null),
+        msg,
+        shown.length ? el('ol', { class: 'lg-list' }, shown.map((e) => row(e, data.entries.indexOf(e))))
+          : el('p', { class: 'empty', text: t('lg_none_shown') }));
+      if (focusKey) {
+        const li = [...box.querySelectorAll('li[data-key]')].find((n) => n.dataset.key === focusKey);
+        if (li) land(li.querySelector('form.lg-fix input') || li.querySelector('.lg-acts button') || li);
+      }
+    }
+
+    function row(e, idx) {
+      const m = e.mark;
+      const name = e.label;
+      const pic = LEGEND_PIC.test(e.pic || '')
+        ? el('button', { type: 'button', class: 'lg-pic', 'aria-pressed': 'false', title: t('lg_bigger'), 'aria-label': t('lg_bigger_of', { name }),
+          onclick: (ev) => {
+            const b = ev.currentTarget;
+            const big = b.closest('li').classList.toggle('big');
+            b.setAttribute('aria-pressed', String(big));
+            b.title = t(big ? 'lg_smaller' : 'lg_bigger');
+          } }, el('img', { src: e.pic, alt: '' }))
+        : el('span', { class: 'lg-pic lg-nopic', text: t('lg_no_pic') });
+      const counted = e.count == null ? t('lg_not_counted') : t('lg_counted', { n: Number(e.count).toLocaleString(L.locale()) });
+      const state = !m ? el('p', { class: 'lg-state', text: t('lg_none') })
+        : m.ok ? el('p', { class: 'lg-state ok' }, tn('lg_ok_by', { by: ltr(shortName(m.by)) }))
+          : el('p', { class: 'lg-state fixed' }, tn('lg_fixed_by', { by: ltr(shortName(m.by)), fix: m.fix }));
+      const acts = data.canMark ? el('div', { class: 'lg-acts' },
+        m && m.ok ? null : el('button', { type: 'button', class: 'btn btn-small', 'aria-label': t('lg_right_of', { name }), text: t('lg_right'), onclick: () => save(e.key, { ok: true }) }),
+        el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-expanded': editing === e.key ? 'true' : 'false', 'aria-label': t('lg_fix_of', { name }), text: t('lg_fix'),
+          onclick: () => { editing = editing === e.key ? '' : e.key; msg.replaceChildren(); draw(e.key); } }),
+        m ? el('button', { type: 'button', class: 'link lg-undo', 'aria-label': t('lg_undo_of', { name }), text: t('lg_undo'), onclick: () => save(e.key, null) }) : null) : null;
+      return el('li', { value: String(idx + 1), 'data-key': e.key, class: m ? (m.ok ? 'is-ok' : 'is-fixed') : null },
+        pic,
+        el('div', { class: 'lg-body' },
+          el('p', { class: 'lg-reading' }, el('bdi', { text: name })),
+          el('p', { class: 'lg-meta' }, e.system ? el('bdi', { text: e.system }) : null, e.system ? ', ' : null, counted),
+          e.note ? el('p', { class: 'lg-note' }, el('bdi', { text: e.note })) : null,
+          state,
+          acts,
+          editing === e.key && data.canMark ? fixForm(e, idx) : null));
+    }
+
+    function fixForm(e, idx) {
+      const fid = uid + '-fix-' + idx;
+      const input = el('input', { id: fid, type: 'text', dir: 'auto', maxlength: '300', autocomplete: 'off', value: e.mark && !e.mark.ok ? e.mark.fix : '' });
+      const form = el('form', { class: 'lg-fix', novalidate: true, onsubmit: (ev) => {
+        ev.preventDefault();
+        const v = input.value.trim();
+        if (!v) {
+          const errs = errorBox(new Error(t('lg_fix_empty')));
+          msg.replaceChildren(errs);
+          flagFields(form, [input], errs);
+          return;
+        }
+        save(e.key, { ok: false, fix: v });
+      } },
+        el('label', { for: fid, text: t('lg_fix_label') }),
+        input,
+        el('div', { class: 'lg-fix-row' },
+          el('button', { type: 'submit', class: 'btn btn-small', text: t('lg_save') }),
+          el('button', { type: 'button', class: 'link', text: t('lg_cancel'), onclick: () => { editing = ''; msg.replaceChildren(); draw(e.key); } })));
+      return form;
+    }
+
+    async function save(key, value) {
+      msg.replaceChildren();
+      const order = shownOf().map((x) => x.key);
+      const at = order.indexOf(key);
+      let next;
+      try { next = await mine.markSymbols(id, { [key]: value }); } catch (err) { if (api === mine) msg.replaceChildren(errorBox(err)); return; }
+      if (api !== mine) return;
+      data = next;
+      editing = '';
+      // The keyboard goes on down the list after a confirmation, and stays on the symbol after a correction or an
+      // undo, or moves on when the symbol has left the list shown.
+      const after = shownOf().map((x) => x.key);
+      const rest = order.slice(at + 1).filter((k) => after.includes(k));
+      const here = after.includes(key) ? key : '';
+      draw(value && value.ok ? rest[0] || here || after[0] : here || rest[0] || after[0]);
+      say(t(value === null ? 'lg_undone' : value.ok ? 'lg_confirmed' : 'lg_corrected'));
+      if (changed) changed(data);
+    }
+    return box;
+  }
+
+  // The legend list on its own, over the page, for the viewer: the icon in the version's heading opens it.
+  function openLegend(j, changed) {
+    const head = el('h2', { id: 'lg-dlg-h' }, t('lg_title'), ' ', el('bdi', { class: 'muted', text: j.project }));
+    const close = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('lg_close'), onclick: () => dlg.close() });
+    const dlg = el('dialog', { class: 'lg-dialog', 'aria-labelledby': 'lg-dlg-h' },
+      el('div', { class: 'lg-dlg-head' }, head, close),
+      legendPanel(j.id, changed));
+    const from = document.activeElement;
+    dlg.addEventListener('close', () => { dlg.remove(); if (from && from.isConnected) from.focus(); });
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  // The project page: how far the team got with the legend list, and the list itself under a button.
+  let legendOpenFor = '';
+  function legendBlock(j) {
+    const sm = j.symbols;
+    if (!sm) return null;
+    const summary = el('p', { class: 'lg-sum' });
+    const paint = (c) => summary.replaceChildren(...legendSum(c));
+    paint({ n: sm.n, ok: sm.ok || 0, fixed: sm.fixed || 0, left: Math.max(0, sm.n - (sm.ok || 0) - (sm.fixed || 0)) });
+    const slot = el('div', { id: 'lg-slot', class: 'lg-slot' });
+    const label = el('span');
+    const btn = el('button', { type: 'button', class: 'btn btn-quiet lg-open', 'aria-controls': 'lg-slot' }, legendIcon(), label);
+    const set = (open) => {
+      legendOpenFor = open ? j.id : '';
+      slot.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      label.textContent = t(open ? 'lg_hide' : 'lg_open');
+      if (open && !slot.firstChild) slot.append(legendPanel(j.id, (data) => paint(legendCounts(data.entries))));
+    };
+    btn.addEventListener('click', () => set(slot.hidden));
+    set(legendOpenFor === j.id);
+    return el('section', { class: 'block lg-block', 'aria-labelledby': 'lg-h' },
+      el('h2', { id: 'lg-h', text: t('lg_title') }),
+      summary,
+      el('p', { class: 'hint', text: t('lg_why') }),
+      el('p', { class: 'send-row' }, btn),
+      slot);
   }
 
   // ---------- viewer: BOQ and completed drawings ----------
@@ -2779,9 +3140,11 @@
       project: job.project,
       id: job.id,
       back: el('a', { href: '#/job/' + id, text: t('vw_back') }),
+      job,
+      check: '#/job/' + id + '/v/' + v + '/check',
       data,
       page: (name) => api.readBlob({ id, v, part: 'page', name }),
-      file: (part, name) => (p) => api.readBlob({ id, v, part, name }, p)
+      file: (part, name) => fetcher(id + '|' + v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v, part, name }, p, s))
     })));
   }
 
@@ -2824,7 +3187,10 @@
       el('header', { class: 'vw-head' },
         el('h1', { id: 'vw-h' }, el('bdi', { text: o.project }), ' ', revMark(d.v)),
         el('p', { class: 'vw-meta' }, o.id ? ltr(o.id) : null, o.id ? ', ' : null, t('v_issued') + ' ' + fmtDate(d.issuedOn)),
-        d.note ? el('p', { class: 'vw-note' }, el('bdi', { text: d.note })) : null),
+        d.note ? el('p', { class: 'vw-note' }, el('bdi', { text: d.note })) : null,
+        o.check ? el('p', { class: 'vw-acts' },
+          el('a', { class: 'btn btn-small vw-check', href: o.check }, viewIcon('full'), el('span', { text: t('ck_open') })),
+          o.job && o.job.symbols ? el('button', { type: 'button', class: 'btn btn-quiet btn-small vw-legend', onclick: () => openLegend(o.job) }, legendIcon(), el('span', { text: t('lg_title') })) : null) : null),
       caution(),
       el('div', { class: 'vw-tabs', role: 'tablist', 'aria-label': t('vw_title', { n: d.v }) }, tabBtns),
       panel);
@@ -2886,6 +3252,8 @@
     turn: 'M20 12a8 8 0 1 1-2.34-5.66 M20 4v4.5h-4.5',
     full: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
     fullOff: 'M9 4v5H4 M15 4v5h5 M20 15h-5v5 M4 15h5v5',
+    legend: 'M4 5h5v5H4z M12 7.5h8 M4 14h5v5H4z M12 16.5h8',
+    side: 'M4 5h16v14H4z M14.5 5v14',
     pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14'
   };
   const viewIcon = (k) => svgEl('svg', { class: 'ic', viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', focusable: 'false' },
@@ -2996,7 +3364,8 @@
       requestAnimationFrame(layout);
     }
     document.addEventListener('fullscreenchange', fullChanged);
-    if (!(panel.requestFullscreen || panel.webkitRequestFullscreen)) fullBtn.hidden = true;
+    // In the check view the whole window goes full screen, from its own bar; the drawing's button is left out.
+    if (o.onFull || !(panel.requestFullscreen || panel.webkitRequestFullscreen)) fullBtn.hidden = true;
     new ResizeObserver(() => { if (fit) layout(); }).observe(view);
 
     // The wheel and a pinch on a touchpad zoom; dragging moves the drawing; two fingers pinch; two quick clicks or
@@ -3072,7 +3441,7 @@
       else if (k === '0') setFit('page');
       else if (k === 'w' || k === 'W') setFit('width');
       else if (k === 'r' || k === 'R') turnPage();
-      else if (k === 'f' || k === 'F') toggleFull();
+      else if (k === 'f' || k === 'F') { if (o.onFull) o.onFull(); else toggleFull(); }
       else if (k === 'PageDown' || (k === fwd && !zoomed)) go(at + 1);
       else if (k === 'PageUp' || (k === bwd && !zoomed)) go(at - 1);
       else if (k === 'Home' && !zoomed) go(0);
@@ -3144,10 +3513,214 @@
   function filesPanel(o, d) {
     const left = d.files.filter((f) => !f.gone);
     return el('div', { class: 'files-panel' },
-      left.length > 1 ? el('p', { class: 'send-row' }, allButton(left, (f) => o.file('file', f.name), 'btn')) : null,
+      left.length > 1 ? el('p', { class: 'send-row' }, allButton(left, (f) => o.file('file', f.name), 'btn', o.project + ' V' + d.v)) : null,
       left.length > 1 ? el('p', { class: 'hint', text: t('v_all_hint') }) : null,
       d.files.length ? el('ul', { class: 'dl dl-big' }, d.files.map((f) => fileRow(f, o.file('file', f.name)))) : el('p', { class: 'empty', text: t('none') }),
       d.filesGoneOn ? el('p', { class: 'hint', text: t('v_files_gone', { date: fmtDate(d.filesGoneOn) }) }) : null);
+  }
+
+  // ---------- check view: the whole window for checking a version ----------
+
+  // The drawings take most of the window, and a side panel beside them holds the BOQ, the legend list, the files
+  // and, for a reviewer while the version waits for the manual check, the release and the note that sends it back.
+  // The panel folds away and its width can be dragged or set with the arrow keys. The site's own bar is left out;
+  // Leave goes back to the version, and full screen hides the browser's bars too.
+  let checkSide = '';
+  let checkFold = false;
+  let checkWidth = 0;
+  try { checkWidth = Number(localStorage.getItem('cc-check-w')) || 0; } catch (e) { /* storage blocked */ }
+  const CHECK_MIN = 280;
+  const fullNow = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  const canFull = () => !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  function leaveFull() {
+    try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) { /* not in full screen */ }
+  }
+  function toggleCheckFull() {
+    const docEl = document.documentElement;
+    if (fullNow()) leaveFull();
+    else if (docEl.requestFullscreen) docEl.requestFullscreen().catch(() => {});
+    else if (docEl.webkitRequestFullscreen) docEl.webkitRequestFullscreen();
+  }
+
+  async function renderCheckView(id, v) {
+    setTitle(id + ' V' + v);
+    const live = stillHere();
+    const back = '#/job/' + id + '/v/' + v;
+    mount(checkPage(el('div', { class: 'ck-wait' }, el('p', { class: 'muted', text: t('loading') }))));
+    let job;
+    let data;
+    try {
+      [job, data] = await Promise.all([api.getJob(id), api.viewVersion(id, v)]);
+    } catch (err) {
+      if (live()) mount(checkPage(el('div', { class: 'ck-wait' }, el('p', { class: 'back' }, el('a', { href: back, text: t('ck_leave') })), errorBox(err))));
+      return;
+    }
+    if (!live()) return;
+    setTitle(job.project + ' V' + v);
+    mount(checkPage(checkView(job, data)));
+  }
+
+  function checkPage(...content) {
+    return el('div', { class: 'page ck-page' },
+      el('a', { class: 'skip', href: '#main', onclick: (e) => { e.preventDefault(); const m = document.getElementById('main'); if (m) m.focus(); }, text: t('skip') }),
+      el('main', { id: 'main', class: 'ck', tabindex: '-1' }, content));
+  }
+
+  function checkView(j, d) {
+    const id = j.id;
+    const o = {
+      key: id + '|' + d.v, project: j.project, id, data: d, onFull: toggleCheckFull,
+      page: (name) => api.readBlob({ id, v: d.v, part: 'page', name }),
+      file: (part, name) => fetcher(id + '|' + d.v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v: d.v, part, name }, p, s))
+    };
+    const hasBoq = !!(d.boq && d.boq.sheets && d.boq.sheets.length);
+    const hasPages = !!(d.pages && d.pages.length);
+    const reviewing = !!user.reviewer && j.status === 'checking' && d.v === j.versions.length;
+    const sides = [];
+    if (hasBoq && hasPages) sides.push('boq');
+    if (j.symbols) sides.push('legend');
+    sides.push('files');
+    if (reviewing) sides.push('review');
+    if (!sides.includes(checkSide)) checkSide = reviewing ? 'review' : sides[0];
+    const names = { boq: 'vw_boq', legend: 'lg_title', files: 'vw_files', review: 'ck_review' };
+
+    // Each part is built once, so a BOQ filter, the legend list's place and a half-written note survive a switch.
+    const built = {};
+    const sidePanel = el('div', { class: 'ck-side-body', role: 'tabpanel', id: 'ck-panel', tabindex: '0' });
+    const tabBtns = sides.map((k) => el('button', {
+      type: 'button', role: 'tab', id: 'ck-tab-' + k, class: 'vw-tab', 'aria-controls': 'ck-panel',
+      onclick: () => show(k),
+      onkeydown: (e) => {
+        const i = sides.indexOf(k);
+        const step = L.lang === 'ar' ? -1 : 1;
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        const n = (i + (e.key === 'ArrowRight' ? step : -step) + sides.length) % sides.length;
+        show(sides[n]);
+        tabBtns[n].focus();
+      }
+    }, t(names[k])));
+    function build(k) {
+      if (k === 'boq') return boqPanel(d.boq);
+      if (k === 'legend') return legendPanel(id, null);
+      if (k === 'files') return filesPanel(o, d);
+      // Released or sent back, the version has left the check: the project page shows what happened.
+      return reviewerBlock(j, () => { location.hash = '#/job/' + id; }, true);
+    }
+    function show(k) {
+      checkSide = k;
+      tabBtns.forEach((b, i) => {
+        const on = sides[i] === k;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.tabIndex = on ? 0 : -1;
+      });
+      sidePanel.setAttribute('aria-labelledby', 'ck-tab-' + k);
+      if (!built[k]) built[k] = build(k);
+      sidePanel.replaceChildren(built[k]);
+      // A narrow panel scrolls its tabs sideways; the chosen one is kept in sight.
+      const on = tabBtns[sides.indexOf(k)];
+      const row = on.parentNode;
+      if (row && row.scrollWidth > row.clientWidth) {
+        const r = on.getBoundingClientRect();
+        const box = row.getBoundingClientRect();
+        if (r.left < box.left) row.scrollLeft -= box.left - r.left + 8;
+        else if (r.right > box.right) row.scrollLeft += r.right - box.right + 8;
+      }
+    }
+
+    const left = d.files.filter((f) => !f.gone);
+    const tool = (icon, onclick, extra) => el('button', Object.assign({ type: 'button', class: 'btn btn-quiet btn-small btn-ic', onclick }, extra || {}), viewIcon(icon));
+    const foldBtn = tool('side', () => fold(!checkFold), { 'aria-controls': 'ck-side' });
+    const fullBtn = tool('full', toggleCheckFull);
+    const legendBtn = j.symbols ? el('button', { type: 'button', class: 'btn btn-quiet btn-small ck-lg', onclick: () => {
+      fold(false);
+      show('legend');
+      tabBtns[sides.indexOf('legend')].focus();
+    } }, legendIcon(), el('span', { text: t('lg_title') })) : null;
+    const zip = left.length > 1 ? allButton(left, (f) => o.file('file', f.name), 'btn btn-quiet btn-small', j.project + ' V' + d.v)
+      : left.length === 1 ? dlButton(t('ck_download_one'), left[0].name, o.file('file', left[0].name), 'btn btn-quiet btn-small') : null;
+    const bar = el('header', { class: 'ck-bar' },
+      el('a', { class: 'btn btn-quiet btn-small ck-leave', href: '#/job/' + id + '/v/' + d.v, text: t('ck_leave') }),
+      el('div', { class: 'ck-name' },
+        el('h1', { class: 'ck-title' }, el('bdi', { text: j.project }), ' ', revMark(d.v)),
+        statusTag(j),
+        isDemo() ? el('span', { class: 'brand-demo', text: t('demo_tag') }) : null),
+      el('div', { class: 'ck-tools', role: 'toolbar', 'aria-label': t('ck_tools') }, legendBtn, zip, foldBtn, canFull() ? fullBtn : null));
+
+    const mainArea = el('section', { class: 'ck-draw', 'aria-label': t(hasPages ? 'vw_drawings' : 'vw_boq') },
+      hasPages ? pagesPanel(o, d.pages, d.files) : hasBoq ? boqPanel(d.boq) : el('p', { class: 'empty', text: t('vw_no_pages') }));
+    const side = el('aside', { class: 'ck-side', id: 'ck-side', 'aria-label': t('ck_side') },
+      el('div', { class: 'vw-tabs ck-tabs', role: 'tablist', 'aria-label': t('ck_side') }, tabBtns),
+      sidePanel);
+    const split = el('div', { class: 'ck-split', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-controls': 'ck-side',
+      'aria-label': t('ck_resize'), title: t('ck_resize'), 'aria-valuemin': String(CHECK_MIN) });
+    const body = el('div', { class: 'ck-body' }, mainArea, split, side);
+
+    function setWidth(w, keep) {
+      const max = Math.max(CHECK_MIN + 40, Math.round(body.clientWidth * 0.7));
+      checkWidth = Math.round(Math.max(CHECK_MIN, Math.min(max, w)));
+      body.style.setProperty('--ck-side', checkWidth + 'px');
+      split.setAttribute('aria-valuenow', String(checkWidth));
+      split.setAttribute('aria-valuemax', String(max));
+      if (keep) { try { localStorage.setItem('cc-check-w', String(checkWidth)); } catch (e) { /* storage blocked */ } }
+    }
+    // The panel sits at the end of the line, so in Arabic it is on the left and dragging right widens it.
+    const rtl = () => getComputedStyle(body).direction === 'rtl';
+    split.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
+      e.preventDefault();
+      split.setPointerCapture(e.pointerId);
+      split.classList.add('dragging');
+      const r = body.getBoundingClientRect();
+      const toLeft = rtl();
+      const move = (ev) => setWidth(toLeft ? ev.clientX - r.left : r.right - ev.clientX);
+      const up = () => {
+        split.removeEventListener('pointermove', move);
+        split.removeEventListener('pointerup', up);
+        split.removeEventListener('pointercancel', up);
+        split.classList.remove('dragging');
+        setWidth(checkWidth, true);
+      };
+      split.addEventListener('pointermove', move);
+      split.addEventListener('pointerup', up);
+      split.addEventListener('pointercancel', up);
+    });
+    split.addEventListener('keydown', (e) => {
+      const wider = rtl() ? 'ArrowRight' : 'ArrowLeft';
+      const narrower = rtl() ? 'ArrowLeft' : 'ArrowRight';
+      if (e.key === wider) setWidth(checkWidth + 40, true);
+      else if (e.key === narrower) setWidth(checkWidth - 40, true);
+      else if (e.key === 'Home') setWidth(CHECK_MIN, true);
+      else if (e.key === 'End') setWidth(1e6, true);
+      else return;
+      e.preventDefault();
+    });
+
+    function fold(on) {
+      checkFold = on;
+      body.classList.toggle('folded', on);
+      side.hidden = on;
+      split.hidden = on;
+      const name = t(on ? 'ck_panel_show' : 'ck_panel_hide');
+      foldBtn.setAttribute('aria-expanded', on ? 'false' : 'true');
+      foldBtn.setAttribute('aria-label', name);
+      foldBtn.title = name;
+    }
+    function paintFull() {
+      if (!fullBtn.isConnected && fullBtn.dataset.drawn) { document.removeEventListener('fullscreenchange', paintFull); return; }
+      fullBtn.dataset.drawn = '1';
+      const on = !!fullNow();
+      const name = t(on ? 'vw_full_off' : 'vw_full');
+      fullBtn.replaceChildren(viewIcon(on ? 'fullOff' : 'full'));
+      fullBtn.setAttribute('aria-label', name);
+      fullBtn.title = name;
+    }
+    document.addEventListener('fullscreenchange', paintFull);
+    paintFull();
+    fold(checkFold);
+    show(checkSide);
+    requestAnimationFrame(() => setWidth(checkWidth || 420));
+    return el('div', { class: 'ck-frame' }, bar, body);
   }
 
   // ---------- people outside the company ----------
@@ -3274,21 +3847,21 @@
   function guestShareBody(s) {
     const hasVersionParts = s.parts.boq || s.parts.drawings || s.parts.zip || s.parts.files.length;
     const left = s.files.filter((f) => !f.gone);
-    const fetchFor = (f) => (p) => api.readShared({ shareId: s.shareId, part: 'file', name: f.name }, p);
+    const fetchFor = (f) => fetcher('share|' + s.shareId + '|file|' + f.name, (p, st) => api.readShared({ shareId: s.shareId, part: 'file', name: f.name }, p, st));
     return [
         el('p', { class: 'muted' }, tn('g_until', { by: ltr(s.by), date: fmtEnd(s.expires) })),
         s.note ? el('p', { class: 'g-note' }, el('span', { class: 'muted' }, tn('g_note', { by: ltr(shortName(s.by)) })), ' ', el('bdi', { text: s.note })) : null,
         s.input.length ? el('div', { class: 'g-part' },
           el('h3', { text: t('g_drawings_in') }),
           el('ul', { class: 'dl' }, s.input.map((f) => el('li', null,
-            f.gone ? el('bdi', { text: f.name }) : dlButton(f.name, f.name, (p) => api.readShared({ shareId: s.shareId, part: 'input', name: f.name }, p)),
+            f.gone ? el('bdi', { text: f.name }) : dlButton(f.name, f.name, fetcher('share|' + s.shareId + '|input|' + f.name, (p, st) => api.readShared({ shareId: s.shareId, part: 'input', name: f.name }, p, st))),
             el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
             f.gone ? el('span', { class: 'muted', text: t('g_file_gone') }) : null)))) : null,
         hasVersionParts ? el('div', { class: 'g-part' },
           el('h3', null, s.v ? revMark(s.v) : null, ' ', s.follow ? t('g_follow') : ''),
           s.v ? el('div', { class: 'send-row' },
             s.boq || s.pageCount ? el('a', { class: 'btn', href: '#/shared/' + s.shareId, text: t('g_view') }) : null,
-            left.length > 1 ? allButton(left, fetchFor, 'btn btn-quiet') : null)
+            left.length > 1 ? allButton(left, fetchFor, 'btn btn-quiet', s.project + ' V' + s.v) : null)
             : el('p', { class: 'empty' }, tn('g_waiting', { by: ltr(shortName(s.by)) })),
           s.v && s.files.length ? el('ul', { class: 'dl' }, s.files.map((f) => fileRow(f, fetchFor(f)))) : null) : null];
   }
@@ -3362,7 +3935,7 @@
       back: el('a', { href: '#/shared', text: t('g_title') }),
       data,
       page: (name) => api.readShared({ shareId, part: 'page', name }),
-      file: (part, name) => (p) => api.readShared({ shareId, part, name }, p)
+      file: (part, name) => fetcher('share|' + shareId + '|' + part + '|' + name, (p, s) => api.readShared({ shareId, part, name }, p, s))
     })));
   }
 
@@ -3952,6 +4525,8 @@
     if (!h.startsWith('/job/') || !h.includes('/v/')) {
       if (!h.startsWith('/shared/')) forgetPages();
     }
+    // Full screen belongs to the check view: leaving it leaves full screen too.
+    if (!/\/check$/.test(h) && fullNow() === document.documentElement) leaveFull();
     if (!user) {
       if (h.startsWith('/shared/') || /^\/(job\/|new$|check$|records$|products$|people$|profile$)/.test(h)) wanted = h;
       else if (h === '/') wanted = null;
@@ -3979,7 +4554,8 @@
     else if (needsDetails()) renderDetails();
     else {
       let m;
-      if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)$/))) renderViewer(m[1], Number(m[2]));
+      if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)\/check$/))) renderCheckView(m[1], Number(m[2]));
+      else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)$/))) renderViewer(m[1], Number(m[2]));
       else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)$/))) renderJob(m[1]);
       else if (h === '/new') renderNew();
       else if (h === '/check') renderCheck();
@@ -4029,7 +4605,7 @@
     const text = scrubText(message).slice(0, 300);
     if (!text || reported.has(text)) return;
     reported.add(text);
-    const page = route().replace(/^\/job\/[^/]+/, '/job/:id').replace(/\/v\/\d+$/, '/v/:n').replace(/^\/shared\/.+$/, '/shared/:id');
+    const page = route().replace(/^\/job\/[^/]+/, '/job/:id').replace(/\/v\/\d+(\/check)?$/, '/v/:n$1').replace(/^\/shared\/.+$/, '/shared/:id');
     api.reportError({ kind, page, message: text });
   }
   const ownScript = (file) => !!file && file.indexOf(location.origin + '/') === 0;
