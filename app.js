@@ -1541,7 +1541,7 @@
 
   const FILTERS = {
     all: () => true,
-    act: (j) => j.status === 'questions' || j.status === 'ready',
+    act: (j) => j.status === 'questions' || j.status === 'ready' || !!j.answersDue,
     ready: (j) => j.status === 'ready',
     work: (j) => ['received', 'counting', 'questions', 'checking'].includes(j.status),
     done: (j) => j.status === 'confirmed'
@@ -1608,7 +1608,8 @@
         el('td', { 'data-label': t('col_sent_by') }, j.sentBy === user.email ? t('you') : ltr(shortName(j.sentBy))),
         el('td', { 'data-label': t('col_date'), text: j.dateGiven ? fmtDay(j.dateGiven) : fmtShort(j.sentOn) }),
         el('td', { 'data-label': t('col_due'), text: fmtDue(j.due, false) }),
-        el('td', { 'data-label': t('col_status') }, statusTag(j)),
+        el('td', { 'data-label': t('col_status') }, statusTag(j),
+          j.answersDue ? el('span', { class: 'sub wait-line', text: t('pj_waiting', { date: fmtShort(j.answersDue.since) }) }) : null),
         el('td', { class: 'time', 'data-label': t('col_time') }, timeTaken(j))))));
   }
 

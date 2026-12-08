@@ -150,6 +150,7 @@
       delete o.symbolList;
       delete o.symbolMarks;
       o.queries = queriesSummary(j);
+      o.answersDue = answersDue(j);
       delete o.queryList;
       delete o.queryAnswers;
       return o;
@@ -175,6 +176,18 @@
       const n = j.queryList.entries.length;
       const answered = j.queryList.entries.filter((e) => answers[e.key]).length;
       return { sentOn: j.queryList.sentOn, updatedOn: j.queryList.updatedOn, n, answered, open: n - answered };
+    }
+    // The open questions and since when they have waited, for the projects list: the questions that hold the takeoff
+    // and the questions on the count. Each demo project had its questions in one post, so the wait runs from it.
+    function answersDue(j) {
+      if (j.status === 'uploading') return null;
+      const ask = j.status === 'questions' ? j.questions.filter((q) => !q.answer).length : 0;
+      const s = j.status === 'confirmed' ? null : queriesSummary(j);
+      const n = ask + (s ? s.open : 0);
+      if (!n) return null;
+      let since = '';
+      for (const a of j.activity) if ((a.kind === 'questions' || a.kind === 'queries' || (a.kind === 'queriesnew' && a.m)) && a.at > since) since = a.at;
+      return { n, since: since || (j.queryList && j.queryList.updatedOn) || j.sentOn };
     }
     function queriesOf(j) {
       const answers = j.queryAnswers || {};
