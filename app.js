@@ -85,9 +85,15 @@
     if (focusLost() && lastIn && (lastIn.disabled || !lastIn.isConnected)) return lastKey || '#main';
     return focusKey(document.activeElement);
   }
+  // Controls the person typed in or changed since the page was last drawn. Changes made by the page's own code
+  // send no events, so only the person's count.
+  const touched = new Set();
+  root.addEventListener('input', (e) => touched.add(e.target), true);
+  root.addEventListener('change', (e) => touched.add(e.target), true);
   function mount(node) {
     const key = moved ? '#main' : focusNow();
     moved = false;
+    touched.clear();
     // Nothing had the focus: the redraw leaves it that way, and the controls it removes are not followed.
     if (!key) forget();
     root.replaceChildren(node);
@@ -287,6 +293,66 @@
   function stillHere() {
     const mine = seq;
     return () => mine === seq;
+  }
+
+  // A page seen before in this sign-in is drawn at once from the answer kept then (api.kept), and the backend is
+  // asked again in the background. onNewer(data) draws the newer answer, only if it differs, and only once the
+  // person is not in the middle of something on the page.
+  async function keptRead(name, args, live, onNewer) {
+    const mine = api;
+    const had = mine.kept ? mine.kept(name, ...args) : undefined;
+    if (had === undefined) return mine[name](...args);
+    freshen(name, args, live, had, onNewer);
+    return had;
+  }
+  // Asks again in the background for what the page shows (shown) and draws the answer if it differs. An answer
+  // that was on its way while something was written, or after the page changed, is left.
+  function freshen(name, args, live, shown, onNewer) {
+    const mine = api;
+    if (!mine.quietly) return;
+    const at = mine.gen();
+    mine.quietly(name, ...args).then((fresh) => {
+      if (JSON.stringify(fresh) === JSON.stringify(shown)) return;
+      whenFree(() => api === mine && live() && mine.gen() === at, () => onNewer(fresh));
+    }).catch(() => { /* the page keeps what it shows */ });
+  }
+  // Forms and lists someone opened, a confirmation waiting for an answer, and files picked to send.
+  const OPENED = '.ask-first, .team-edit, form.lg-fix, .pd-form, .imp-preview, details[open], ul.files > li';
+  const TYPING = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]';
+  // Whether a redraw now would lose something: an open dialog, the keyboard in a text box or list, a form or
+  // details someone opened, or a box with typing in it, a ticked box or a picked file.
+  function inUse() {
+    if (document.querySelector('dialog[open]')) return true;
+    const a = document.activeElement;
+    if (a && a !== document.body && root.contains(a) && a.matches(TYPING)) return true;
+    if (root.querySelector(OPENED)) return true;
+    for (const c of touched) {
+      if (!c.isConnected) continue;
+      if (c.type === 'checkbox' || c.type === 'radio' || c.type === 'file') return true;
+      if (c.matches('textarea, input:not([type=search])') && c.value.trim()) return true;
+    }
+    return false;
+  }
+  // Runs draw once nothing on the page is in use, and only while still() holds. It tries again when the person
+  // leaves a box, clicks, types, closes something, and once a second. The page stays where it was scrolled to.
+  function whenFree(still, draw) {
+    const EVENTS = ['focusout', 'click', 'keyup', 'change', 'toggle', 'close'];
+    const soon = () => setTimeout(go, 0);
+    const timer = setInterval(go, 1000);
+    EVENTS.forEach((e) => document.addEventListener(e, soon, true));
+    function stop() {
+      clearInterval(timer);
+      EVENTS.forEach((e) => document.removeEventListener(e, soon, true));
+    }
+    function go() {
+      if (!still()) { stop(); return; }
+      if (inUse()) return;
+      stop();
+      const y = window.scrollY;
+      draw();
+      if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
+    }
+    go();
   }
 
   function say(text) {
@@ -1576,12 +1642,8 @@
       level1,
       slot));
     let jobs;
-    try { jobs = await api.listJobs(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
+    try { jobs = await keptRead('listJobs', [], live, (fresh) => { jobs = fresh; show(); }); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
     if (!live()) return;
-    if (!jobs.length) {
-      slot.replaceChildren(el('div', { class: 'start-empty' }, el('p', { text: t('no_projects') }), el('p', null, el('a', { href: '#/guide', text: t('h_guide_link') }))));
-      return;
-    }
     const q = el('input', { type: 'search', id: 'pj-q', dir: 'auto', value: listState.q, placeholder: t('pj_search'), 'aria-label': t('pj_search') });
     const f = el('select', { id: 'pj-f' }, ['all', 'act', 'ready', 'work', 'done'].map((k) => el('option', { value: k, selected: listState.f === k, text: t('pj_f_' + k) })));
     const count = el('p', { class: 'count', 'aria-live': 'polite' });
@@ -1599,13 +1661,19 @@
     }
     q.addEventListener('input', draw);
     f.addEventListener('change', draw);
-    slot.replaceChildren(
-      el('div', { class: 'filters' },
-        el('div', { class: 'filter-q' }, q),
-        el('div', { class: 'filter-f' }, el('label', { for: 'pj-f', text: t('pj_show') }), f),
-        count),
-      tableSlot);
-    draw();
+    const filters = el('div', { class: 'filters' },
+      el('div', { class: 'filter-q' }, q),
+      el('div', { class: 'filter-f' }, el('label', { for: 'pj-f', text: t('pj_show') }), f),
+      count);
+    function show() {
+      if (!jobs.length) {
+        slot.replaceChildren(el('div', { class: 'start-empty' }, el('p', { text: t('no_projects') }), el('p', null, el('a', { href: '#/guide', text: t('h_guide_link') }))));
+        return;
+      }
+      if (filters.parentNode !== slot) slot.replaceChildren(filters, tableSlot);
+      draw();
+    }
+    show();
   }
 
   function jobTable(jobs) {
@@ -2293,20 +2361,25 @@
     // A message from the page before (such as "sent") waits for the project, not the loading line.
     let firstNote = flash;
     flash = null;
-    mount(shell('projects', el('p', { class: 'muted', text: t('loading_project') })));
-    let job;
+    // The project, its questions and its legend list come in one answer. A project seen before in this sign-in
+    // is drawn at once from the answer kept then.
+    if (!api.kept || api.kept('getJobPage', id) === undefined) mount(shell('projects', el('p', { class: 'muted', text: t('loading_project') })));
+    let page;
     try {
-      job = await api.getJob(id);
+      page = await keptRead('getJobPage', [id], live, (fresh) => drawJob(fresh.job, fresh));
     } catch (err) {
       if (live()) mount(shell('projects', backLink(), el('h1', { dir: 'ltr', text: id }), errorBox(err)));
       return;
     }
     if (!live()) return;
+    let job = page.job;
     let shares = job.shares || [];
     let draws = 0;
-    drawJob(job);
+    drawJob(job, page);
 
-    function drawJob(j) {
+    // parts, when given, holds the questions and the legend list read with the project, so their panels need no
+    // read of their own. A redraw after a change has none, and an open panel reads them afresh.
+    function drawJob(j, parts) {
       if (!live()) return;
       draws++;
       if (j.shares) shares = j.shares;
@@ -2322,8 +2395,8 @@
         track(j),
         queueLine(j),
         questionsBlock(j, drawJob),
-        queriesBlock(j),
-        legendBlock(j),
+        queriesBlock(j, parts && parts.queries),
+        legendBlock(j, parts && parts.symbols),
         versionsBlock(j, drawJob),
         reviewerBlock(j, drawJob),
         j.status === 'ready' ? receiptBlock(j, drawJob) : null,
@@ -3349,14 +3422,15 @@
   const legendSum = (c) => tn('lg_sum', { n: c.n, ok: c.ok, fixed: c.fixed, left: c.left });
   const legendIcon = () => viewIcon('legend');
 
-  function legendPanel(id, changed) {
+  // read, when given, is the list already read with the project.
+  function legendPanel(id, changed, read) {
     const uid = 'lg' + (++legendSeq);
     const box = el('div', { class: 'lg-panel' }, el('p', { class: 'muted', text: t('loading') }));
     const msg = el('div', { class: 'lg-msg' });
     const mine = api;
-    let data = null;
+    let data = read || null;
     let editing = '';
-    (async () => {
+    if (!data) (async () => {
       try { data = await mine.getSymbols(id); } catch (err) { if (api === mine) box.replaceChildren(errorBox(err)); return; }
       if (api === mine) draw();
     })();
@@ -3457,6 +3531,7 @@
       say(t(value === null ? 'lg_undone' : value.ok ? 'lg_confirmed' : 'lg_corrected'));
       if (changed) changed(data);
     }
+    if (read) draw();
     return box;
   }
 
@@ -3475,7 +3550,7 @@
 
   // The project page: how far the team got with the legend list, and the list itself under a button.
   let legendOpenFor = '';
-  function legendBlock(j) {
+  function legendBlock(j, read) {
     const sm = j.symbols;
     if (!sm) return null;
     const summary = el('p', { class: 'lg-sum' });
@@ -3489,10 +3564,12 @@
       slot.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
       label.textContent = t(open ? 'lg_hide' : 'lg_open');
-      if (open && !slot.firstChild) slot.append(legendPanel(j.id, (data) => paint(legendCounts(data.entries))));
+      if (open && !slot.firstChild) slot.append(legendPanel(j.id, (data) => paint(legendCounts(data.entries)), read));
     };
     btn.addEventListener('click', () => set(slot.hidden));
     set(legendOpenFor === j.id);
+    // A list opened later is read afresh.
+    read = null;
     return el('section', { class: 'block lg-block', 'aria-labelledby': 'lg-h' },
       el('h2', { id: 'lg-h', text: t('lg_title') }),
       summary,
@@ -3518,14 +3595,15 @@
   const querySum = (c) => tn('qc_sum', { n: c.n, done: c.done, left: c.left });
   const queryIcon = () => viewIcon('ask');
 
-  function queriesPanel(id, changed) {
+  // read, when given, is the list already read with the project.
+  function queriesPanel(id, changed, read) {
     const uid = 'qc' + (++queriesSeq);
     const box = el('div', { class: 'lg-panel qc-panel' }, el('p', { class: 'muted', text: t('loading') }));
     const msg = el('div', { class: 'lg-msg' });
     const mine = api;
-    let data = null;
+    let data = read || null;
     let editing = '';
-    (async () => {
+    if (!data) (async () => {
       try { data = await mine.getQueries(id); } catch (err) { if (api === mine) box.replaceChildren(errorBox(err)); return; }
       if (api === mine) draw();
     })();
@@ -3658,13 +3736,14 @@
       say(t(value === null ? 'qc_undone' : value.ok ? 'qc_confirmed' : 'qc_saved'));
       if (changed) changed(data);
     }
+    if (read) draw();
     return box;
   }
 
   // The project page: how many questions are answered, and the questions themselves, open while any are open
   // unless the person closed them.
   const queriesChosen = new Map();
-  function queriesBlock(j) {
+  function queriesBlock(j, read) {
     const qs = j.queries;
     if (!qs) return null;
     const summary = el('p', { class: 'lg-sum' });
@@ -3677,13 +3756,15 @@
       slot.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
       label.textContent = t(open ? 'qc_hide' : 'qc_open');
-      if (open && !slot.firstChild) slot.append(queriesPanel(j.id, (data) => paint(queryCounts(data.entries))));
+      if (open && !slot.firstChild) slot.append(queriesPanel(j.id, (data) => paint(queryCounts(data.entries)), read));
     };
     btn.addEventListener('click', () => {
       queriesChosen.set(j.id, slot.hidden);
       set(slot.hidden);
     });
     set(queriesChosen.has(j.id) ? queriesChosen.get(j.id) : qs.open > 0);
+    // Questions opened later are read afresh.
+    read = null;
     return el('section', { class: 'block lg-block qc-block', 'aria-labelledby': 'qc-h' },
       el('h2', { id: 'qc-h', text: t('qc_title') }),
       summary,
@@ -4610,10 +4691,13 @@
       el('h1', { id: 'pd-h', text: t('pd_title') }),
       el('p', { class: 'lede', text: t('pd_intro') }),
       slot)));
+    // A list read before in this sign-in shows at once and is checked again in the background.
+    const had = productCache;
     let data;
     try { data = await loadProducts(); } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); return; }
     if (!live()) return;
     drawProducts(slot, data);
+    if (had) freshen('listProducts', [], live, had, (fresh) => { productCache = fresh; drawProducts(slot, fresh); });
   }
 
   function drawProducts(slot, data) {
@@ -4974,9 +5058,13 @@
     mount(shell('check', el('section', { class: 'block', 'aria-labelledby': 'c-h' },
       el('h1', { id: 'c-h', text: t('check_title') }),
       el('p', { class: 'hint lede-hint', text: t('check_hint') }), slot)));
+    const show = (all) => {
+      const jobs = all.filter((j) => j.status === 'checking');
+      slot.replaceChildren(jobs.length ? jobTable(jobs) : el('p', { class: 'empty', text: t('check_none') }));
+    };
     try {
-      const jobs = (await api.listJobs()).filter((j) => j.status === 'checking');
-      if (live()) slot.replaceChildren(jobs.length ? jobTable(jobs) : el('p', { class: 'empty', text: t('check_none') }));
+      const all = await keptRead('listJobs', [], live, show);
+      if (live()) show(all);
     } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); }
   }
 
@@ -5106,14 +5194,13 @@
         el('p', { class: 'hint lede-hint', text: t('rec_hint') }), slot),
       accSlot));
     try {
-      const recs = await api.listRecords();
+      let recs = await keptRead('listRecords', [], live, (fresh) => { recs = fresh; show(); });
       if (!live()) return;
-      const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_confirmed', 'col_deleted', 'col_summary'];
-      if (!recs.length) slot.replaceChildren(el('p', { class: 'empty', text: t('rec_none') }));
       // Records only grow, so they can be searched by number, name, sender or anything in the summary.
       const q = el('input', { type: 'search', id: 'rec-q', dir: 'auto', value: recState.q, placeholder: t('rec_search'), 'aria-label': t('rec_search') });
       const count = el('p', { class: 'count', 'aria-live': 'polite' });
       const tableSlot = el('div');
+      const filters = el('div', { class: 'filters' }, el('div', { class: 'filter-q' }, q), count);
       const draw = () => {
         recState.q = q.value;
         const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -5125,10 +5212,12 @@
         tableSlot.replaceChildren(found.length ? recTable(found) : el('p', { class: 'empty', text: t('no_match') }));
       };
       q.addEventListener('input', draw);
-      if (recs.length) {
-        slot.replaceChildren(el('div', { class: 'filters' }, el('div', { class: 'filter-q' }, q), count), tableSlot);
+      const show = () => {
+        if (!recs.length) { slot.replaceChildren(el('p', { class: 'empty', text: t('rec_none') })); return; }
+        if (filters.parentNode !== slot) slot.replaceChildren(filters, tableSlot);
         draw();
-      }
+      };
+      show();
     } catch (err) { if (live()) slot.replaceChildren(errorBox(err)); }
     if (!live() || !user) return;
     function recTable(recs) {
@@ -5146,8 +5235,11 @@
     }
     if (!user.reviewer) return;
     try {
-      const acc = await api.accuracy();
+      const acc = await keptRead('accuracy', [], live, (fresh) => showAcc(fresh));
       if (!live()) return;
+      showAcc(acc);
+    } catch (err) { if (live()) accSlot.replaceChildren(errorBox(err)); }
+    function showAcc(acc) {
       const rowFor = (label, x) => el('tr', null,
         el('th', { scope: 'row', 'data-label': t('acc_system'), text: label }),
         el('td', { class: 'n', 'data-label': t('acc_projects'), text: String(x.projects) }),
@@ -5161,7 +5253,7 @@
           el('thead', null, el('tr', null, ['acc_system', 'acc_projects', 'acc_lines', 'acc_changed', 'acc_kept'].map((h) => el('th', { scope: 'col', text: t(h) })))),
           el('tbody', null, acc.bySystem.map((x) => rowFor(L.scope(x.system), x)), rowFor(t('acc_all'), acc.all))) : el('p', { class: 'empty', text: t('acc_none') }),
         el('p', { class: 'fine', text: t('acc_note') })));
-    } catch (err) { if (live()) accSlot.replaceChildren(errorBox(err)); }
+    }
   }
 
   // ---------- routing ----------

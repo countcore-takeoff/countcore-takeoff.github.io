@@ -14,7 +14,8 @@
     e.params = params || {};
     return e;
   }
-  const wait = (v, ms) => new Promise((r) => setTimeout(() => r(v === undefined ? v : clone(v)), ms || 120));
+  // The test runs can set window.__ccDemoWait to make the demo answer as slowly as the backend.
+  const wait = (v, ms) => new Promise((r) => setTimeout(() => r(v === undefined ? v : clone(v)), ms || window.__ccDemoWait || 120));
   const iso = (t) => new Date(t).toISOString();
   // The last second of a day in the company's time zone, as the backend stores a share's end.
   function endOfDay(ymd) {
@@ -410,6 +411,8 @@
         await new Promise((r) => setTimeout(r, 60));
       }
     }
+    // The project as its page shows it, as the backend's getJob gives it.
+    const jobPage = (j) => Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === j.id).map(pubShare), queue: queueFor(j), people: peopleOn(j), access: 'own' });
 
     return {
       mode: 'demo',
@@ -492,8 +495,13 @@
       async listJobs() { purge(); return wait(db.jobs.filter(canSee).map(pub)); },
       async getJob(id) {
         purge();
+        return wait(jobPage(find(id)));
+      },
+      // The project page in one answer: what getJob, getQueries and getSymbols give.
+      async getJobPage(id) {
+        purge();
         const j = find(id);
-        return wait(Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === id).map(pubShare), queue: queueFor(j), people: peopleOn(j), access: 'own' }));
+        return wait({ job: jobPage(j), queries: queriesOf(j), symbols: symbolsOf(j) });
       },
       // The demo's takeoff PC is always in touch.
       async serviceStatus() {
@@ -1066,7 +1074,7 @@
   // a request sent a little later answers in seconds. So a read with no answer after 30 seconds is sent once
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
-    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries'];
+    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -1085,9 +1093,10 @@
     window.dispatchEvent(new CustomEvent('takeoff:slow', { detail: { calls: slowCalls } }));
   }
 
-  async function post(body) {
+  // quiet: a read made in the background while the page shows what it had, so it never shows the slow line.
+  async function post(body, quiet) {
     let slow = false;
-    const timer = UNSEEN.indexOf(body.action) < 0 ? setTimeout(() => { slow = true; slowBy(1); }, SLOW_MS) : 0;
+    const timer = !quiet && UNSEEN.indexOf(body.action) < 0 ? setTimeout(() => { slow = true; slowBy(1); }, SLOW_MS) : 0;
     try {
       if (!repeatable(body)) return await send(body, 0);
       try {
@@ -1145,10 +1154,10 @@
   }
 
   function caller(user) {
-    return async function call(action, body) {
+    return async function call(action, body, quiet) {
       if (!user.session || (user.exp && user.exp * 1000 < Date.now() + 30000)) throw signedOut();
       try {
-        return await post(Object.assign({ action, session: user.session }, body || {}));
+        return await post(Object.assign({ action, session: user.session }, body || {}), quiet);
       } catch (err) {
         if (err.key === 'e_signed_out') throw signedOut();
         // The backend wants the details form and the current terms first. The page decides what to do.
@@ -1238,17 +1247,34 @@
 
   function remoteApi(user) {
     const call = caller(user);
+    // A backend from before the page call answers it with e_bad_request. The three reads it stands for then go
+    // together, and the page call is not tried again in this session.
+    let pageCall = true;
+    // The reads the site keeps take o, which is { quiet: true } for a read in the background.
+    const q = (o) => !!(o && o.quiet);
     return {
       mode: 'remote',
       me: () => call('me'),
       saveProfile: (profile) => call('saveProfile', { profile }),
       signOutAll: () => call('signOutAll'),
-      listJobs: () => call('listJobs'),
-      getJob: (id) => call('getJob', { id }),
-      listRecords: () => call('listRecords'),
-      accuracy: () => call('accuracy'),
+      listJobs: (o) => call('listJobs', null, q(o)),
+      getJob: (id, o) => call('getJob', { id }, q(o)),
+      async getJobPage(id, o) {
+        if (pageCall) {
+          try {
+            return await call('getJobPage', { id }, q(o));
+          } catch (err) {
+            if (err.key !== 'e_bad_request') throw err;
+            pageCall = false;
+          }
+        }
+        const [job, queries, symbols] = await Promise.all([call('getJob', { id }, q(o)), call('getQueries', { id }, q(o)), call('getSymbols', { id }, q(o))]);
+        return { job, queries, symbols };
+      },
+      listRecords: (o) => call('listRecords', null, q(o)),
+      accuracy: (o) => call('accuracy', null, q(o)),
       jobAccess: (id) => call('jobAccess', { id }),
-      listProducts: () => call('listProducts'),
+      listProducts: (o) => call('listProducts', null, q(o)),
       saveProduct: (product) => call('saveProduct', { product }),
       deleteProducts: (ids) => call('deleteProducts', { ids }),
       // Large lists go in batches. Only the first batch clears the list when replacing it.
@@ -1299,9 +1325,9 @@
       setReviewCheck: (id, on) => call('setReviewCheck', { id, on: !!on }),
       skipCheck: (id) => call('skipCheck', { id }),
       closeProject: (id, note) => call('closeProject', { id, note: note || '' }),
-      getSymbols: (id) => call('getSymbols', { id }),
+      getSymbols: (id, o) => call('getSymbols', { id }, q(o)),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
-      getQueries: (id) => call('getQueries', { id }),
+      getQueries: (id, o) => call('getQueries', { id }, q(o)),
       answerQueries: (id, answers) => call('answerQueries', { id, answers }),
       setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),
       createShare: (body) => call('createShare', body),
@@ -1309,7 +1335,7 @@
       viewVersion: (id, v) => call('viewVersion', { id, v }),
       readBlob: (where, onProgress, stop) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : '', stop),
       serviceStatus: () => call('serviceStatus'),
-      staffDirectory: () => call('staffDirectory'),
+      staffDirectory: (o) => call('staffDirectory', null, q(o)),
       listPeople: () => call('listPeople', { filter: 'all' }),
       approvePosition: (email, position, seen) => call('approvePosition', { email, position: position || '', seen }),
       rejectPosition: (email, reason, seen) => call('rejectPosition', { email, reason, seen }),
@@ -1423,13 +1449,88 @@
   }
 
   // ---------------------------------------------------------------------------------------------
+  // The last answer of each read below, kept in this tab's memory for as long as the sign-in lasts, so a page
+  // seen before can be drawn at once while the backend is asked again. Nothing goes into the browser's storage,
+  // and each sign-in starts with nothing kept. A write drops what it may have changed, and an answer that was on
+  // its way while something was written is not kept.
+
+  const KEEP = ['listJobs', 'getJob', 'getJobPage', 'getQueries', 'getSymbols', 'staffDirectory', 'listRecords', 'accuracy', 'listProducts'];
+  // What the project page reads of one project.
+  const OF_PROJECT = ['getJob', 'getJobPage', 'getQueries', 'getSymbols'];
+  // Writes to one project, named by their first argument. They drop what was kept of that project and the lists
+  // that show it.
+  const PROJECT_WRITES = ['setTeam', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'sendBack', 'setKeepForTesting',
+    'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare'];
+  const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts'];
+  // Calls that change nothing kept here. A version opened for the first time is marked received on the project:
+  // the project page then shows what it kept and corrects it when the new answer comes.
+  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'readBlob', 'reportError'];
+
+  function withMemory(base) {
+    const kept = new Map();
+    // Goes up with each write, at its start and at its end.
+    let gen = 0;
+    const keyOf = (name, args) => name + ' ' + JSON.stringify(args);
+    const drop = (test) => { for (const k of [...kept.keys()]) if (test(k)) kept.delete(k); };
+    const out = {
+      // The answer kept for this read, or undefined.
+      kept(name, ...args) {
+        const k = keyOf(name, args);
+        return kept.has(k) ? clone(kept.get(k)) : undefined;
+      },
+      gen: () => gen,
+      // The same read in the background: no slow line while it waits.
+      quietly(name, ...args) { return out[name](...args, { quiet: true }); }
+    };
+    for (const name of Object.keys(base)) {
+      // The demo's writes answer with this.getJob, so each call keeps the api below as this.
+      const fn = typeof base[name] === 'function' ? base[name].bind(base) : base[name];
+      if (typeof fn !== 'function' || LEAVE.includes(name)) out[name] = fn;
+      else if (KEEP.includes(name)) {
+        out[name] = async (...args) => {
+          const opts = args.length && args[args.length - 1] && typeof args[args.length - 1] === 'object' && 'quiet' in args[args.length - 1] ? args.pop() : null;
+          const at = gen;
+          const data = await (opts ? fn(...args, opts) : fn(...args));
+          if (at === gen) kept.set(keyOf(name, args), clone(data));
+          return data;
+        };
+      } else if (name === 'retire') {
+        out[name] = (...args) => { kept.clear(); gen++; return fn(...args); };
+      } else {
+        const what = (args) => {
+          if (PROJECT_WRITES.includes(name) && typeof args[0] === 'string') {
+            const id = JSON.stringify([args[0]]);
+            return (k) => k.startsWith('listJobs ') || k.startsWith('listRecords ') || k.startsWith('accuracy ') || OF_PROJECT.some((n) => k === n + ' ' + id);
+          }
+          if (PRODUCT_WRITES.includes(name)) return (k) => k.startsWith('listProducts ');
+          return () => true;
+        };
+        out[name] = (...args) => {
+          const test = what(args);
+          gen++;
+          drop(test);
+          const done = () => { gen++; drop(test); };
+          let p;
+          try { p = fn(...args); } catch (err) { done(); throw err; }
+          if (p && typeof p.then === 'function') return p.then((v) => { done(); return v; }, (err) => { done(); throw err; });
+          done();
+          return p;
+        };
+      }
+    }
+    // Sign-out drops everything kept, whether or not the api below has anything of its own to stop.
+    if (!out.retire) out.retire = () => { kept.clear(); gen++; };
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------------------------
 
   window.TakeoffApi = {
     // Demo mode until the site has a backend and a Microsoft client ID.
     isDemo() { return !cfg.backendUrl; },
     create(user) {
-      if (this.isDemo()) return user.guest ? demoGuestApi(user) : demoApi(user);
-      return user.guest ? remoteGuestApi(user) : remoteApi(user);
+      if (user.guest) return this.isDemo() ? demoGuestApi(user) : remoteGuestApi(user);
+      return withMemory(this.isDemo() ? demoApi(user) : remoteApi(user));
     },
     // Staff: Microsoft sign-in. microsoftStart gives the address of Microsoft's page; microsoftReturn reads the answer.
     microsoftStart,

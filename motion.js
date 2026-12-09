@@ -91,7 +91,6 @@
     const wrap = list.closest('.steps-wrap');
     const host = wrap || list;
     const items = Array.from(list.children);
-    if (reduce() || stepsSeen) { list.classList.add('ended'); setRun(Infinity, Infinity); return; }
     let at = -2;
     let frame = 0;
     let settle = 0;
@@ -109,6 +108,8 @@
     let holdY = 0;
     let arriving = false;
     let onArrive = null;
+    // Below the state above, since setRun reads the pace when the line is timed.
+    if (reduce() || stepsSeen) { list.classList.add('ended'); setRun(Infinity, Infinity); return; }
     const skip = document.createElement('button');
     skip.type = 'button';
     skip.className = 'steps-skip';
