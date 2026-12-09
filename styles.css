@@ -1390,6 +1390,10 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .ck-draw > .pg-panel, .ck-draw > .boq-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ck-draw .pg-view { flex: 1; height: auto; min-height: 0; }
 .ck-draw .pg-hint { margin-top: 6px; font-size: 13px; }
+/* With the panel open on a tablet the drawing's column is narrow: the list of pages gives up width so Previous
+   and Next stay in the column instead of running under the panel's tabs. */
+.ck-draw .pg-nav { min-width: 0; max-width: 100%; }
+.ck-draw .pg-nav select { min-width: 0; }
 .ck-draw .boq-wrap { flex: 1; max-height: none; }
 .ck-split { position: relative; cursor: col-resize; touch-action: none; border-radius: var(--radius-s); }
 .ck-split::before {
