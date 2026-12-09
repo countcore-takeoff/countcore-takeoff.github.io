@@ -1117,6 +1117,12 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .v-actions .acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
 @media (min-width: 1000px) { .v-actions .acts { flex-wrap: nowrap; } }
 .revs .v-actions .btn { vertical-align: middle; }
+/* On a tablet a version's two buttons go one under the other when they do not fit side by side, so a long label
+   (the Arabic ones are) does not push the versions table past the screen. Each button keeps its label whole. */
+@media (min-width: 721px) and (max-width: 1000px) {
+  .revs td.v-actions { white-space: normal; }
+  .revs .v-actions .btn { white-space: nowrap; margin-block: 2px; }
+}
 .date-send { display: flex; align-items: flex-start; gap: 14px 18px; flex-wrap: wrap; margin-top: 8px; }
 .date-send .field { margin-top: 0; flex: 0 1 260px; }
 .date-send .field .hint { font-size: 13px; }
