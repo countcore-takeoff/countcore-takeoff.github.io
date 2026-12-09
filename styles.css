@@ -1376,6 +1376,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 16px;
   background: var(--header); border-bottom: 1px solid var(--header-rule);
 }
+.ck-ways { display: flex; flex-wrap: wrap; gap: 6px; }
 .ck-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; flex: 1 1 260px; min-width: 0; }
 .ck-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; line-height: 1.25; overflow-wrap: anywhere; }
 .ck-title .rev { font-size: 14px; }

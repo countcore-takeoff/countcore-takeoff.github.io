@@ -4251,7 +4251,7 @@
   // The drawings take most of the window, and a side panel beside them holds the BOQ, the legend list, the files
   // and, for a reviewer while the version waits for the manual check, the release and the note that sends it back.
   // The panel folds away and its width can be dragged or set with the arrow keys. The site's own bar is left out;
-  // Leave goes back to the version, and full screen hides the browser's bars too.
+  // Leave goes back to the version, All projects to the list, and full screen hides the browser's bars too.
   let checkSide = '';
   let checkFold = false;
   let checkWidth = 0;
@@ -4371,7 +4371,9 @@
     const zip = left.length > 1 ? allButton(left, (f) => o.file('file', f.name), 'btn btn-quiet btn-small', j.project + ' V' + d.v)
       : left.length === 1 ? dlButton(t('ck_download_one'), left[0].name, o.file('file', left[0].name), 'btn btn-quiet btn-small') : null;
     const bar = el('header', { class: 'ck-bar' },
-      el('a', { class: 'btn btn-quiet btn-small ck-leave', href: '#/job/' + id + '/v/' + d.v, text: t('ck_leave') }),
+      el('div', { class: 'ck-ways' },
+        el('a', { class: 'btn btn-quiet btn-small ck-leave', href: '#/job/' + id + '/v/' + d.v, text: t('ck_leave') }),
+        el('a', { class: 'btn btn-quiet btn-small ck-home', href: '#/', text: t('all_projects') })),
       el('div', { class: 'ck-name' },
         el('h1', { class: 'ck-title' }, el('bdi', { text: j.project }), ' ', revMark(d.v)),
         statusTag(j),
