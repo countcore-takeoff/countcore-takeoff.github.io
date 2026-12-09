@@ -492,7 +492,8 @@
         return wait(row(Object.assign({ email }, p)));
       },
       async signOutAll() { return wait({ ok: true }); },
-      async listJobs() { purge(); return wait(db.jobs.filter(canSee).map(pub)); },
+      // Each project as the backend lists it, with how the person reaches it: in the demo always as their own.
+      async listJobs() { purge(); return wait(db.jobs.filter(canSee).map((j) => Object.assign(pub(j), { access: 'own' }))); },
       async getJob(id) {
         purge();
         return wait(jobPage(find(id)));
@@ -1154,11 +1155,15 @@
   }
 
   function caller(user) {
-    return async function call(action, body, quiet) {
-      if (!user.session || (user.exp && user.exp * 1000 < Date.now() + 30000)) throw signedOut();
+    // o: { quiet } for a read in the background; { ahead } for a read made before any page asks for it, which leaves
+    // a sign-out or the details form to the page's own read and so changes nothing on the page.
+    return async function call(action, body, o) {
+      const ahead = !!(o && o.ahead);
+      if (!user.session || (user.exp && user.exp * 1000 < Date.now() + 30000)) throw ahead ? fail('e_signed_out') : signedOut();
       try {
-        return await post(Object.assign({ action, session: user.session }, body || {}), quiet);
+        return await post(Object.assign({ action, session: user.session }, body || {}), !!(o && o.quiet));
       } catch (err) {
+        if (ahead) throw err;
         if (err.key === 'e_signed_out') throw signedOut();
         // The backend wants the details form and the current terms first. The page decides what to do.
         if (err.key === 'e_details') window.dispatchEvent(new Event('takeoff:details'));
@@ -1250,8 +1255,8 @@
     // A backend from before the page call answers it with e_bad_request. The three reads it stands for then go
     // together, and the page call is not tried again in this session.
     let pageCall = true;
-    // The reads the site keeps take o, which is { quiet: true } for a read in the background.
-    const q = (o) => !!(o && o.quiet);
+    // The reads the site keeps take o: { quiet: true } for a read in the background, with ahead for one made early.
+    const q = (o) => o || null;
     return {
       mode: 'remote',
       me: () => call('me'),
@@ -1334,7 +1339,7 @@
       revokeShare: (id, shareId) => call('revokeShare', { id, shareId }),
       viewVersion: (id, v) => call('viewVersion', { id, v }),
       readBlob: (where, onProgress, stop) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : '', stop),
-      serviceStatus: () => call('serviceStatus'),
+      serviceStatus: (o) => call('serviceStatus', null, q(o)),
       staffDirectory: (o) => call('staffDirectory', null, q(o)),
       listPeople: () => call('listPeople', { filter: 'all' }),
       approvePosition: (email, position, seen) => call('approvePosition', { email, position: position || '', seen }),
@@ -1466,8 +1471,23 @@
   // the project page then shows what it kept and corrects it when the new answer comes.
   const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'readBlob', 'reportError'];
 
+  // An answer loaded ahead (out.ahead) is shown as it is, without asking again, when its page opens this soon after.
+  const AHEAD_FRESH_MS = 10000;
+
+  // A page waiting on a read that was already on its way in the background gets the slow line as if it had asked.
+  function watchSlow(p) {
+    let slow = false;
+    const timer = setTimeout(() => { slow = true; slowBy(1); }, SLOW_MS);
+    const end = () => { clearTimeout(timer); if (slow) slowBy(-1); };
+    p.then(end, end);
+    return p;
+  }
+
   function withMemory(base) {
+    // By read: { data, at, ahead }. at is when the answer came; ahead marks an answer loaded before any page asked.
     const kept = new Map();
+    // Reads on their way, by read. The same read asked again meanwhile waits for that answer instead of asking twice.
+    const going = new Map();
     // Goes up with each write, at its start and at its end.
     let gen = 0;
     const keyOf = (name, args) => name + ' ' + JSON.stringify(args);
@@ -1476,23 +1496,68 @@
       // The answer kept for this read, or undefined.
       kept(name, ...args) {
         const k = keyOf(name, args);
-        return kept.has(k) ? clone(kept.get(k)) : undefined;
+        return kept.has(k) ? clone(kept.get(k).data) : undefined;
+      },
+      // How many milliseconds ago the kept answer came, or -1 when none is kept.
+      age(name, ...args) {
+        const e = kept.get(keyOf(name, args));
+        return e ? Date.now() - e.at : -1;
+      },
+      // Whether the read is on its way now.
+      going(name, ...args) {
+        const g = going.get(keyOf(name, args));
+        return !!g && g.gen === gen;
+      },
+      // True once for an answer loaded ahead in the last few seconds, which its page then shows without asking again.
+      fresh(name, ...args) {
+        const e = kept.get(keyOf(name, args));
+        if (!e || !e.ahead || Date.now() - e.at >= AHEAD_FRESH_MS) return false;
+        e.ahead = false;
+        return true;
       },
       gen: () => gen,
       // The same read in the background: no slow line while it waits.
-      quietly(name, ...args) { return out[name](...args, { quiet: true }); }
+      quietly(name, ...args) { return out[name](...args, { quiet: true }); },
+      // A read made before any page asks for it. It is quiet, and a sign-out or the details form it runs into is left
+      // to the page's own read, so it changes nothing on the page.
+      ahead(name, ...args) { return out[name](...args, { quiet: true, ahead: true }); },
+      // Drops everything kept, and keeps nothing from reads on their way, while the sign-in goes on.
+      forget() { kept.clear(); gen++; }
     };
     for (const name of Object.keys(base)) {
       // The demo's writes answer with this.getJob, so each call keeps the api below as this.
       const fn = typeof base[name] === 'function' ? base[name].bind(base) : base[name];
       if (typeof fn !== 'function' || LEAVE.includes(name)) out[name] = fn;
       else if (KEEP.includes(name)) {
-        out[name] = async (...args) => {
+        out[name] = (...args) => {
           const opts = args.length && args[args.length - 1] && typeof args[args.length - 1] === 'object' && 'quiet' in args[args.length - 1] ? args.pop() : null;
+          const k = keyOf(name, args);
+          const ahead = !!(opts && opts.ahead);
+          const was = going.get(k);
+          if (was && was.gen === gen) {
+            if (!ahead) was.seen = true;
+            // A read made ahead that fails is made again for a page waiting on it, so the page meets the error as
+            // its own read would.
+            const p = was.p.then(() => clone(was.copy), (err) => {
+              if (!was.ahead || ahead) throw err;
+              return opts ? out[name](...args, opts) : out[name](...args);
+            });
+            return opts || !was.quiet ? p : watchSlow(p);
+          }
           const at = gen;
-          const data = await (opts ? fn(...args, opts) : fn(...args));
-          if (at === gen) kept.set(keyOf(name, args), clone(data));
-          return data;
+          // seen: a page asked for this answer, so it is not one loaded ahead.
+          const entry = { gen: at, quiet: !!opts, ahead, seen: !ahead, copy: null };
+          let p;
+          try { p = Promise.resolve(opts ? fn(...args, opts) : fn(...args)); } catch (err) { p = Promise.reject(err); }
+          entry.p = p.then((data) => {
+            entry.copy = clone(data);
+            if (at === gen) kept.set(k, { data: entry.copy, at: Date.now(), ahead: !entry.seen });
+            return data;
+          });
+          going.set(k, entry);
+          const done = () => { if (going.get(k) === entry) going.delete(k); };
+          entry.p.then(done, done);
+          return entry.p;
         };
       } else if (name === 'retire') {
         out[name] = (...args) => { kept.clear(); gen++; return fn(...args); };

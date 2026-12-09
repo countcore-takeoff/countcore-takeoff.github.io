@@ -158,6 +158,8 @@
   let seq = 0;
   let service = null;
   let servicePending = null;
+  // The takeoff PC's state, asked for with the check of a saved sign-in: { mine, p }, taken by the first serviceLine.
+  let serviceFirst = null;
   const listState = { q: '', f: 'all' };
   const productState = { q: '', sys: '' };
   const recState = { q: '' };
@@ -297,12 +299,13 @@
 
   // A page seen before in this sign-in is drawn at once from the answer kept then (api.kept), and the backend is
   // asked again in the background. onNewer(data) draws the newer answer, only if it differs, and only once the
-  // person is not in the middle of something on the page.
+  // person is not in the middle of something on the page. An answer loaded ahead a few seconds before is shown as
+  // it is, as it is as new as asking again would give.
   async function keptRead(name, args, live, onNewer) {
     const mine = api;
     const had = mine.kept ? mine.kept(name, ...args) : undefined;
     if (had === undefined) return mine[name](...args);
-    freshen(name, args, live, had, onNewer);
+    if (!(mine.fresh && mine.fresh(name, ...args))) freshen(name, args, live, had, onNewer);
     return had;
   }
   // Asks again in the background for what the page shows (shown) and draws the answer if it differs. An answer
@@ -354,6 +357,109 @@
     }
     go();
   }
+
+  // ---------- reading ahead
+
+  // The first page's read, sent with the check of a saved sign-in so both answers come back in one wait. It is read
+  // ahead (api.ahead): it changes nothing on the page, the page takes its answer from what the tab keeps, and the
+  // answer is dropped if the check fails or the details form comes first. The viewer and the check view are left out,
+  // as opening a version writes a receipt.
+  function readFirst(a, u) {
+    if (!a.ahead) return;
+    const h = route();
+    const go = (name, ...args) => { a.ahead(name, ...args).catch(() => { /* the page asks again */ }); };
+    const m = h.match(/^\/job\/([A-Za-z0-9-]+)$/);
+    if (h === '/' || (h === '/check' && u.reviewer)) go('listJobs');
+    else if (m) go('getJobPage', m[1]);
+    else if (h === '/records') { go('listRecords'); if (u.reviewer) go('accuracy'); }
+    else if (h === '/products') go('listProducts');
+    if (a.serviceStatus) {
+      const p = a.serviceStatus({ quiet: true, ahead: true });
+      p.catch(() => { /* the page asks again */ });
+      serviceFirst = { mine: a, p };
+    }
+  }
+
+  // A project the person may open next is read ahead into what the tab keeps, so its page draws at once: the first
+  // few on the project list a moment after it shows, and one the pointer rests on or the keyboard reaches. Only
+  // projects the person reaches as their own are read ahead. Opening a project through a position writes the access
+  // log, and the log is for projects someone opened, so those wait for the click. Nothing is read ahead while the
+  // tab is hidden or the browser asks to save data, a project is not read ahead twice in a minute, and no more than
+  // AHEAD_MAX are read ahead in ten minutes.
+  const AHEAD_TOP = 3;
+  const AHEAD_AT_ONCE = 2;
+  const AHEAD_AFTER_MS = 300;
+  const AHEAD_REST_MS = 100;
+  const AHEAD_AGAIN_MS = 60000;
+  const AHEAD_MAX = 60;
+  // own: the projects the person reaches as their own, from the latest list. at: when each was last read ahead.
+  // queue: { id, still, link } waiting for a free place, link marking a project the pointer or the keyboard is on.
+  // sent: the times of the reads ahead in the last ten minutes.
+  const aheadState = () => ({ own: new Set(), at: new Map(), queue: [], busy: 0, sent: [], timer: 0, rest: 0 });
+  let ahead = aheadState();
+  function noteOwn(jobs) {
+    ahead.own = new Set((jobs || []).filter((j) => j.access === 'own').map((j) => j.id));
+  }
+  function aheadOk() {
+    return !!api && !!api.ahead && !!user && !user.guest && !needsDetails() && document.visibilityState === 'visible'
+      && !(navigator.connection && navigator.connection.saveData);
+  }
+  function aheadWanted(id) {
+    if (!ahead.own.has(id)) return false;
+    const at = ahead.at.get(id);
+    if (at && Date.now() - at < AHEAD_AGAIN_MS) return false;
+    return api.kept('getJobPage', id) === undefined && !api.going('getJobPage', id);
+  }
+  // Starts the reads waiting, two at a time. A hidden tab leaves them waiting until it shows again.
+  function aheadPump() {
+    const st = ahead;
+    st.sent = st.sent.filter((x) => Date.now() - x < 600000);
+    while (st.busy < AHEAD_AT_ONCE && st.queue.length && st.sent.length < AHEAD_MAX && aheadOk()) {
+      const { id, still } = st.queue.shift();
+      if (!still() || !aheadWanted(id)) continue;
+      st.at.set(id, Date.now());
+      st.sent.push(Date.now());
+      st.busy++;
+      api.ahead('getJobPage', id).catch(() => { /* the page asks again */ }).then(() => {
+        st.busy--;
+        if (ahead === st) aheadPump();
+      });
+    }
+  }
+  // The first projects of the list as drawn (table), read ahead while the list is still the page (still).
+  function aheadTop(table, still) {
+    clearTimeout(ahead.timer);
+    ahead.timer = setTimeout(() => {
+      if (!still()) return;
+      const ids = [...table.querySelectorAll('tbody td.num a')].slice(0, AHEAD_TOP).map(linkedJob).filter(Boolean);
+      ahead.queue = ahead.queue.filter((x) => x.link).concat(ids.map((id) => ({ id, still })));
+      aheadPump();
+    }, AHEAD_AFTER_MS);
+  }
+  // The project a link opens, when it opens the project page itself.
+  function linkedJob(node) {
+    const a = node && node.closest ? node.closest('a[href^="#/job/"]') : null;
+    const m = a && /^#\/job\/([A-Za-z0-9-]+)$/.exec(a.getAttribute('href'));
+    return m ? m[1] : null;
+  }
+  // A link the pointer rests on or the keyboard stays on goes first, in place of any such link before it.
+  function aheadRest(e) {
+    const id = linkedJob(e.target);
+    clearTimeout(ahead.rest);
+    if (!id || e.pointerType === 'touch' || !ahead.own.has(id)) return;
+    ahead.rest = setTimeout(() => {
+      ahead.queue = [{ id, still: () => true, link: true }].concat(ahead.queue.filter((x) => !x.link));
+      aheadPump();
+    }, AHEAD_REST_MS);
+  }
+  function aheadLeave(e) {
+    if (linkedJob(e.target)) clearTimeout(ahead.rest);
+  }
+  document.addEventListener('pointerover', aheadRest);
+  document.addEventListener('pointerout', aheadLeave);
+  document.addEventListener('focusin', aheadRest);
+  document.addEventListener('focusout', aheadLeave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') aheadPump(); });
 
   function say(text) {
     announcer.textContent = '';
@@ -826,6 +932,10 @@
     tray.replaceChildren();
     tray.hidden = true;
     service = null;
+    serviceFirst = null;
+    clearTimeout(ahead.timer);
+    clearTimeout(ahead.rest);
+    ahead = aheadState();
     directory = null;
   }
   function signOut() {
@@ -850,6 +960,8 @@
   async function startSession(u, fresh) {
     const a = A.create(u);
     if (!fresh) {
+      // The first page's read goes out with the check of the saved sign-in, not after it.
+      if (!u.guest) readFirst(a, u);
       try {
         const me = await a.me();
         u.reviewer = !!me.reviewer;
@@ -858,6 +970,9 @@
         u.approver = !!me.approver;
         u.level = me.level || 1;
       } catch (err) {
+        // Whatever the first read brings is dropped with this sign-in.
+        if (a.forget) a.forget();
+        serviceFirst = null;
         clearSession();
         if (err.key === 'e_signed_out') { user = null; api = null; render(); return; }
         showSignInError(err, u.guest);
@@ -866,6 +981,8 @@
     }
     user = u;
     api = a;
+    // The details form comes first: nothing read before it is kept.
+    if (needsDetails() && a.forget) a.forget();
     saveSession(user);
     if (fresh) {
       moved = true;
@@ -1194,7 +1311,10 @@
     if (service && Date.now() - service.at < 5 * 60000) { paint(); return slot; }
     if (!servicePending) {
       const mine = api;
-      servicePending = mine.serviceStatus()
+      // The first answer may be on its way already, asked for with the check of the saved sign-in.
+      const early = serviceFirst && serviceFirst.mine === mine ? serviceFirst.p : null;
+      serviceFirst = null;
+      servicePending = (early ? early.catch(() => mine.serviceStatus()) : mine.serviceStatus())
         .then((r) => { if (api === mine) service = { at: Date.now(), worker: r.worker }; })
         .catch(() => { if (api === mine) service = { at: Date.now(), worker: null }; })
         .then(() => { servicePending = null; });
@@ -1666,12 +1786,14 @@
       el('div', { class: 'filter-f' }, el('label', { for: 'pj-f', text: t('pj_show') }), f),
       count);
     function show() {
+      noteOwn(jobs);
       if (!jobs.length) {
         slot.replaceChildren(el('div', { class: 'start-empty' }, el('p', { text: t('no_projects') }), el('p', null, el('a', { href: '#/guide', text: t('h_guide_link') }))));
         return;
       }
       if (filters.parentNode !== slot) slot.replaceChildren(filters, tableSlot);
       draw();
+      aheadTop(tableSlot, live);
     }
     show();
   }
@@ -5061,6 +5183,7 @@
       el('h1', { id: 'c-h', text: t('check_title') }),
       el('p', { class: 'hint lede-hint', text: t('check_hint') }), slot)));
     const show = (all) => {
+      noteOwn(all);
       const jobs = all.filter((j) => j.status === 'checking');
       slot.replaceChildren(jobs.length ? jobTable(jobs) : el('p', { class: 'empty', text: t('check_none') }));
     };
