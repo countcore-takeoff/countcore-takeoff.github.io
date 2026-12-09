@@ -54,6 +54,8 @@
   --paper-thin: #8d887e;
   --paper-markup: #c92f26;
   --shadow: rgba(20, 20, 22, 0.28);
+  /* The edge of the boxes that go with the pins on a drawing. */
+  --pin-line: #005aff;
 
   --sans: 'Archivo', 'Segoe UI', Tahoma, system-ui, sans-serif;
   /* Corners grow with the size of the thing: marks inside text 6 px, buttons and fields 10, panels and tables 14,
@@ -83,6 +85,7 @@ html[data-theme=dark] {
   --accent-dark: #ffe27a;
   --accent-wash: #37321f;
   --accent-line: rgba(245, 209, 63, 0.55);
+  --pin-line: #5b8dff;
   --btn-bg: #f5d13f;
   --btn-bg-hover: #ffdc4f;
   --btn-text: #1b1b1d;
@@ -1205,6 +1208,63 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .pg-panel:fullscreen .pg-hint { display: none; }
 .pg-panel::backdrop { background: var(--page); }
 
+/* Concerns on the pages. The pins lie on a layer the size of the page as it lies; each pin's spot on the page comes
+   in --x and --y, and the layer's class follows the turn, so a pin keeps its place however the drawing is zoomed,
+   moved or turned. The pins sit on the white of the drawing in both themes, so their colours are fixed, and blue,
+   apart from the red marks of the count; the takeoff PC rings the spot in the same blue. A ring leaves the spot
+   itself in sight, with the number on a tag beside it. */
+.pg-pins { position: absolute; inset: 0; pointer-events: none; }
+.pg-pin {
+  position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%);
+  width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 3px solid #005aff; border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #ffffff, inset 0 0 0 1.5px #ffffff;
+}
+.pg-pins.t1 .pg-pin { left: calc((1 - var(--y)) * 100%); top: calc(var(--x) * 100%); }
+.pg-pins.t2 .pg-pin { left: calc((1 - var(--x)) * 100%); top: calc((1 - var(--y)) * 100%); }
+.pg-pins.t3 .pg-pin { left: calc(var(--y) * 100%); top: calc((1 - var(--x)) * 100%); }
+.pg-pin-n {
+  position: absolute; left: 21px; top: -15px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px;
+  background: #005aff; color: #ffffff; font: 700 12px/18px var(--sans); text-align: center; border: 1.5px solid #ffffff;
+}
+.pg-pin.new { border-style: dashed; }
+/* Pins of a note already sent: an open tag, so they read apart from the ones being written. */
+.pg-pin.sent .pg-pin-n { background: #ffffff; color: #0046c7; border-color: #005aff; }
+.pg-pin.on { width: 38px; height: 38px; margin: -19px 0 0 -19px; border-width: 4px; outline: 2px solid #005aff; outline-offset: 4px; }
+.pg-pin.on .pg-pin-n { background: #005aff; color: #ffffff; border-color: #ffffff; left: 28px; top: -18px; }
+.pg-view.pinning, .pg-view.pinning.zoomed { cursor: crosshair; }
+.pg-view.pinning.dragging { cursor: grabbing; }
+.pg-ct { display: flex; }
+.ct-add { display: inline-flex; align-items: center; gap: 6px; }
+.ct-add[aria-expanded=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.ct-new, .ct-focus {
+  margin: 0 0 12px; padding: 12px 14px; background: var(--sheet); border: 1px solid var(--rule-strong);
+  border-inline-start: 3px solid var(--pin-line); border-radius: var(--radius);
+}
+.ct-new[hidden] { display: none; }
+.ct-new-h { font-weight: 600; margin-bottom: 4px; }
+.ct-new-hint { margin: 0 0 8px; }
+.ct-new textarea { width: 100%; min-height: 4.2em; line-height: 1.45; }
+.ct-new-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+.ct-new-btns { display: flex; gap: 8px; margin-inline-start: auto; }
+.ct-focus p { margin: 0; max-width: 90ch; }
+.ct-focus .hint { margin-top: 6px; }
+.ct-box { margin: 4px 0 18px; max-width: 80ch; }
+.ct-h { font-size: 15px; margin: 0 0 6px; }
+.ct-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.ct-item { display: grid; gap: 4px; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.ct-where { font-size: 14px; font-weight: 600; }
+.ct-n { font-variant-numeric: tabular-nums; }
+.ct-acts { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.ct-item textarea { width: 100%; min-height: 4.2em; }
+.ct-none { margin: 0; }
+.ct-open { margin: 6px 0 0; }
+/* Concerns sent, under an issue or a send-back, by sheet. */
+.ct-sent { display: block; margin-top: 6px; max-width: 80ch; }
+.ct-group + .ct-group { margin-top: 6px; }
+.ct-sheet { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.ct-items { list-style: none; margin: 2px 0 0; padding: 0; }
+.log .ct-items li { display: block; padding: 2px 0; border: 0; }
+
 /* Boxes that scroll keep their rounded corners: a slim rounded bar on a clear track that stops short of the
    corners. Browsers without these settings get their thin bar in the same colours. */
 :is(.boq-wrap, .pg-view, .table-scroll)::-webkit-scrollbar { width: 12px; height: 12px; }
@@ -1669,7 +1729,9 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .pg-view { display: block !important; height: auto !important; padding: 0 !important; }
   .pg-stage { width: auto !important; height: auto !important; }
   .pg-img { position: static !important; width: 100% !important; height: auto !important; transform: none !important; }
-  .pg-level, .pg-hint { display: none !important; }
+  .pg-level, .pg-hint, .pg-ct, .ct-new, .ct-acts { display: none !important; }
+  /* On paper the page lies unturned, and its pins with it. */
+  .pg-pins .pg-pin { left: calc(var(--x) * 100%) !important; top: calc(var(--y) * 100%) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .boq th, .boq thead th { position: static; }
   .pg-view img { width: 100% !important; height: auto; }
   .rv { opacity: 1 !important; transform: none !important; }

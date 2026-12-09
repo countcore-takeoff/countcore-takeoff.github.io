@@ -164,6 +164,10 @@
     return guest === w.startsWith('/shared/') ? w : null;
   }
   const pageUrls = new Map();
+  // Concerns written but not sent yet: one list for the send-back of the version in the check and one for an issue on
+  // the latest version, each with its general text. They stay while the visitor moves between the project page, the
+  // viewer and the check view, and a list made on another version is dropped.
+  const concernDrafts = new Map();
 
   // ---------- small helpers ----------
 
@@ -743,6 +747,7 @@
     api = null;
     productCache = null;
     draft = null;
+    concernDrafts.clear();
     keepChoice = false;
     listState.q = '';
     listState.f = 'all';
@@ -2734,9 +2739,219 @@
       j.keepForTesting ? el('p', { class: 'hint', text: t('d_keep') }) : null);
   }
 
-  function issueBlock(j, redraw) {
+  // ---------- concerns: points on the pages of a version ----------
+
+  // A send-back or an issue can carry concerns besides its general text: each on the page of the drawing the person was
+  // looking at, with a numbered pin on the spot or without one. They are numbered in the order they were added, and a
+  // pin carries its concern's number. The backend takes at most CONCERN_MAX, each up to CONCERN_TEXT_MAX characters,
+  // and the general text with every concern within REVIEW_NOTE_MAX.
+  const CONCERN_MAX = 50;
+  const CONCERN_TEXT_MAX = 2000;
+  function concernDraft(id, kind, v) {
+    const key = id + '|' + kind;
+    let d = concernDrafts.get(key);
+    if (!d || d.v !== v) {
+      d = { key, v, list: [], text: '', subs: new Set() };
+      concernDrafts.set(key, d);
+    }
+    return d;
+  }
+  // Each part that shows a draft hears its changes until the next page is drawn, even while it is put aside, as the
+  // check view does with the parts of its side panel.
+  function watchDraft(d, fn) {
+    d.subs.add(fn);
+  }
+  const draftChanged = (d) => [...d.subs].forEach((fn) => fn());
+  const draftTotal = (d, text) => String(text || '').trim().length + d.list.reduce((n, c) => n + c.text.length, 0);
+  const draftPayload = (d) => d.list.map((c) => {
+    const out = { v: d.v, page: c.page, label: c.label, text: c.text };
+    if (c.x != null) { out.x = c.x; out.y = c.y; }
+    return out;
+  });
+  const pageName = (p) => (p ? p.label || p.name : '');
+
+  // The concerns of a draft, in the form that sends them: each with its sheet, its pin number and its text, to edit or
+  // remove before sending. empty says how to add one where the form is; open links to the drawings from a page that has
+  // none.
+  function concernList(d, opts) {
+    const box = el('div', { class: 'ct-box', role: 'group', 'aria-labelledby': 'ct-h-' + opts.id });
+    let editing = -1;
+    function item(c, k) {
+      const n = k + 1;
+      const where = el('span', { class: 'ct-where' }, el('span', { class: 'ct-n', text: n + '.' }), ' ', ltr(c.label || ''),
+        el('span', { class: 'muted' }, ', ', c.x != null ? t('ct_pin_n', { n }) : t('ct_no_pin')));
+      if (editing === k) {
+        const id = 'ct-edit-' + opts.id + '-' + n;
+        const box2 = el('textarea', { id, rows: '3', dir: 'auto', maxlength: String(CONCERN_TEXT_MAX) });
+        box2.value = c.text;
+        const msg = el('div');
+        const save = () => {
+          const v = box2.value.trim();
+          if (!v) { const errs = errorBox(new Error(t('ct_empty'))); msg.replaceChildren(errs); flagFields(row, [box2], errs); return; }
+          c.text = v;
+          editing = -1;
+          draftChanged(d);
+          say(t('ct_saved', { n }));
+        };
+        const row = el('li', { 'data-key': 'ct-' + n, class: 'ct-item ct-editing' }, where,
+          el('label', { class: 'sr-only', for: id, text: t('ct_on', { n, label: c.label || '' }) }), box2,
+          el('div', { class: 'ct-acts' },
+            el('button', { type: 'button', class: 'btn btn-small', text: t('ct_save_edit'), onclick: save }),
+            el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('ct_cancel'), onclick: () => { editing = -1; draw(); } })),
+          msg);
+        requestAnimationFrame(() => { if (box2.isConnected) box2.focus(); });
+        return row;
+      }
+      return el('li', { 'data-key': 'ct-' + n, class: 'ct-item' }, where,
+        el('bdi', { class: 'pre ct-text', text: c.text }),
+        el('div', { class: 'ct-acts' },
+          el('button', { type: 'button', class: 'link', 'aria-label': t('ct_edit_name', { n }), text: t('ct_edit'), onclick: () => { editing = k; draw(); } }),
+          el('button', { type: 'button', class: 'link', 'aria-label': t('ct_remove_name', { n }), text: t('remove'), onclick: () => {
+            d.list.splice(k, 1);
+            editing = -1;
+            draftChanged(d);
+            say(t('ct_removed', { n }));
+          } })));
+    }
+    function draw() {
+      const n = d.list.length;
+      box.replaceChildren(...[
+        el('h3', { class: 'ct-h', id: 'ct-h-' + opts.id, text: t('ct_title', { n }) }),
+        n ? el('ol', { class: 'ct-list' }, d.list.map(item)) : el('p', { class: 'hint ct-none', text: opts.empty }),
+        opts.open ? el('p', { class: 'ct-open' }, opts.open) : null].filter(Boolean));
+    }
+    watchDraft(d, () => { editing = Math.min(editing, d.list.length - 1); draw(); });
+    draw();
+    return box;
+  }
+
+  // The part of the drawing panel that adds a concern on the page shown: a button in the drawing's tools, and a strip
+  // above the drawing with the concern's text. While the strip is open, one click or tap on the drawing puts the
+  // numbered pin there, and another moves it. Everything but the pin works from the keyboard. ctl tells it the page
+  // shown and draws the pins again. c.onStart runs when a concern is started, so the form listing them can show.
+  function concernTool(c, ctl) {
+    const d = c.draft;
+    let pending = null;
+    const label = el('label', { for: 'ct-new-text', class: 'ct-new-h', text: t('ct_add_title') });
+    const hint = el('p', { class: 'hint ct-new-hint', id: 'ct-new-hint' });
+    const text = el('textarea', { id: 'ct-new-text', rows: '2', dir: 'auto', maxlength: String(CONCERN_TEXT_MAX), 'aria-describedby': 'ct-new-hint' });
+    const msg = el('div', { class: 'ct-new-msg' });
+    const unpin = el('button', { type: 'button', class: 'link ct-unpin', text: t('ct_unpin'), onclick: () => {
+      pending.x = pending.y = undefined;
+      paint();
+      ctl.redraw();
+      text.focus();
+    } });
+    const strip = el('div', { class: 'ct-new', role: 'group', 'aria-labelledby': 'ct-new-h', hidden: true },
+      el('span', { class: 'sr-only', id: 'ct-new-h', text: t('ct_add_title') }),
+      label, hint, text,
+      el('div', { class: 'ct-new-row' },
+        unpin,
+        el('span', { class: 'ct-new-btns' },
+          el('button', { type: 'button', class: 'btn btn-small', text: t('ct_save'), onclick: () => finish(true) }),
+          el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('ct_cancel'), onclick: () => finish(false) }))),
+      msg);
+    text.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); }
+    });
+    const button = el('button', { type: 'button', class: 'btn btn-quiet btn-small ct-add', 'aria-label': t('ct_add_title'), title: t('ct_add_title'), 'aria-expanded': 'false', 'aria-controls': 'ct-new-text', onclick: start },
+      viewIcon('pin'), el('span', { text: t('ct_add') }));
+    function paint() {
+      if (!pending) return;
+      label.replaceChildren(...tn('ct_on', { n: d.list.length + 1, label: pending.label || pending.name }));
+      hint.textContent = t(pending.x != null ? 'ct_pin_set' : 'ct_pin_hint');
+      unpin.hidden = pending.x == null;
+    }
+    function start() {
+      const { i, p } = ctl.where();
+      if (!p) return;
+      if (d.list.length >= CONCERN_MAX) { msg.replaceChildren(errorBox(new Error(t('ct_full')))); strip.hidden = false; return; }
+      pending = { i, label: p.label || '', name: pageName(p) };
+      msg.replaceChildren();
+      text.value = '';
+      text.removeAttribute('aria-invalid');
+      strip.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      paint();
+      ctl.redraw();
+      if (c.onStart) c.onStart();
+      text.focus();
+    }
+    function finish(keep) {
+      if (keep && pending) {
+        const v = text.value.trim();
+        if (!v) { const errs = errorBox(new Error(t('ct_empty'))); msg.replaceChildren(errs); flagFields(strip, [text], errs); return; }
+        const item = { page: pending.i + 1, label: pending.label, text: v };
+        if (pending.x != null) { item.x = pending.x; item.y = pending.y; }
+        d.list.push(item);
+        say(t('ct_added', { n: d.list.length, label: pending.name }));
+      }
+      pending = null;
+      msg.replaceChildren();
+      strip.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      ctl.redraw();
+      if (keep) draftChanged(d);
+      button.focus();
+    }
+    watchDraft(d, () => { paint(); ctl.redraw(); });
+    const round = (n) => Math.round(Math.min(1, Math.max(0, n)) * 10000) / 10000;
+    return {
+      button, strip,
+      pinning: () => !!pending,
+      place(pt) {
+        pending.x = round(pt.x);
+        pending.y = round(pt.y);
+        paint();
+        ctl.redraw();
+        say(t('ct_pin_set'));
+      },
+      // A concern being written follows the page shown; a pin put on the page before is left behind.
+      pageChanged(i, p) {
+        if (!pending || pending.i === i) return;
+        pending = { i, label: p.label || '', name: pageName(p) };
+        paint();
+      },
+      pins(i, p) {
+        const out = [];
+        d.list.forEach((x, k) => {
+          if (x.page === i + 1 && x.label === (p.label || '') && x.x != null) out.push({ n: k + 1, x: x.x, y: x.y, text: x.text, name: t('ct_on', { n: k + 1, label: pageName(p) }) });
+        });
+        if (pending && pending.i === i && pending.x != null) out.push({ n: d.list.length + 1, x: pending.x, y: pending.y, cls: 'new', name: t('ct_on', { n: d.list.length + 1, label: pageName(p) }) });
+        return out;
+      }
+    };
+  }
+
+  // The concerns of a note sent, grouped by sheet in page order with the general ones last. A concern on a page links
+  // to the viewer of its version on that page with its pin, while that version is on the site with its drawings.
+  function sentConcerns(j, ref, concerns) {
+    if (!ref || !concerns || !concerns.length) return null;
+    const groups = new Map();
+    concerns.forEach((c, k) => {
+      const key = c.page ? (c.label || '#' + c.page) : '';
+      if (!groups.has(key)) groups.set(key, { page: c.page || Infinity, label: c.label || '', items: [] });
+      groups.get(key).items.push({ c, n: k + 1 });
+    });
+    const shown = (v) => j.versions.some((x) => x.v === v && x.pageCount && !x.filesGoneOn);
+    return el('div', { class: 'ct-sent' }, [...groups.values()].sort((a, b) => a.page - b.page).map((g) => el('div', { class: 'ct-group' },
+      el('p', { class: 'ct-sheet' }, g.page === Infinity ? t('ct_general') : (g.label ? ltr(g.label) : t('ct_page', { n: g.page }))),
+      el('ul', { class: 'ct-items' }, g.items.map(({ c, n }) => el('li', null,
+        c.page && shown(c.v)
+          ? el('a', { href: '#/job/' + j.id + '/v/' + c.v + '/c/' + ref + '/' + n, 'aria-label': t(c.x != null ? 'ct_go_pin' : 'ct_go', { n, label: c.label || '' }), text: t('ct_n', { n }) })
+          : el('span', { class: 'ct-n-text', text: t('ct_n', { n }) }),
+        c.x != null ? el('span', { class: 'muted' }, ' (', t('ct_pin_n', { n }), ')') : null,
+        ': ', el('bdi', { class: 'pre', text: c.text })))))));
+  }
+
+  function issueBlock(j, redraw, inViewer) {
     const files = [];
-    const text = el('textarea', { id: 'issue-text', rows: '4', required: true, dir: 'auto', maxlength: '4000', 'aria-describedby': 'issue-text-hint' });
+    const v = j.versions.length;
+    const d = concernDraft(j.id, 'issue', v);
+    const latest = j.versions[v - 1];
+    const text = el('textarea', { id: 'issue-text', rows: '4', dir: 'auto', maxlength: '4000', 'aria-describedby': 'issue-text-hint' });
+    text.value = d.text;
+    text.addEventListener('input', () => { d.text = text.value; });
     const fileInput = el('input', { type: 'file', id: 'issue-files', multiple: true, accept: cfg.issueFiles, 'aria-describedby': 'issue-files-hint', class: 'sr-only' });
     const fileMsg = el('div');
     const list = el('ul', { class: 'files' });
@@ -2754,16 +2969,27 @@
       list.replaceChildren(...files.map((f, i) => el('li', null, el('span', { class: 'f-name', dir: 'auto', text: f.name }), el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
         el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { files.splice(i, 1); fileInput.dispatchEvent(new Event('change')); } }))));
     });
+    const canOpen = !inViewer && latest && latest.pageCount && !latest.filesGoneOn;
+    const concerns = concernList(d, { id: inViewer ? 'iv' : 'ip', empty: t(inViewer ? 'ct_none_view' : canOpen ? 'ct_none_page' : 'ct_none_no_pages'),
+      open: canOpen ? el('a', { href: '#/job/' + j.id + '/v/' + v, text: t('ct_open_view') }) : null });
     const form = el('form', { class: 'issue', novalidate: true, onsubmit: async (e) => {
       e.preventDefault();
-      const bad = !text.value.trim() ? [text, t('i_empty')] : !dateOk(date.box.value) ? [date.box, t('p_date')] : null;
+      const said = text.value.trim();
+      const bad = !said && !d.list.length ? [text, t('i_empty')] : draftTotal(d, said) > REVIEW_NOTE_MAX ? [text, t('ct_too_long', { max: REVIEW_NOTE_MAX.toLocaleString(L.locale()) })]
+        : !dateOk(date.box.value) ? [date.box, t('p_date')] : null;
       const errs = bad ? errorBox(new Error(bad[1])) : null;
       msg.replaceChildren(errs || '');
       flagFields(e.target, bad ? [bad[0]] : [], errs);
       if (bad) return;
       btn.disabled = true;
-      try { redraw(await api.reportIssue(j.id, text.value.trim(), files, date.box.value)); say(t('i_say')); } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
+      try {
+        const next = await api.reportIssue(j.id, said, files, date.box.value, draftPayload(d));
+        concernDrafts.delete(d.key);
+        redraw(next);
+        say(t('i_say'));
+      } catch (err) { msg.replaceChildren(errorBox(err)); btn.disabled = false; }
     } },
+    concerns,
     el('div', { class: 'field' }, el('label', { for: 'issue-text', text: t('i_what') }), text, el('p', { class: 'hint', id: 'issue-text-hint', text: t('i_hint') })),
     el('div', { class: 'field' }, el('label', { for: 'issue-files', text: t('i_attach') }),
       el('div', { class: 'file-pick' }, fileInput, el('label', { class: 'btn btn-quiet file-btn', for: 'issue-files', text: t('files_add') })),
@@ -2777,9 +3003,10 @@
       el('h2', { id: 'il-h', text: t('i_list') }),
       el('ul', { class: 'log' }, j.issues.map((i) => el('li', null,
         el('span', { class: 'log-at', text: fmtTime(i.at) }),
-        el('span', null, el('bdi', { text: i.text }), ' ', el('span', { class: 'muted', dir: 'ltr', text: shortName(i.by) }),
+        el('span', null, i.text ? el('bdi', { text: i.text }) : t('ct_only', { n: (i.concerns || []).length }), ' ', el('span', { class: 'muted', dir: 'ltr', text: shortName(i.by) }),
           i.date && i.date !== dayOf(i.at) ? el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(i.date) }), ')') : null,
-          i.files.length ? el('span', { class: 'muted' }, ' (', ltr(i.files.map((f) => f.name).join(', ')), ')') : null)))));
+          i.files.length ? el('span', { class: 'muted' }, ' (', ltr(i.files.map((f) => f.name).join(', ')), ')') : null,
+          sentConcerns(j, i.id, i.concerns))))));
   }
 
   function teamBlock(j, redraw) {
@@ -3024,15 +3251,24 @@
     const parts = [];
     if (j.status === 'checking') {
       // The note can run to paragraphs: the box grows with it, and the count says how much room is left.
+      // The concerns put on the pages count toward the same limit as the note.
+      const d = concernDraft(j.id, 'back', n);
       const note = el('textarea', { id: 'sendback-note', rows: '6', dir: 'auto', maxlength: String(REVIEW_NOTE_MAX), 'aria-describedby': 'sendback-hint sendback-count' });
+      note.value = d.text;
       const count = el('span', { id: 'sendback-count', class: 'hint rv-count' });
+      const counted = () => {
+        count.textContent = t('rv_count', { n: draftTotal(d, note.value).toLocaleString(L.locale()), max: REVIEW_NOTE_MAX.toLocaleString(L.locale()) });
+      };
       const sized = () => {
-        count.textContent = t('rv_count', { n: note.value.length.toLocaleString(L.locale()), max: REVIEW_NOTE_MAX.toLocaleString(L.locale()) });
+        counted();
         note.style.height = 'auto';
         note.style.height = Math.min(note.scrollHeight + 4, Math.round(window.innerHeight * 0.6)) + 'px';
       };
-      note.addEventListener('input', sized);
+      note.addEventListener('input', () => { d.text = note.value; sized(); });
       requestAnimationFrame(sized);
+      watchDraft(d, counted);
+      const concerns = concernList(d, { id: 'rv', empty: t(inCheck ? 'ct_none_check' : 'ct_none_back'),
+        open: inCheck ? null : el('a', { href: '#/job/' + j.id + '/v/' + n + '/check', text: t('ct_open_check', { n }) }) });
       // Skipping sits beside release: the team gets the version as the takeoff PC sent it.
       const skip = skipButton(j, n, redraw, 'btn btn-quiet');
       parts.push(el('p', null, tn('rv_wait', { n })),
@@ -3043,16 +3279,26 @@
           } }),
           skip[0]),
         skip[1],
+        concerns,
         el('div', { class: 'field rv-back' },
           el('label', { for: 'sendback-note', text: t('rv_change') }),
           el('p', { id: 'sendback-hint', class: 'hint', text: t('rv_change_hint') }),
           note,
           el('div', { class: 'rv-back-row' }, count,
-            el('button', { class: 'btn btn-quiet', type: 'button', text: t('rv_back'), onclick: async () => {
+            el('button', { class: 'btn btn-quiet', type: 'button', text: t('rv_back'), onclick: async (e) => {
               const scope = note.closest('section') || document.body;
-              if (!note.value.trim()) { const errs = errorBox(new Error(t('rv_back_empty'))); msg.replaceChildren(errs); flagFields(scope, [note], errs); return; }
+              const said = note.value.trim();
+              const bad = !said && !d.list.length ? t('rv_back_empty') : draftTotal(d, said) > REVIEW_NOTE_MAX ? t('ct_too_long', { max: REVIEW_NOTE_MAX.toLocaleString(L.locale()) }) : '';
+              if (bad) { const errs = errorBox(new Error(bad)); msg.replaceChildren(errs); flagFields(scope, [note], errs); return; }
               flagFields(scope, []);
-              try { redraw(await api.sendBack(j.id, note.value.trim())); say(t('rv_sent_back')); } catch (err) { msg.replaceChildren(errorBox(err)); }
+              const sent = e.currentTarget;
+              sent.disabled = true;
+              try {
+                const next = await api.sendBack(j.id, said, draftPayload(d));
+                concernDrafts.delete(d.key);
+                redraw(next);
+                say(t('rv_sent_back'));
+              } catch (err) { msg.replaceChildren(errorBox(err)); sent.disabled = false; }
             } }))));
     }
     parts.push(el('label', { class: 'check' }, keep, el('span', { text: t('rv_keep') })));
@@ -3069,18 +3315,21 @@
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
     // of their own.
     const key = a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
-      : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
+      : a.kind === 'sentback' && !a.note ? 'a_sentback_only' : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m' : 'a_' + a.kind;
-    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, m: a.m, c: a.c, note, hours: a.hours });
+    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
 
+  // The concerns of a send-back are listed under it. A concern on a page opens the version made after the send-back,
+  // since the one sent back has left the site.
   function activityBlock(j) {
     return el('section', { class: 'block', 'aria-labelledby': 'a-h' },
       el('h2', { id: 'a-h', text: t('activity') }),
       el('ul', { class: 'log' }, j.activity.slice().reverse().map((a) => el('li', null,
-        el('span', { class: 'log-at', text: fmtTime(a.at) }), el('span', null, activityText(a))))));
+        el('span', { class: 'log-at', text: fmtTime(a.at) }), el('span', null, activityText(a),
+          a.kind === 'sentback' ? sentConcerns(j, a.id, a.concerns) : null)))));
   }
 
   // ---------- legend list ----------
@@ -3447,7 +3696,8 @@
 
   let viewerTab = 'boq';
 
-  async function renderViewer(id, v) {
+  // at, from a link to a concern sent, names the note (an issue or a send-back) and the concern's number in it.
+  async function renderViewer(id, v, at) {
     setTitle(id + ' V' + v);
     const live = stillHere();
     mount(shell('projects', el('p', { class: 'muted', text: t('loading') })));
@@ -3461,6 +3711,11 @@
     }
     if (!live()) return;
     setTitle(job.project + ' V' + v);
+    const focus = at ? concernFocus(job, at) : null;
+    if (focus) viewerTab = 'drawings';
+    // Someone on the project can raise an issue on the version the team has, with concerns on its pages.
+    const canIssue = v === job.versions.length && !isFinished(job) && job.status !== 'checking';
+    const draft = canIssue ? concernDraft(id, 'issue', v) : null;
     mount(shell('projects', viewer({
       key: id + '|' + v,
       project: job.project,
@@ -3469,9 +3724,22 @@
       job,
       check: '#/job/' + id + '/v/' + v + '/check',
       data,
+      focus,
+      concerns: draft ? { draft } : null,
       page: (name) => api.readBlob({ id, v, part: 'page', name }),
       file: (part, name) => fetcher(id + '|' + v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v, part, name }, p, s))
-    })));
+    }), canIssue ? issueBlock(job, () => { location.hash = '#/job/' + id; }, true) : null));
+  }
+
+  // The concern a link names, with the others of its note for their pins. A send-back's concerns were on the
+  // version sent back, which has left the site; the link opens the version made after it.
+  function concernFocus(j, at) {
+    const issue = (j.issues || []).find((i) => i.id === at.ref);
+    const back = issue ? null : (j.activity || []).find((a) => a.kind === 'sentback' && a.id === at.ref);
+    const list = (issue || back || {}).concerns || [];
+    const c = list[at.n - 1];
+    if (!c || !c.page) return null;
+    return { n: at.n, c, v: c.v, back: !!back, items: list.map((x, k) => ({ c: x, n: k + 1 })) };
   }
 
   function viewer(o) {
@@ -3581,7 +3849,8 @@
     legend: 'M4 5h5v5H4z M12 7.5h8 M4 14h5v5H4z M12 16.5h8',
     ask: 'M4 5h16v11h-9l-4.5 3.5V16H4z M10 8.8a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.3 M12 13.6v.1',
     side: 'M4 5h16v14H4z M14.5 5v14',
-    pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14'
+    pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
+    pin: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21z M12 8.2v4.6 M9.7 10.5h4.6'
   };
   const viewIcon = (k) => svgEl('svg', { class: 'ic', viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', focusable: 'false' },
     svgEl('path', { d: VIEW_ICONS[k], fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
@@ -3593,7 +3862,11 @@
     let scale = 1;
     let turn = 0;
     const img = el('img', { class: 'pg-img', alt: '', draggable: 'false' });
-    const stage = el('div', { class: 'pg-stage' }, img);
+    // The concern pins lie on a layer the size of the page as it lies. Each pin is placed by CSS variables from its
+    // spot on the page, and the layer's class follows the turn, so a pin keeps its place through zoom, moving,
+    // turning and the full screen.
+    const pinLayer = el('div', { class: 'pg-pins' });
+    const stage = el('div', { class: 'pg-stage' }, img, pinLayer);
     const status = el('p', { class: 'muted pg-status', role: 'status' });
     const view = el('div', { class: 'pg-view', tabindex: '0', role: 'region', dir: 'ltr', 'aria-label': t('vw_drawings') }, stage, status);
     const pick = el('select', { id: 'pg-pick' },
@@ -3613,6 +3886,36 @@
     const fullBtn = tool('full', t('vw_full'), () => toggleFull());
     const pdfSlot = el('span', { class: 'pg-pdf' });
     const panel = el('div', { class: 'pg-panel' });
+    const ctool = o.concerns ? concernTool(o.concerns, { where: () => ({ i: at, p: pages[at] }), redraw: () => drawPins() }) : null;
+    // Opened from a concern sent: its page first, its pin marked, and a line saying what it was.
+    const focus = o.focus || null;
+    const focusAt = focus ? pages.findIndex((p) => (p.label || '') === (focus.c.label || '')) : -1;
+    function drawPins() {
+      const p = pages[at];
+      if (!p) return;
+      const list = ctool ? ctool.pins(at, p) : [];
+      if (focus) {
+        focus.items.forEach(({ c, n }) => {
+          if (c.x != null && (c.label || '') === (p.label || '')) list.push({ n, x: c.x, y: c.y, cls: 'sent' + (n === focus.n ? ' on' : ''), name: t('ct_on', { n, label: pageName(p) }) });
+        });
+      }
+      pinLayer.replaceChildren(...list.map((x) => {
+        const pin = el('span', { class: 'pg-pin' + (x.cls ? ' ' + x.cls : ''), role: 'img', 'aria-label': x.name }, el('span', { class: 'pg-pin-n', 'aria-hidden': 'true', text: String(x.n) }));
+        pin.style.setProperty('--x', String(x.x));
+        pin.style.setProperty('--y', String(x.y));
+        return pin;
+      }));
+      view.classList.toggle('pinning', !!(ctool && ctool.pinning()));
+    }
+    // A click or tap on the page as it lies, as a spot on the page itself before turning.
+    function pointAt(e) {
+      const r = stage.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const u = (e.clientX - r.left) / r.width;
+      const v = (e.clientY - r.top) / r.height;
+      if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+      return turn === 1 ? { x: v, y: 1 - u } : turn === 2 ? { x: 1 - u, y: 1 - v } : turn === 3 ? { x: 1 - v, y: u } : { x: u, y: v };
+    }
 
     // Sizes: the page image as it lies after turning, and the scales that fit it to the view.
     function dims() {
@@ -3639,6 +3942,7 @@
       img.style.left = ((rw - w) * scale / 2) + 'px';
       img.style.top = ((rh - h) * scale / 2) + 'px';
       img.style.transform = turn ? 'rotate(' + (turn * 90) + 'deg)' : '';
+      pinLayer.className = 'pg-pins t' + turn;
       level.textContent = Math.round(scale / fitScale('page') * 100) + '%';
       const bigger = stage.offsetWidth > view.clientWidth || stage.offsetHeight > view.clientHeight;
       view.classList.toggle('zoomed', bigger);
@@ -3746,6 +4050,13 @@
       if (touches.size === 1) { const [p] = [...touches.values()]; drag = { x: p.x, y: p.y, l: view.scrollLeft, t: view.scrollTop, moved: true }; }
       if (!touches.size) { drag = null; view.classList.remove('dragging'); }
       if (!tap) return;
+      // While a concern is being written, a click or tap puts its pin there.
+      if (ctool && ctool.pinning()) {
+        const pt = pointAt(e);
+        if (pt) ctool.place(pt);
+        lastTap = null;
+        return;
+      }
       const now = Date.now();
       const p = spot(e);
       if (lastTap && now - lastTap.at < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 24) {
@@ -3757,7 +4068,7 @@
     view.addEventListener('pointercancel', lift);
     // The keys work wherever the keyboard is in the drawing panel, except in the page picker.
     panel.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('select, input, textarea')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('select, input, textarea, .ct-new')) return;
       const k = e.key;
       const fwd = L.lang === 'ar' ? 'ArrowLeft' : 'ArrowRight';
       const bwd = L.lang === 'ar' ? 'ArrowRight' : 'ArrowLeft';
@@ -3809,6 +4120,8 @@
         onclick: () => download(pdf.name, o.file('file', pdf.name)) }, viewIcon('pdf'))] : []));
       if (!quiet) say(label.textContent + ', ' + img.alt);
       if (!same) { view.scrollLeft = 0; view.scrollTop = 0; }
+      if (ctool) ctool.pageChanged(i, pages[i]);
+      drawPins();
       status.textContent = t('vw_loading_page');
       img.classList.add('loading');
       try {
@@ -3825,14 +4138,20 @@
         if (at === i) status.textContent = errText(err);
       }
     }
-    panel.append(
+    const focusLine = focus ? el('div', { class: 'ct-focus', role: 'note' },
+      el('p', null, el('strong', null, tn(focusAt >= 0 ? 'ct_on' : 'ct_not_here', { n: focus.n, label: focus.c.label || '', v: focus.v })), ' ', el('bdi', { class: 'pre', text: focus.c.text })),
+      focus.back ? el('p', { class: 'hint', text: t('ct_was_back', { v: focus.v }) }) : null) : null;
+    panel.append(...[
       el('div', { class: 'vw-bar pg-bar' },
         el('div', { class: 'pg-nav' }, prev, el('label', { class: 'sr-only', for: 'pg-pick', text: t('vw_drawings') }), pick, next),
         label, pgName,
-        el('div', { class: 'pg-zoom', role: 'toolbar', 'aria-label': t('vw_tools') }, zoomOut, level, zoomIn, fitPage, fitWidth, turnBtn, fullBtn, pdfSlot)),
+        el('div', { class: 'pg-zoom', role: 'toolbar', 'aria-label': t('vw_tools') }, zoomOut, level, zoomIn, fitPage, fitWidth, turnBtn, fullBtn, pdfSlot),
+        ctool ? el('div', { class: 'pg-ct' }, ctool.button) : null),
+      focusLine,
+      ctool ? ctool.strip : null,
       view,
-      el('p', { class: 'hint pg-hint', text: t('vw_hint') }));
-    go(0, true);
+      el('p', { class: 'hint pg-hint', text: t(ctool ? 'vw_hint_ct' : 'vw_hint') })].filter(Boolean));
+    go(Math.max(0, focusAt), true);
     requestAnimationFrame(layout);
     return panel;
   }
@@ -3903,6 +4222,8 @@
     const hasBoq = !!(d.boq && d.boq.sheets && d.boq.sheets.length);
     const hasPages = !!(d.pages && d.pages.length);
     const reviewing = !!user.reviewer && j.status === 'checking' && d.v === j.versions.length;
+    // A concern started on the drawing shows the review panel, where the concerns are listed with the note.
+    if (reviewing) o.concerns = { draft: concernDraft(id, 'back', d.v), onStart: () => { if (checkFold) fold(false); if (checkSide !== 'review') show('review'); } };
     const sides = [];
     if (hasBoq && hasPages) sides.push('boq');
     if (j.queries) sides.push('queries');
@@ -4851,6 +5172,7 @@
     // A sign-in on the same address has already asked for this (startSession), so it is kept, not overwritten.
     moved = moved || (shownRoute !== null && shownRoute !== h);
     shownRoute = h;
+    concernDrafts.forEach((d) => d.subs.clear());
     if (!h.startsWith('/job/') || !h.includes('/v/')) {
       if (!h.startsWith('/shared/')) forgetPages();
     }
@@ -4884,7 +5206,7 @@
     else {
       let m;
       if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)\/check$/))) renderCheckView(m[1], Number(m[2]));
-      else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)$/))) renderViewer(m[1], Number(m[2]));
+      else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)(?:\/c\/([A-Za-z0-9-]+)\/(\d+))?$/))) renderViewer(m[1], Number(m[2]), m[3] ? { ref: m[3], n: Number(m[4]) } : null);
       else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)$/))) renderJob(m[1]);
       else if (h === '/new') renderNew();
       else if (h === '/check') renderCheck();
@@ -4934,7 +5256,7 @@
     const text = scrubText(message).slice(0, 300);
     if (!text || reported.has(text)) return;
     reported.add(text);
-    const page = route().replace(/^\/job\/[^/]+/, '/job/:id').replace(/\/v\/\d+(\/check)?$/, '/v/:n$1').replace(/^\/shared\/.+$/, '/shared/:id');
+    const page = route().replace(/^\/job\/[^/]+/, '/job/:id').replace(/\/v\/\d+(\/check|\/c\/[^/]+\/\d+)?$/, (x, tail) => '/v/:n' + (tail ? (tail === '/check' ? tail : '/c/:ref/:n') : '')).replace(/^\/shared\/.+$/, '/shared/:id');
     api.reportError({ kind, page, message: text });
   }
   const ownScript = (file) => !!file && file.indexOf(location.origin + '/') === 0;

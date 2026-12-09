@@ -159,6 +159,45 @@
       release(j, '');
       return v;
     }
+    // As the backend's text_ and concerns_: a concern is on a page of version v, or on none, with an optional spot
+    // on the page; at most 50, each up to 2000 characters, and all of them with the general text within 10000.
+    const cleanText = (v, max, required) => {
+      const s = (v == null ? '' : String(v)).replace(/[ --]/g, '').trim();
+      if ((required && !s) || s.length > max) throw fail('e_bad_request');
+      return s;
+    };
+    function concernsOf(j, v, raw, general) {
+      if (raw == null) return [];
+      if (!Array.isArray(raw) || raw.length > 50) throw fail('e_bad_request');
+      const ver = j.versions.find((x) => x.v === v);
+      const pages = ver && !ver.filesGoneOn ? ver.pages || [] : [];
+      const isNum = (n) => typeof n === 'number' && isFinite(n);
+      let total = String(general || '').length;
+      const list = raw.map((c) => {
+        if (!c || typeof c !== 'object' || Array.isArray(c)) throw fail('e_bad_request');
+        if (c.v !== v) throw fail(isNum(c.v) ? 'e_state' : 'e_bad_request');
+        const text = cleanText(c.text, 2000, true);
+        total += text.length;
+        const out = { v };
+        if (c.page != null) {
+          if (!Number.isInteger(c.page) || c.page < 1) throw fail('e_bad_request');
+          if (c.page > pages.length) throw fail(pages.length ? 'e_bad_request' : 'e_state');
+          const label = String(pages[c.page - 1].label || '');
+          if (c.label != null && String(c.label) !== label) throw fail('e_state');
+          out.page = c.page;
+          out.label = label;
+        }
+        if (c.x != null || c.y != null) {
+          if (!out.page || !isNum(c.x) || !isNum(c.y) || c.x < 0 || c.x > 1 || c.y < 0 || c.y > 1) throw fail('e_bad_request');
+          out.x = Math.round(c.x * 10000) / 10000;
+          out.y = Math.round(c.y * 10000) / 10000;
+        }
+        out.text = text;
+        return out;
+      });
+      if (total > 10000) throw fail('e_bad_request');
+      return list;
+    }
     const pub = (j) => {
       const o = clone(j);
       delete o._acc;
@@ -597,11 +636,16 @@
         return this.getJob(id);
       },
 
-      async reportIssue(id, text, files, date) {
+      async reportIssue(id, text, files, date, concerns) {
         const j = find(id);
-        if (finished(j) || j.status === 'checking') throw fail('e_state');
+        if (finished(j) || j.status === 'checking' || !j.versions.length) throw fail('e_state');
+        const body = cleanText(text, 4000);
+        const list = concernsOf(j, j.versions.length, concerns, body);
+        if (!body && !list.length) throw fail('e_bad_request');
         const d = dateGiven(date);
-        j.issues.push({ id: 'i' + (j.issues.length + 1), at: now(), date: d, by: user.email, text, files: files.map((x) => ({ name: x.name, size: x.size })) });
+        const issue = { id: 'i' + (j.issues.length + 1), at: now(), date: d, by: user.email, text: body, files: files.map((x) => ({ name: x.name, size: x.size })) };
+        if (list.length) issue.concerns = list;
+        j.issues.push(issue);
         act(j, { kind: 'issue', by: user.email, date: d });
         if (j.status === 'ready') j.status = 'counting';
         commit();
@@ -663,13 +707,20 @@
         return this.getJob(id);
       },
 
-      async sendBack(id, note) {
+      async sendBack(id, note, concerns) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         if (j.status !== 'checking') throw fail('e_state');
+        const text = cleanText(note, 10000);
+        const v = j.versions.length;
+        const list = concernsOf(j, v, concerns, text);
+        if (!text && !list.length) throw fail('e_bad_request');
+        const backId = 'b' + (j.activity.filter((a) => a.kind === 'sentback').length + 1) + '-' + Math.random().toString(16).slice(2, 8);
         j.versions.pop();
         j.status = 'counting';
-        act(j, { kind: 'sentback', note, by: user.email });
+        const entry = { kind: 'sentback', id: backId, v, note: text, by: user.email };
+        if (list.length) entry.concerns = list;
+        act(j, entry);
         commit();
         return this.getJob(id);
       },
@@ -1232,8 +1283,8 @@
       },
       setTeam: (id, team) => call('setTeam', { id, team }),
       answerQuestions: (id, answers, dateGiven) => call('answerQuestions', { id, answers, dateGiven }),
-      async reportIssue(id, text, files, dateGiven) {
-        const issue = await call('reportIssue', { id, text, dateGiven, files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
+      async reportIssue(id, text, files, dateGiven, concerns) {
+        const issue = await call('reportIssue', { id, text, dateGiven, concerns: concerns || [], files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
         for (const f of files) {
           const { uploadUrl } = await call('startUpload', { id, issue: issue.issueId, name: f.name, size: f.size, type: f.type });
           await putFile(uploadUrl, f, () => {});
@@ -1243,7 +1294,7 @@
       },
       confirmReceipt: (id, dateGiven) => call('confirmReceipt', { id, dateGiven }),
       releaseVersion: (id) => call('releaseVersion', { id }),
-      sendBack: (id, note) => call('sendBack', { id, note }),
+      sendBack: (id, note, concerns) => call('sendBack', { id, note, concerns: concerns || [] }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
       setReviewCheck: (id, on) => call('setReviewCheck', { id, on: !!on }),
       skipCheck: (id) => call('skipCheck', { id }),
