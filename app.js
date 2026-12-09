@@ -332,16 +332,24 @@
   }
   const caution = (key) => el('p', { class: 'caution', text: t(key || 'v_caution') });
 
-  const STATUS_TONE = { received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed' };
+  const STATUS_TONE = { received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed', closed: 'closed' };
   function statusText(j) {
     if (j.status === 'ready') {
       const by = unconfirmedDeleteOn(j);
       return by ? t('st_ready_by', { n: j.versions.length, date: fmtShort(by) }) : t('st_ready', { n: j.versions.length });
     }
     if (j.status === 'confirmed') return t('st_confirmed', { date: fmtShort(j.deleteOn) });
+    if (j.status === 'closed') return t('st_closed', { date: fmtShort(j.deleteOn) });
     return t('st_' + j.status);
   }
   const statusTag = (j) => el('span', { class: 'tag tag-' + (STATUS_TONE[j.status] || 'wait') }, statusText(j));
+  // Confirmed and closed projects are finished: no more versions, questions, marks or issues.
+  const isFinished = (j) => j.status === 'confirmed' || j.status === 'closed';
+  // The sender, a reviewer, or a manager or director through a position may skip the manual check, turn it on or
+  // off, and close the project, as the backend allows.
+  const mayDecide = (j) => j.sentBy === user.email || !!user.reviewer || j.access === 'position';
+  // The states a project can be closed from: once it is sent and until it is confirmed.
+  const CLOSABLE = ['received', 'counting', 'questions', 'checking', 'ready'];
 
   function setTitle(page) {
     document.title = page ? page + ' | ' + cfg.appName : cfg.appName;
@@ -1544,7 +1552,8 @@
     act: (j) => j.status === 'questions' || j.status === 'ready' || !!j.answersDue,
     ready: (j) => j.status === 'ready',
     work: (j) => ['received', 'counting', 'questions', 'checking'].includes(j.status),
-    done: (j) => j.status === 'confirmed'
+    // Finished: confirmed, or closed by someone who no longer needed the count.
+    done: (j) => j.status === 'confirmed' || j.status === 'closed'
   };
 
   async function renderProjects() {
@@ -1595,7 +1604,7 @@
   }
 
   function jobTable(jobs) {
-    const order = { questions: 0, ready: 1, checking: 2, counting: 3, received: 4, confirmed: 5 };
+    const order = { questions: 0, ready: 1, checking: 2, counting: 3, received: 4, confirmed: 5, closed: 5 };
     jobs = jobs.slice().sort((a, b) => (order[a.status] - order[b.status]) || (b.sentOn > a.sentOn ? 1 : -1));
     const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_due', 'col_status', 'col_time'];
     return el('table', { class: 'register' },
@@ -1624,8 +1633,9 @@
     if (j.timing) return j.timing;
     const sent = Date.parse(j.sentOn);
     if (isNaN(sent)) return null;
-    const released = (j.status === 'ready' || j.status === 'confirmed') && Date.parse(j.releasedOn);
+    const released = (j.status === 'ready' || j.status === 'confirmed' || j.status === 'closed') && Date.parse(j.releasedOn);
     if (released) return { took: Math.max(0, Math.round((released - sent) / 1000)), stage: '', since: '' };
+    if (j.status === 'closed') return { took: 0, stage: '', since: '' };
     const stage = { received: 'wait', counting: 'count', questions: 'ask', checking: 'check' }[j.status] || '';
     return { took: 0, stage, since: stage && stage !== 'check' ? j.sentOn : '' };
   }
@@ -2298,7 +2308,7 @@
       j.shares = shares;
       job = j;
       setTitle(j.id + ' ' + j.project);
-      const open = j.versions.length && j.status !== 'confirmed' && j.status !== 'checking';
+      const open = j.versions.length && !isFinished(j) && j.status !== 'checking';
       if (firstNote) { flash = firstNote; firstNote = null; }
       mount(shell('projects',
         backLink(),
@@ -2313,8 +2323,11 @@
         reviewerBlock(j, drawJob),
         j.status === 'ready' ? receiptBlock(j, drawJob) : null,
         j.status === 'confirmed' ? deletionNote(j) : null,
+        j.status === 'closed' ? closedNote(j) : null,
+        skipBlock(j, drawJob),
         open ? issueBlock(j, drawJob) : null,
         j.issues.length ? issuesList(j) : null,
+        closeBlock(j, drawJob),
         teamBlock(j, drawJob),
         sharesBlock(j, (next) => {
           // A revoke answers with the whole list; a new share is added to the list as it is now, so two share
@@ -2396,11 +2409,11 @@
   }
 
   // Whether a reviewer checks each version before the team gets it, with a switch for the sender, a reviewer or a
-  // manager or director, except while a version waits for the check or once the project is confirmed.
+  // manager or director, except while a version waits for the check or once the project is confirmed or closed.
   function checkCell(j, redraw) {
     const on = j.reviewCheck !== false;
     const text = el('span', { text: t(on ? 'tb_check_on' : 'tb_check_off') });
-    const may = (j.sentBy === user.email || user.reviewer || j.access === 'position') && j.status !== 'checking' && j.status !== 'confirmed';
+    const may = mayDecide(j) && j.status !== 'checking' && !isFinished(j);
     if (!may || !redraw) return text;
     const msg = el('div');
     const btn = el('button', { type: 'button', class: 'link tb-switch', text: t(on ? 'tb_check_stop' : 'tb_check_start'), onclick: async () => {
@@ -2428,36 +2441,52 @@
   function track(j) {
     // The order the work runs in: received, counting, the app's check of its own work, ready, the manual check when
     // one was asked for, changes if necessary, confirmed and the files deleted. Once a version is out, the project
-    // sits at changes: the team reports an issue or confirms, and a version being made again is a change.
+    // sits at changes: the team reports an issue or confirms, and a version being made again is a change. A closed
+    // project ends at closed in place of confirmed, and the steps it never reached say so.
     const acts = j.activity || [];
+    const closed = j.status === 'closed';
     // The first version out: ready from the app, or released when an older record has no ready line.
     const firstReady = acts.findIndex((a) => a.kind === 'ready' || a.kind === 'released');
     const again = firstReady >= 0 && ['received', 'counting', 'questions'].includes(j.status);
     const stage = j.timing ? j.timing.stage : '';
     const now = j.status === 'confirmed' ? 'tr_confirmed'
+      : closed ? 'tr_closed'
       : j.status === 'checking' ? 'tr_manual'
       : j.status === 'ready' || again ? 'tr_changes'
       : stage === 'appcheck' ? 'tr_appcheck'
       : j.status === 'received' ? 'tr_received' : 'tr_counting';
-    const steps = ['tr_received', 'tr_counting', 'tr_appcheck', 'tr_ready', 'tr_manual', 'tr_changes', 'tr_confirmed', 'tr_deleted'];
+    const steps = ['tr_received', 'tr_counting', 'tr_appcheck', 'tr_ready', 'tr_manual', 'tr_changes', closed ? 'tr_closed' : 'tr_confirmed', 'tr_deleted'];
     const at = steps.indexOf(now);
     // The two steps that do not always happen: passed without happening, or still to come only if needed.
     const happened = {
       tr_manual: j.status === 'checking' || acts.some((a) => a.kind === 'released' && a.by && !a.auto),
       tr_changes: firstReady >= 0 && acts.slice(firstReady).some((a) => a.kind === 'sentback' || a.kind === 'issue')
     };
+    // The latest version went to the team with its manual check skipped.
+    const lastRelease = acts.filter((a) => a.kind === 'released').pop();
+    const skippedLast = !!(lastRelease && lastRelease.skipped);
+    const did = (kinds) => acts.some((a) => kinds.includes(a.kind));
+    const unreached = closed ? {
+      tr_counting: !did(['counting', 'appcheck', 'questions', 'symbols', 'queries', 'ready', 'released']),
+      tr_appcheck: !did(['appcheck', 'ready', 'released']),
+      tr_ready: firstReady < 0, tr_manual: firstReady < 0, tr_changes: firstReady < 0
+    } : {};
+    // What a step already passed says when it did not happen as usual.
+    const passed = (s) => (unreached[s] ? 'tr_not_reached'
+      : s === 'tr_manual' && skippedLast ? 'tr_skipped'
+      : s in happened && !happened[s] ? (s === 'tr_manual' ? 'tr_not_asked' : 'tr_none') : '');
     const sub = (s, i) => {
       if (i === at) {
         if (j.status === 'questions') return el('span', { class: 'track-flag', text: t('tr_flag') });
         if (s === 'tr_changes') return el('span', { class: 'track-flag', text: again ? t('tr_flag_next', { n: j.versions.length + 1 }) : t('tr_flag_ready') });
         return null;
       }
+      if (i < at) return passed(s) ? el('span', { class: 'track-sub', text: t(passed(s)) }) : null;
       if (!(s in happened) || happened[s]) return null;
-      if (i < at) return el('span', { class: 'track-sub', text: t(s === 'tr_manual' ? 'tr_not_asked' : 'tr_none') });
       return s === 'tr_manual' && j.reviewCheck !== false ? null : el('span', { class: 'track-sub', text: t(s === 'tr_manual' ? 'tr_if_asked' : 'tr_if_needed') });
     };
     return el('ol', { class: 'track', 'aria-label': t('tr_label') }, steps.map((s, i) => el('li', {
-      class: i < at ? (s in happened && !happened[s] ? 'past skip' : 'past') : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null
+      class: i < at ? (passed(s) ? 'past missed' : 'past') : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null
     }, el('span', { text: t(s) }), sub(s, i))));
   }
 
@@ -2481,6 +2510,8 @@
   // 72 hours while the files are still there.
   function keptLine(j, v, redraw) {
     if (v.filesGoneOn) return el('p', { class: 'hint v-kept', text: t('v_files_gone', { date: fmtDate(v.filesGoneOn) }) });
+    // The latest version of a closed project stays until the project is deleted.
+    if (j.status === 'closed' && v.v === j.versions.length && j.deleteOn) return el('p', { class: 'hint v-kept', text: t('v_files_until', { date: fmtDate(j.deleteOn) }) });
     const hours = keptHours(v);
     const text = v.receivedOn ? t('v_files_until', { date: fmtTime(Date.parse(v.receivedOn) + hours * 3600000) }) : t('v_files_wait', { hours });
     if (j.sentBy !== user.email || !redraw) return el('p', { class: 'hint v-kept', text });
@@ -2538,7 +2569,9 @@
 
   function questionsBlock(j, redraw) {
     if (!j.questions.length) return null;
-    const open = j.questions.filter((q) => !q.answer);
+    // Once the project is closed, a question left open stays unanswered.
+    const shut = isFinished(j);
+    const open = shut ? [] : j.questions.filter((q) => !q.answer);
     const boxes = {};
     const msg = el('div');
     const date = dateGivenField('q-date');
@@ -2564,12 +2597,13 @@
         q.answer
           ? el('p', { class: 'q-answer' }, el('span', { class: 'muted', text: t('q_answered') + ' ' }), el('bdi', { text: q.answer }),
               q.answerDate ? el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(q.answerDate) }), ')') : null)
+          : shut ? el('p', { class: 'q-answer muted', text: t('q_unanswered') })
           : el('div', null, el('label', { class: 'sr-only', for: 'a-' + q.id, text: t('q_answer') }), box));
     })),
     open.length ? el('div', { class: 'date-send' }, date.node, btn) : null,
     msg);
     return el('section', { class: 'block block-ask', 'aria-labelledby': 'q-h' },
-      el('h2', { id: 'q-h', text: open.length ? t('q_title') : t('q_done') }),
+      el('h2', { id: 'q-h', text: open.length || (shut && j.questions.some((q) => !q.answer)) ? t('q_title') : t('q_done') }),
       open.length ? el('p', { class: 'hint', text: t('q_hint') }) : null,
       form);
   }
@@ -2598,6 +2632,98 @@
         : el('p', { class: 'hint', text: t('r_clock_wait', { n, days: L.days(cfg.unconfirmedDeleteDays) }) }),
       el('div', { class: 'date-send' }, date.node, btn), msg);
   }
+
+  // A closed project: who closed it and when, the note they left, and when the rest of it is deleted.
+  function closedNote(j) {
+    const left = daysUntil(j.deleteOn);
+    const when = left <= 0 ? t('d_today') : left === 1 ? t('d_tomorrow') : t('d_in', { days: L.days(left) });
+    return el('section', { class: 'block block-receipt', 'aria-labelledby': 'cl-done-h' },
+      el('h2', { id: 'cl-done-h', text: t('cl_title') }),
+      el('p', null, tn('cl_body', { by: ltr(j.closedBy || ''), a: fmtDate(j.closedOn), b: fmtDate(j.deleteOn), when })),
+      j.closeNote ? el('p', null, tn('cl_note', { note: el('bdi', { class: 'pre', text: j.closeNote }) })) : null,
+      j.keepForTesting ? el('p', { class: 'hint', text: t('d_keep') }) : null);
+  }
+
+  // Asks on the page before a step that cannot be undone, in place of the browser's confirm(): the words, any field
+  // that goes with them, the button that does it and Cancel, which hands the keyboard back to the button that
+  // opened the panel.
+  let askSeq = 0;
+  function askFirst(slot, opener, lines, extra, yesText, onYes) {
+    const id = 'ask-' + (++askSeq);
+    const msg = el('div');
+    const yes = el('button', { type: 'button', class: 'btn', text: yesText });
+    const cancel = el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => {
+      slot.replaceChildren();
+      if (opener.isConnected) opener.focus();
+    } });
+    yes.addEventListener('click', async () => {
+      yes.disabled = true;
+      cancel.disabled = true;
+      msg.replaceChildren();
+      try {
+        await onYes();
+      } catch (err) {
+        yes.disabled = false;
+        cancel.disabled = false;
+        msg.replaceChildren(errorBox(err));
+      }
+    });
+    slot.replaceChildren(el('div', { class: 'ask-first', role: 'group', 'aria-labelledby': id },
+      lines.filter(Boolean).map((text, i) => el('p', { id: i === 0 ? id : null, text })),
+      extra, el('div', { class: 'send-row' }, yes, cancel), msg));
+    yes.focus();
+  }
+
+  // Skipping the manual check of version n: the team gets it as the takeoff PC sent it.
+  function skipButton(j, n, redraw, cls) {
+    const slot = el('div', { class: 'ask-slot' });
+    const btn = el('button', { type: 'button', class: cls, text: t('sk_btn'), onclick: () => askFirst(slot, btn, [t('sk_ask', { n })], null, t('sk_yes'), async () => {
+      redraw(await api.skipCheck(j.id));
+      say(t('sk_say', { n }));
+    }) });
+    return [btn, slot];
+  }
+
+  // For the sender, a manager or a director while a version waits for the manual check, which they cannot see yet.
+  // A reviewer has the same button beside release and send back.
+  function skipBlock(j, redraw) {
+    if (j.status !== 'checking' || user.reviewer || !mayDecide(j)) return null;
+    const n = j.versions.length + 1;
+    return el('section', { class: 'block', 'aria-labelledby': 'sk-h' },
+      el('h2', { id: 'sk-h', text: t('sk_title') }),
+      el('p', { class: 'hint', text: t('sk_wait', { n }) }),
+      skipButton(j, n, redraw, 'btn btn-quiet'));
+  }
+
+  // Closing a project nobody needs counted any more, with a note for the others on it. It cannot be reopened.
+  function closeBlock(j, redraw) {
+    if (!CLOSABLE.includes(j.status) || !mayDecide(j)) return null;
+    const slot = el('div', { class: 'ask-slot' });
+    // The version the others will have. One waiting for the check goes to them on closing; only a reviewer sees it now.
+    const n = j.status === 'checking' && !user.reviewer ? j.versions.length + 1 : j.versions.length;
+    const btn = el('button', { type: 'button', class: 'btn btn-quiet', text: t('cl_btn'), onclick: () => {
+      const date = fmtDate(new Date(Date.now() + cfg.deleteAfterDays * DAY).toISOString());
+      const note = el('textarea', { id: 'close-note', rows: '3', dir: 'auto', maxlength: String(CLOSE_NOTE_MAX), 'aria-describedby': 'close-note-hint' });
+      const field = el('div', { class: 'field' },
+        el('label', { for: 'close-note', text: t('cl_note_label') }),
+        el('p', { id: 'close-note-hint', class: 'hint', text: t('cl_note_hint', { max: CLOSE_NOTE_MAX.toLocaleString(L.locale()) }) }),
+        note);
+      askFirst(slot, btn, [
+        n ? t('cl_ask', { project: j.project, n, date }) : t('cl_ask_none', { project: j.project, date }),
+        j.status === 'checking' ? t('cl_ask_check', { n }) : ''
+      ], field, t('cl_yes'), async () => {
+        redraw(await api.closeProject(j.id, note.value.trim()));
+        say(t('cl_say'));
+      });
+    } });
+    return el('section', { class: 'block', 'aria-labelledby': 'cl-h' },
+      el('h2', { id: 'cl-h', text: t('cl_h') }),
+      el('p', { class: 'hint', text: t('cl_hint') }),
+      btn, slot);
+  }
+
+  // The longest note someone can leave when they close a project, as the backend's maxCloseNote.
+  const CLOSE_NOTE_MAX = 1000;
 
   function deletionNote(j) {
     const left = daysUntil(j.deleteOn);
@@ -2838,7 +2964,7 @@
       el('h2', { id: 'sh-h', text: t('sh_h') }),
       el('p', { class: 'hint lede-hint', text: t('sh_intro', { guest_how: guestHow() }) }),
       listNode,
-      j.status === 'confirmed' ? null : form);
+      isFinished(j) ? null : form);
   }
 
   // A file name or version stays left to right. A read that started part way through a file, and the page
@@ -2850,6 +2976,7 @@
     const count = action === 'project sent' && d.match(/^(\d+) files$/);
     if (count) return [el('span', { class: 'muted', text: count[1] === '1' ? t('ax_file_one') : t('ax_files', { n: count[1] }) })];
     if (action === 'files deleted' && d === 'confirmed') return [el('span', { class: 'muted', text: t('ax_was_confirmed') })];
+    if (action === 'files deleted' && d === 'closed') return [el('span', { class: 'muted', text: t('ax_was_closed') })];
     if (action === 'files deleted' && (d === 'unconfirmed' || d === 'not confirmed')) return [el('span', { class: 'muted', text: t('ax_not_confirmed') })];
     const from = d.match(/^(.*) from byte (\d+)$/);
     const pages = d.match(/^(V\d+) pages$/);
@@ -2906,12 +3033,16 @@
       };
       note.addEventListener('input', sized);
       requestAnimationFrame(sized);
+      // Skipping sits beside release: the team gets the version as the takeoff PC sent it.
+      const skip = skipButton(j, n, redraw, 'btn btn-quiet');
       parts.push(el('p', null, tn('rv_wait', { n })),
         inCheck ? null : el('p', null, el('a', { href: '#/job/' + j.id + '/v/' + n + '/check', text: t('rv_view', { n }) })),
         el('div', { class: 'send-row' },
           el('button', { class: 'btn', type: 'button', text: t('rv_release', { n }), onclick: async () => {
             try { redraw(await api.releaseVersion(j.id)); say(t('rv_released')); } catch (err) { msg.replaceChildren(errorBox(err)); }
-          } })),
+          } }),
+          skip[0]),
+        skip[1],
         el('div', { class: 'field rv-back' },
           el('label', { for: 'sendback-note', text: t('rv_change') }),
           el('p', { id: 'sendback-hint', class: 'hint', text: t('rv_change_hint') }),
@@ -2933,11 +3064,12 @@
 
   function activityText(a) {
     if (!a.kind) return [el('bdi', { text: a.text || '' })];
-    // A send-back note keeps its paragraphs, on lines of its own under the entry.
-    const note = a.kind === 'sentback' && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
+    // A send-back note and a closing note keep their paragraphs, on lines of their own under the entry.
+    const note = (a.kind === 'sentback' || a.kind === 'closed') && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
     // of their own.
-    const key = a.kind === 'released' && a.auto ? 'a_released_auto' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
+    const key = a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
+      : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m' : 'a_' + a.kind;
     const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.n, m: a.m, c: a.c, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
@@ -4687,7 +4819,7 @@
           el('td', { class: 'proj', 'data-label': t('col_project') }, el('bdi', { text: r.project })),
           el('td', { 'data-label': t('col_sent_by') }, ltr(shortName(r.sentBy))),
           el('td', { 'data-label': t('col_date'), text: fmtShort(r.sentOn) }),
-          el('td', { 'data-label': t('col_confirmed'), text: r.confirmedOn ? fmtShort(r.confirmedOn) : t('rec_unconfirmed') }),
+          el('td', { 'data-label': t('col_confirmed'), text: r.confirmedOn ? fmtShort(r.confirmedOn) : t(r.reason === 'closed' ? 'rec_closed' : 'rec_unconfirmed') }),
           el('td', { 'data-label': t('col_deleted'), text: fmtShort(r.deletedOn) }),
           el('td', { 'data-label': t('col_summary') }, el('details', { class: 'summary' }, el('summary', { text: t('rec_read') }), el('pre', { dir: 'auto', text: r.summary })))))));
     }

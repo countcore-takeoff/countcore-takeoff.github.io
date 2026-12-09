@@ -138,6 +138,27 @@
     };
     const act = (j, entry) => j.activity.push(Object.assign({ at: now() }, entry));
     const logIt = (action, job, detail) => db.log.push({ at: now(), email: user.email, action, job, detail });
+    // Confirmed and closed projects are finished, as on the backend: no more questions, marks or issues.
+    const finished = (j) => j.status === 'confirmed' || j.status === 'closed';
+    // Who may skip the manual check, turn it on or off and close the project. The demo has no position access.
+    const mayDecide = (j) => j.sentBy === user.email || !!user.reviewer;
+    // Gives the latest version to the team: released by a reviewer, or by nobody when it went out as the takeoff PC
+    // sent it with the check skipped.
+    function release(j, by) {
+      j.status = 'ready';
+      j.releasedOn = now();
+      const v = j.versions[j.versions.length - 1];
+      if (v && v.note === 'Waiting for a check before release.') v.note = 'First issue.';
+      j._acc = measure(j);
+      act(j, by ? { kind: 'released', v: j.versions.length, by } : { kind: 'released', v: j.versions.length, auto: true, skipped: true });
+    }
+    function skipOf(j) {
+      const v = j.versions.length;
+      j.versions[v - 1].checkSkipped = true;
+      act(j, { kind: 'checkskipped', v, by: user.email });
+      release(j, '');
+      return v;
+    }
     const pub = (j) => {
       const o = clone(j);
       delete o._acc;
@@ -165,7 +186,7 @@
       const marks = j.symbolMarks || {};
       const list = j.symbolList || { sentOn: '', updatedOn: '', entries: [] };
       return {
-        sentOn: list.sentOn, updatedOn: list.updatedOn, canMark: j.status !== 'confirmed',
+        sentOn: list.sentOn, updatedOn: list.updatedOn, canMark: !finished(j),
         entries: list.entries.map((e) => Object.assign(clone(e), { mark: marks[e.key] ? { ok: !!marks[e.key].ok, fix: marks[e.key].fix || '', by: marks[e.key].by, at: marks[e.key].at } : null }))
       };
     }
@@ -182,7 +203,7 @@
     function answersDue(j) {
       if (j.status === 'uploading') return null;
       const ask = j.status === 'questions' ? j.questions.filter((q) => !q.answer).length : 0;
-      const s = j.status === 'confirmed' ? null : queriesSummary(j);
+      const s = finished(j) ? null : queriesSummary(j);
       const n = ask + (s ? s.open : 0);
       if (!n) return null;
       let since = '';
@@ -194,7 +215,7 @@
       const list = j.queryList || { sentOn: '', updatedOn: '', entries: [] };
       const pub1 = (a) => ({ ok: !!a.ok, choice: a.choice >= 0 ? a.choice : -1, text: a.text || '', by: a.by, at: a.at });
       return {
-        sentOn: list.sentOn, updatedOn: list.updatedOn, canAnswer: j.status !== 'confirmed',
+        sentOn: list.sentOn, updatedOn: list.updatedOn, canAnswer: !finished(j),
         entries: list.entries.map((e) => Object.assign({ call: '', choices: [], sheet: '', pic: '' }, clone(e), { answer: answers[e.key] ? pub1(answers[e.key]) : null }))
       };
     }
@@ -250,7 +271,7 @@
         else if (a.kind === 'issue') to = stage || 'count';
         else if (a.kind === 'questions') to = 'ask';
         else if (a.kind === 'ready') to = 'check';
-        else if (a.kind === 'released') to = '';
+        else if (a.kind === 'released' || a.kind === 'closed') to = '';
         if (to === stage) continue;
         const at = Math.max(from, Date.parse(a.at) || from);
         if (stage && stage !== 'check') ms[stage] += at - from;
@@ -280,6 +301,8 @@
       let changed = false;
       for (const j of db.jobs) {
         for (const v of j.versions) {
+          // The latest version of a closed project stays until the project is deleted.
+          if (j.status === 'closed' && v === j.versions[j.versions.length - 1]) continue;
           if (!v.receivedOn || v.filesGoneOn || Date.parse(v.receivedOn) + keptHours(v) * 3600000 > t) continue;
           const at = now();
           for (const f of v.files) if (!f.keep) f.gone = at;
@@ -290,21 +313,25 @@
         }
       }
       const latest = (j) => j.versions[j.versions.length - 1];
-      const due = (j) => (j.status === 'confirmed' && new Date(j.deleteOn).getTime() <= t && !j.keepForTesting)
+      const due = (j) => (finished(j) && new Date(j.deleteOn).getTime() <= t && !j.keepForTesting)
         || (j.status === 'ready' && j.releasedOn && latest(j) && latest(j).receivedOn
           && Date.parse(latest(j).receivedOn) + cfg.unconfirmedDeleteDays * DAY <= t);
       const gone = db.jobs.filter(due);
       for (const j of gone) {
         const confirmed = j.status === 'confirmed';
+        const closed = j.status === 'closed';
+        const skipped = j.versions.filter((v) => v.checkSkipped).map((v) => 'V' + v.v);
         db.records.unshift({
           id: j.id, project: j.project, sentBy: j.sentBy, team: j.team, sentOn: j.sentOn, confirmedOn: confirmed ? j.confirmedOn : '',
-          deletedOn: now(), lastVersion: j.versions.length, reason: confirmed ? 'confirmed' : 'unconfirmed',
+          deletedOn: now(), lastVersion: j.versions.length, reason: confirmed ? 'confirmed' : closed ? 'closed' : 'unconfirmed',
           scope: j.scope, v1Lines: j._acc ? j._acc.v1 : 0, changed: j._acc ? j._acc.changed : 0,
           summary: j.project + ', project ' + j.id + '.\nScope: ' + j.scope.join(', ') + '.\nLast version V' + j.versions.length + '.'
-            + (confirmed ? '' : '\nNobody confirmed receipt, so the project was deleted ' + cfg.unconfirmedDeleteDays + ' days after the latest version was first opened.')
+            + (skipped.length ? '\nThe manual check was skipped for ' + skipped.join(', ') + '.' : '')
+            + (confirmed ? '' : closed ? '\nClosed by ' + (j.closedBy || 'the team') + ' on ' + j.closedOn + ', without a confirmed count.' + (j.closeNote ? ' Note: ' + j.closeNote : '')
+              : '\nNobody confirmed receipt, so the project was deleted ' + cfg.unconfirmedDeleteDays + ' days after the latest version was first opened.')
         });
         db.shares = db.shares.filter((s) => s.job !== j.id);
-        db.log.push({ at: now(), email: '', action: 'files deleted', job: j.id, detail: confirmed ? 'confirmed' : 'not confirmed' });
+        db.log.push({ at: now(), email: '', action: 'files deleted', job: j.id, detail: confirmed ? 'confirmed' : closed ? 'closed' : 'not confirmed' });
       }
       if (gone.length) db.jobs = db.jobs.filter((j) => !gone.includes(j));
       if (gone.length || changed) commit();
@@ -572,6 +599,7 @@
 
       async reportIssue(id, text, files, date) {
         const j = find(id);
+        if (finished(j) || j.status === 'checking') throw fail('e_state');
         const d = dateGiven(date);
         j.issues.push({ id: 'i' + (j.issues.length + 1), at: now(), date: d, by: user.email, text, files: files.map((x) => ({ name: x.name, size: x.size })) });
         act(j, { kind: 'issue', by: user.email, date: d });
@@ -597,12 +625,40 @@
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         if (j.status !== 'checking') throw fail('e_state');
-        j.status = 'ready';
-        j.releasedOn = now();
-        const v = j.versions[j.versions.length - 1];
-        if (v && v.note === 'Waiting for a check before release.') v.note = 'First issue.';
-        j._acc = measure(j);
-        act(j, { kind: 'released', v: j.versions.length, by: user.email });
+        release(j, user.email);
+        commit();
+        return this.getJob(id);
+      },
+
+      // As the backend: the sender or a reviewer lets the version waiting for the manual check go to the team as the
+      // takeoff PC sent it. The version keeps checkSkipped, and the check stays asked for the versions to come.
+      async skipCheck(id) {
+        const j = find(id);
+        if (!mayDecide(j)) throw fail('e_refused');
+        if (j.status !== 'checking') throw fail('e_state');
+        const v = skipOf(j);
+        logIt('manual check skipped', j.id, 'V' + v);
+        commit();
+        return this.getJob(id);
+      },
+
+      // As the backend: the same people close a project from received to ready. A version waiting for the check goes
+      // to the team first. The files go deleteAfterDays later, and the project cannot be reopened.
+      async closeProject(id, note) {
+        const j = find(id);
+        if (!mayDecide(j)) throw fail('e_refused');
+        if (!['received', 'counting', 'questions', 'checking', 'ready'].includes(j.status)) throw fail('e_state');
+        const text = String(note == null ? '' : note).trim();
+        if (text.length > 1000) throw fail('e_bad_request');
+        const skipped = j.status === 'checking' ? skipOf(j) : 0;
+        j.status = 'closed';
+        j.closedOn = now();
+        j.closedBy = user.email;
+        j.closeNote = text;
+        j.deleteOn = new Date(Date.now() + cfg.deleteAfterDays * DAY).toISOString();
+        act(j, { kind: 'closed', by: user.email, note: text || undefined });
+        if (skipped) logIt('manual check skipped', j.id, 'V' + skipped);
+        logIt('project closed', j.id, text);
         commit();
         return this.getJob(id);
       },
@@ -642,8 +698,8 @@
       // The sender or a reviewer turns the manual check on or off, except while a version waits for it.
       async setReviewCheck(id, on) {
         const j = find(id);
-        if (j.sentBy !== user.email && !user.reviewer) throw fail('e_refused');
-        if (j.status === 'checking' || j.status === 'confirmed') throw fail('e_state');
+        if (!mayDecide(j)) throw fail('e_refused');
+        if (j.status === 'checking' || finished(j)) throw fail('e_state');
         j.reviewCheck = on === true;
         act(j, { kind: j.reviewCheck ? 'checkon' : 'checkoff', by: user.email });
         logIt('reviewer check ' + (j.reviewCheck ? 'on' : 'off'), j.id, '');
@@ -658,7 +714,7 @@
       // Confirm a reading ({ ok: true }), give the right one ({ ok: false, fix }) or take a mark back (null).
       async markSymbols(id, marks) {
         const j = find(id);
-        if (j.status === 'confirmed') throw fail('e_state');
+        if (finished(j)) throw fail('e_state');
         const byKey = {};
         for (const e of (j.symbolList || { entries: [] }).entries) byKey[e.key] = e;
         const keys = Object.keys(marks || {});
@@ -693,7 +749,7 @@
       // answer ({ text }) or take an answer back (null).
       async answerQueries(id, given) {
         const j = find(id);
-        if (j.status === 'confirmed') throw fail('e_state');
+        if (finished(j)) throw fail('e_state');
         const byKey = {};
         for (const e of (j.queryList || { entries: [] }).entries) byKey[e.key] = e;
         const keys = Object.keys(given || {});
@@ -1190,6 +1246,8 @@
       sendBack: (id, note) => call('sendBack', { id, note }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
       setReviewCheck: (id, on) => call('setReviewCheck', { id, on: !!on }),
+      skipCheck: (id) => call('skipCheck', { id }),
+      closeProject: (id, note) => call('closeProject', { id, note: note || '' }),
       getSymbols: (id) => call('getSymbols', { id }),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
       getQueries: (id) => call('getQueries', { id }),
