@@ -320,7 +320,7 @@
     }).catch(() => { /* the page keeps what it shows */ });
   }
   // Forms and lists someone opened, a confirmation waiting for an answer, and files picked to send.
-  const OPENED = '.ask-first, .team-edit, form.lg-fix, .pd-form, .imp-preview, details[open], ul.files > li';
+  const OPENED = '.ask-first, .team-edit, form.lg-fix, .pd-form, .ed-form, .ad-form, .imp-preview, details[open]:not(.more), ul.files > li';
   const TYPING = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable]';
   // Whether a redraw now would lose something: an open dialog, the keyboard in a text box or list, a form or
   // details someone opened, or a box with typing in it, a ticked box or a picked file.
@@ -512,7 +512,7 @@
   }
   const caution = (key) => el('p', { class: 'caution', text: t(key || 'v_caution') });
 
-  const STATUS_TONE = { received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed', closed: 'closed' };
+  const STATUS_TONE = { awaiting: 'ask', received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed', closed: 'closed' };
   // A version out as a draft while the project waits on answers: the status says so, since the team can open it now.
   const draftOut = (j) => (j.status === 'counting' || j.status === 'received') && draftNow(j) && !isFinished(j);
   function statusText(j) {
@@ -532,7 +532,11 @@
   // off, and close the project, as the backend allows.
   const mayDecide = (j) => j.sentBy === user.email || !!user.reviewer || j.access === 'position';
   // The states a project can be closed from: once it is sent and until it is confirmed.
-  const CLOSABLE = ['received', 'counting', 'questions', 'checking', 'ready'];
+  const CLOSABLE = ['awaiting', 'received', 'counting', 'questions', 'checking', 'ready'];
+  // The teams staff belong to (cfg.units), named in the page's language, and the systems each one starts a project with.
+  const unitOf = (id) => (cfg.units || []).find((u) => u.id === id) || null;
+  const unitName = (id) => { const u = unitOf(id); return u ? (L.lang === 'ar' ? u.ar : u.en) : ''; };
+  const unitScope = (id) => { const u = unitOf(id); return u ? cfg.scopes.filter((s) => u.scope.includes(s)) : []; };
 
   function setTitle(page) {
     document.title = page ? page + ' | ' + cfg.appName : cfg.appName;
@@ -1637,6 +1641,9 @@
     const dept = el('select', { id: 'pf-dept', required: true },
       el('option', { value: '', text: t('pf_dept_pick') }),
       cfg.departments.map((d) => el('option', { value: d, selected: p.dept === d, text: L.dept(d) })));
+    const unit = el('select', { id: 'pf-unit' },
+      el('option', { value: '', text: t('pf_unit_none') }),
+      (cfg.units || []).map((u) => el('option', { value: u.id, selected: p.unit === u.id, text: unitName(u.id) })));
     const mobile = el('input', { id: 'pf-mobile', type: 'tel', autocomplete: 'tel', inputmode: 'tel', dir: 'ltr', value: p.mobile || '' });
     const office = el('input', { id: 'pf-office', autocomplete: 'off', dir: 'auto', value: p.office || '' });
     const updAll = el('input', { type: 'radio', name: 'pf-updates', value: 'all', checked: p.emailUpdates !== 'action' });
@@ -1665,6 +1672,8 @@
       if (errs) return;
       const profile = {
         name: name.value.trim(), position: outside ? '' : position.value, dept: dept.value, mobile: phone, office: office.value.trim(),
+        // An account outside the company has no team; leaving it out keeps what the backend has.
+        unit: outside || !(cfg.units || []).length ? undefined : unit.value,
         termsVersion: mustAccept ? cfg.termsVersion : p.termsVersion,
         acceptedOn: mustAccept ? new Date().toISOString() : p.acceptedOn,
         emailUpdates: updAct.checked ? 'action' : 'all',
@@ -1700,6 +1709,7 @@
           el('p', { class: 'hint', text: t('pf_from_account') })),
         outside ? null : field('pf-position', t('pf_position'), position, top ? t('pf_position_hint_top') : admin ? t('pf_position_hint_admin') : t('pf_position_hint')),
         field('pf-dept', t('pf_dept'), dept),
+        outside || !(cfg.units || []).length ? null : field('pf-unit', t('pf_unit'), unit, t('pf_unit_hint')),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
         field('pf-office', t('pf_office'), office, t('pf_office_hint'))),
       el('fieldset', { class: 'radios' },
@@ -1759,7 +1769,7 @@
 
   const FILTERS = {
     all: () => true,
-    act: (j) => j.status === 'questions' || j.status === 'ready' || !!j.answersDue,
+    act: (j) => j.status === 'questions' || j.status === 'ready' || j.status === 'awaiting' || !!j.answersDue,
     ready: (j) => j.status === 'ready',
     work: (j) => ['received', 'counting', 'questions', 'checking'].includes(j.status),
     // Finished: confirmed, or closed by someone who no longer needed the count.
@@ -1906,17 +1916,23 @@
   const SPEC_SCOPES = { recordDays: ['CCTV'], recordHours: ['CCTV'], displaySize: ['AV'], speakerSpacing: ['AV', 'Public address'] };
 
   function newDraft() {
+    // The sender's team fills in the team and ticks its systems. Both stay editable; the systems follow a change of
+    // team until the sender ticks them by hand (scopeHand).
+    const unit = user && user.profile && unitOf(user.profile.unit) ? user.profile.unit : '';
     return {
-      step: 0, reached: 0, team: [], outside: [], project: '', client: '', date: today(), due: '',
-      drawings: [], docs: [], legend: '', rfp: '', scope: [], scopeFind: '', specs: {}, specsFrom: '', products: {}, notes: '', keepHours: 24,
+      step: 0, reached: 0, team: [], outside: [], project: '', client: '', date: today(), due: '', unit,
+      drawings: [], docs: [], legend: '', rfp: '', scope: unitScope(unit), scopeHand: false, scopeFind: '', specs: {}, specsFrom: '', products: {}, notes: '', keepHours: 24,
+      // The drawings, or the documents, come later from the project page.
+      drawingsLater: false, docsLater: false,
       // Off unless the sender asks: each version then reaches the team as soon as the takeoff PC sends it.
       reviewCheck: false
     };
   }
   // The systems a draft covers: the ones ticked, or every system when the sender left them to the takeoff team.
   const draftScope = (d) => (d.scopeFind === 'all' ? cfg.scopes.slice() : d.scope);
-  // Specs can come from the documents only when there is one: a file sent as a document, or an RFP answered yes.
-  const docsIn = (d) => d.docs.length > 0 || d.rfp === 'yes';
+  // Specs can come from the documents only when there is one: a file sent as a document, an RFP answered yes, or
+  // documents to follow.
+  const docsIn = (d) => d.docs.length > 0 || d.rfp === 'yes' || !!d.docsLater;
   const specsFromDocs = (d) => d.specsFrom === 'documents' && docsIn(d);
 
   async function loadProducts() {
@@ -1998,30 +2014,14 @@
       if (!d.project.trim()) problems.push(t('p_project'));
       if (!dateOk(d.date)) problems.push(t('p_date'));
       if (!dueOk(d.due)) problems.push(t('p_due'));
-      if (!d.drawings.length) problems.push(t('p_files'));
+      if (!d.drawings.length && !d.drawingsLater) problems.push(t('p_files'));
       if (!d.legend) problems.push(t('p_legend'));
       if (!d.rfp) problems.push(t('p_rfp'));
       if (problems.length) { stop(problems); return; }
-      const scope = draftScope(d);
-      const findAll = d.scopeFind === 'all';
-      const fromDocs = specsFromDocs(d);
-      const specs = {};
-      // Only the specs of the systems still ticked, and none when they come from the documents.
-      for (const [k, v] of fromDocs ? [] : Object.entries(d.specs)) {
-        if (SPEC_SCOPES[k] && !SPEC_SCOPES[k].some((s) => scope.includes(s))) continue;
-        if (v !== '' && v != null && isFinite(Number(v))) specs[k] = Number(v);
-      }
-      // With the systems left to the team, the team picks the products too.
-      const products = {};
-      for (const s of findAll ? [] : scope) for (const slot of cfg.productSlots[s] || []) {
-        const p = d.products[slot.key];
-        if (p && (p.maker || p.model)) products[slot.key] = { maker: p.maker || '', model: p.model || '' };
-      }
-      const meta = {
-        project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: scope.slice(), team: d.team.slice(),
-        specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp, keepHours: keptHours(d), reviewCheck: !!d.reviewCheck,
-        scopeFind: findAll ? 'all' : '', specsFrom: fromDocs ? 'documents' : ''
-      };
+      const meta = Object.assign(draftMeta(d), {
+        team: d.team.slice(), keepHours: keptHours(d), reviewCheck: !!d.reviewCheck,
+        drawingsLater: !d.drawings.length && !!d.drawingsLater, docsLater: !d.docs.length && !!d.docsLater
+      });
       const files = d.drawings.map((file) => ({ file, kind: 'drawing' })).concat(d.docs.map((file) => ({ file, kind: 'document' })));
       next.disabled = true;
       back.disabled = true;
@@ -2068,12 +2068,12 @@
       // where they are, undisturbed, and gets the message in the corner with a link to the project.
       if (here) {
         flash = el('div', { class: 'ok flash', role: 'status' },
-          el('p', null, tn('sent_ok', { link: el('span', null, ltr(job.id), ' ', el('bdi', { text: job.project })) })),
+          el('p', null, tn(job.status === 'awaiting' ? 'sent_ok_later' : 'sent_ok', { link: el('span', null, ltr(job.id), ' ', el('bdi', { text: job.project })) })),
           shared.length ? el('p', null, tn('sent_shares', { list: el('span', null, listNodes(shared)) })) : null,
           failed.map(([email, why]) => el('p', { class: 'warn-line', text: t('sent_share_failed', { email, why }) })));
         location.hash = '#/job/' + job.id;
       } else {
-        trayNote([tn('sent_ok', { link: el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project })) }),
+        trayNote([tn(job.status === 'awaiting' ? 'sent_ok_later' : 'sent_ok', { link: el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project })) }),
           shared.length ? [' ', tn('sent_shares', { list: el('span', null, listNodes(shared)) })] : null]);
         failed.forEach(([email, why]) => trayNote(t('sent_share_failed', { email, why }), true));
       }
@@ -2084,8 +2084,70 @@
       el('div', { class: 'np-head' },
         el('h1', { text: t('np_title') }),
         el('p', { class: 'np-count', text: t('np_step_of', { i: d.step + 1, n: steps.length }) })),
+      d.sending ? null : unitAsk(d),
       stepper,
       form));
+  }
+
+  // What the send form and the edit form send about the project, from the draft: the systems, or every one when they
+  // are left to the takeoff team, the specs of the systems ticked, and the products of those systems.
+  function draftMeta(d) {
+    const scope = draftScope(d);
+    const findAll = d.scopeFind === 'all';
+    const fromDocs = specsFromDocs(d);
+    const specs = {};
+    // Only the specs of the systems still ticked, and none when they come from the documents.
+    for (const [k, v] of fromDocs ? [] : Object.entries(d.specs)) {
+      if (SPEC_SCOPES[k] && !SPEC_SCOPES[k].some((s) => scope.includes(s))) continue;
+      if (v !== '' && v != null && isFinite(Number(v))) specs[k] = Number(v);
+    }
+    // With the systems left to the team, the team picks the products too.
+    const products = {};
+    for (const s of findAll ? [] : scope) for (const slot of cfg.productSlots[s] || []) {
+      const p = d.products[slot.key];
+      if (p && (p.maker || p.model)) products[slot.key] = { maker: p.maker || '', model: p.model || '' };
+    }
+    return {
+      project: d.project.trim(), client: d.client.trim(), due: d.due, dateGiven: d.date, scope: scope.slice(), unit: d.unit || '',
+      specs, products, notes: d.notes.trim(), legend: d.legend, rfp: d.rfp,
+      scopeFind: findAll ? 'all' : '', specsFrom: fromDocs ? 'documents' : ''
+    };
+  }
+
+  // Asked once on the send form of someone with no team: which one they are in. The answer goes on Your details and
+  // fills in this project. Not now, or an answer, and it is not asked again in this browser.
+  function unitAsk(d) {
+    if (!(cfg.units || []).length || !user || user.guest || outsideAccount() || (user.profile && unitOf(user.profile.unit))) return null;
+    const key = 'unitAsked:' + user.email;
+    try { if (localStorage.getItem(key)) return null; } catch (e) { return null; }
+    const mark = () => { try { localStorage.setItem(key, '1'); } catch (e) { /* asked again next time */ } };
+    const msg = el('div');
+    const buttons = (cfg.units || []).map((u) => el('button', { type: 'button', class: 'btn btn-quiet', text: unitName(u.id), onclick: async () => {
+      buttons.forEach((b) => { b.disabled = true; });
+      msg.replaceChildren();
+      try {
+        user.profile = await api.setUnit(u.id);
+        saveSession(user);
+      } catch (err) {
+        buttons.forEach((b) => { b.disabled = false; });
+        msg.replaceChildren(errorBox(err));
+        return;
+      }
+      mark();
+      if (!d.unit) {
+        d.unit = u.id;
+        if (!d.scopeHand) d.scope = unitScope(u.id);
+      }
+      say(t('unit_ask_saved', { unit: unitName(u.id) }));
+      if (draft === d && route() === '/new') renderNew();
+    } }));
+    const box = el('aside', { class: 'note-box unit-ask', 'aria-labelledby': 'unit-ask-h' },
+      el('h2', { id: 'unit-ask-h', text: t('unit_ask_h') }),
+      el('p', { text: t('unit_ask') }),
+      el('div', { class: 'send-row' }, buttons,
+        el('button', { type: 'button', class: 'link', text: t('unit_ask_later'), onclick: () => { mark(); box.remove(); } })),
+      msg);
+    return box;
   }
 
   // Step 1: who works on the project.
@@ -2207,33 +2269,45 @@
     };
   }
 
-  // Step 2: name, client and dates.
-  function stepProject(d, body) {
+  // Step 2: name, client, team and dates. On the edit form (o.edit) a date chosen long ago stays as it was, and a
+  // change of team leaves the systems as they are.
+  function stepProject(d, body, o) {
+    o = o || {};
     const project = el('input', { id: 'f-project', required: true, autocomplete: 'off', dir: 'auto', value: d.project, maxlength: '120' });
     const client = el('input', { id: 'f-client', autocomplete: 'off', dir: 'auto', value: d.client, maxlength: '120' });
     const date = dateBox('f-date', d.date);
     const due = el('input', { id: 'f-due', type: 'date', value: d.due, min: today(), max: addDays(today(), 365) });
+    const units = cfg.units || [];
+    const unit = el('select', { id: 'f-unit' },
+      el('option', { value: '', text: t('f_unit_none') }),
+      units.map((u) => el('option', { value: u.id, selected: d.unit === u.id, text: unitName(u.id) })));
+    unit.addEventListener('change', () => {
+      d.unit = unit.value;
+      if (!o.edit && !d.scopeHand) d.scope = unitScope(d.unit);
+    });
     const keep = () => { d.project = project.value; d.client = client.value; d.date = date.value; d.due = due.value; };
     [project, client, date, due].forEach((x) => x.addEventListener('input', keep));
     body.replaceChildren(
-      el('h2', { text: t('np_project_h') }),
+      el(o.edit ? 'h3' : 'h2', { text: t('np_project_h') }),
       el('div', { class: 'grid2' },
         field('f-project', t('f_project'), project),
         field('f-client', t('f_client'), client, t('optional')),
-        field('f-date', t('f_date'), date, t('f_date_hint')),
+        units.length ? field('f-unit', t('f_unit'), unit, o.edit ? null : t('f_unit_hint')) : null,
+        field('f-date', t('f_date'), date, o.edit ? null : t('f_date_hint')),
         field('f-due', t('f_due'), due, t('optional'))));
-    setTimeout(() => {
+    if (!o.edit) setTimeout(() => {
       const a = document.activeElement;
       const arriving = !a || a === document.body || a.id === 'main' || a.matches('.np-body h2');
       if (!project.value && arriving) project.focus();
     }, 0);
+    const was = o.was || {};
     return () => {
       keep();
       const problems = [];
       problems.fields = [];
       if (!d.project.trim()) { problems.push(t('p_project')); problems.fields.push(project); }
-      if (!dateOk(d.date)) { problems.push(t('p_date')); problems.fields.push(date); }
-      if (!dueOk(d.due)) { problems.push(t('p_due')); problems.fields.push(due); }
+      if (!(o.edit && d.date === was.date) && !dateOk(d.date)) { problems.push(t('p_date')); problems.fields.push(date); }
+      if (!(o.edit && d.due === was.due) && !dueOk(d.due)) { problems.push(t('p_due')); problems.fields.push(due); }
       return problems;
     };
   }
@@ -2270,28 +2344,24 @@
         draw();
         refocus(arr === d.drawings ? list : docList, 'button', i, arr === d.drawings ? input : docInput);
       } }));
-    // Two questions about the set. Both need an answer before the next step.
-    function choice(name, key, options, onPick) {
-      return el('fieldset', { class: 'radios ask', id: 'np-' + name, role: 'radiogroup', 'aria-labelledby': 'np-' + name + '-l' },
-        el('legend', { id: 'np-' + name + '-l', text: t(key) }),
-        options.map((o) => {
-          const r = el('input', { type: 'radio', name: 'np-' + name, value: o, checked: d[name] === o });
-          r.addEventListener('change', () => { d[name] = o; onPick(); });
-          return el('label', { class: 'check' }, r, el('span', { text: t(key + '_' + o) }));
-        }));
-    }
-    const legendNote = el('div');
-    const rfpNote = el('div');
-    const paintLegend = () => legendNote.replaceChildren(d.legend === 'no' ? el('p', { class: 'warn', role: 'status', text: t('np_legend_note_no') })
-      : d.legend === 'unsure' ? el('p', { class: 'hint', text: t('np_legend_note_unsure') }) : '');
-    const paintRfp = () => rfpNote.replaceChildren(d.rfp === 'yes' && !d.docs.length ? el('p', { class: 'hint', text: t('np_rfp_add') }) : '');
-    const legendAsk = choice('legend', 'np_legend', ['yes', 'no', 'unsure'], paintLegend);
-    const rfpAsk = choice('rfp', 'np_rfp', ['yes', 'no'], paintRfp);
+    const { legendAsk, legendNote, rfpAsk, rfpNote, paintRfp } = setAsks(d);
+    // Drawings or documents that come later, from the project page. Offered while none are picked.
+    const drawLater = el('input', { type: 'checkbox', id: 'np-draw-later', checked: !!d.drawingsLater, 'aria-describedby': 'np-draw-later-hint' });
+    drawLater.addEventListener('change', () => { d.drawingsLater = drawLater.checked; draw(); });
+    const drawLaterAsk = el('div', { class: 'np-later' },
+      el('label', { class: 'check' }, drawLater, el('span', { text: t('draw_later') })),
+      el('p', { class: 'hint', id: 'np-draw-later-hint', text: t('draw_later_hint') }));
+    const docsLater = el('input', { type: 'checkbox', id: 'np-docs-later', checked: !!d.docsLater });
+    docsLater.addEventListener('change', () => { d.docsLater = docsLater.checked; paintRfp(); });
+    const docsLaterAsk = el('div', { class: 'np-later' }, el('label', { class: 'check' }, docsLater, el('span', { text: t('docs_later') })));
 
     function draw() {
       paintRfp();
       list.replaceChildren(...d.drawings.map((f) => row(f, d.drawings)));
       docList.replaceChildren(...d.docs.map((f) => row(f, d.docs)));
+      drawLaterAsk.hidden = d.drawings.length > 0;
+      docsLaterAsk.hidden = d.docs.length > 0;
+      drop.hidden = !d.drawings.length && !!d.drawingsLater;
       drop.classList.toggle('drop-has', d.drawings.length > 0);
       warn.replaceChildren(d.drawings.length > 1 ? el('p', { class: 'warn', role: 'status', text: t('zip_warn', { n: d.drawings.length }) }) : '');
     }
@@ -2306,7 +2376,7 @@
       el('aside', { class: 'note-box', 'aria-labelledby': 'zip-h' },
         el('h3', { id: 'zip-h', text: t('zip_advice_h') }),
         el('p', { text: t('zip_advice') })),
-      input, drop, warn, list, msg,
+      input, drop, warn, list, msg, drawLaterAsk,
       legendAsk, legendNote,
       el('section', { class: 'np-part' },
         el('h3', { text: t('docs_h') }),
@@ -2314,21 +2384,47 @@
         rfpAsk, rfpNote,
         docInput,
         el('label', { class: 'btn btn-quiet file-btn', for: 'np-docs', text: t('docs_pick') }),
-        docMsg, docList));
+        docMsg, docList, docsLaterAsk));
     draw();
-    paintLegend();
     return () => {
       const problems = [];
       problems.fields = [];
-      if (!d.drawings.length) { problems.push(t('p_files')); problems.fields.push(input); }
+      if (!d.drawings.length && !d.drawingsLater) { problems.push(t('p_files')); problems.fields.push(input); }
       if (!d.legend) { problems.push(t('p_legend')); problems.fields.push(legendAsk); }
       if (!d.rfp) { problems.push(t('p_rfp')); problems.fields.push(rfpAsk); }
       return problems;
     };
   }
 
-  // Step 4: systems, client specs, preferred products and notes.
-  function stepScope(d, body) {
+  // The two questions about the set, on the Files step and on the edit form. On the send form both need an answer
+  // before the next step. onRfp hears a change of the RFP answer.
+  function setAsks(d, onRfp) {
+    function choice(name, key, options, onPick) {
+      return el('fieldset', { class: 'radios ask', id: 'np-' + name, role: 'radiogroup', 'aria-labelledby': 'np-' + name + '-l' },
+        el('legend', { id: 'np-' + name + '-l', text: t(key) }),
+        options.map((o) => {
+          const r = el('input', { type: 'radio', name: 'np-' + name, value: o, checked: d[name] === o });
+          r.addEventListener('change', () => { d[name] = o; onPick(); });
+          return el('label', { class: 'check' }, r, el('span', { text: t(key + '_' + o) }));
+        }));
+    }
+    const legendNote = el('div');
+    const rfpNote = el('div');
+    const paintLegend = () => legendNote.replaceChildren(d.legend === 'no' ? el('p', { class: 'warn', role: 'status', text: t('np_legend_note_no') })
+      : d.legend === 'unsure' ? el('p', { class: 'hint', text: t('np_legend_note_unsure') }) : '');
+    const paintRfp = () => rfpNote.replaceChildren(d.rfp === 'yes' && !d.docs.length && !d.docsLater ? el('p', { class: 'hint', text: t('np_rfp_add') }) : '');
+    const legendAsk = choice('legend', 'np_legend', ['yes', 'no', 'unsure'], paintLegend);
+    const rfpAsk = choice('rfp', 'np_rfp', ['yes', 'no'], () => { paintRfp(); if (onRfp) onRfp(); });
+    paintLegend();
+    paintRfp();
+    return { legendAsk, legendNote, rfpAsk, rfpNote, paintRfp };
+  }
+
+  // Step 4: systems, client specs, preferred products and notes. On the edit form (o.edit) the questions of how long
+  // files stay and of the manual check are left out, as each has its own control on the project page, and o.specs
+  // is given the function that draws the specs again.
+  function stepScope(d, body, o) {
+    o = o || {};
     const specSlot = el('div');
     const prodSlot = el('div');
     const notes = el('textarea', { id: 'f-notes', rows: '3', dir: 'auto', maxlength: '4000', text: d.notes });
@@ -2337,6 +2433,7 @@
       const box = el('input', { type: 'checkbox', name: 'scope', value: s, checked: d.scope.includes(s) });
       box.addEventListener('change', () => {
         d.scope = cfg.scopes.filter((x) => (x === s ? box.checked : d.scope.includes(x)));
+        d.scopeHand = true;
         scopeChanged();
       });
       return el('label', { class: 'check' }, box, el('span', { text: L.scope(s) }));
@@ -2345,6 +2442,7 @@
     // Ticks every system, or clears them all once every one is ticked.
     const allBtn = el('button', { type: 'button', class: 'link scope-all', onclick: () => {
       d.scope = d.scope.length === cfg.scopes.length ? [] : cfg.scopes.slice();
+      d.scopeHand = true;
       scopeChanged();
     } });
     // For a sender who does not know which systems the client wants. The ticks they made stay under it, so
@@ -2426,8 +2524,9 @@
     const checkAsk = el('div', { class: 'ask np-check' },
       el('label', { class: 'check' }, checkBox, el('span', { text: t('np_check') })),
       el('p', { class: 'hint', id: 'np-check-hint', text: t('np_check_hint') }));
+    o.specs = drawSpecs;
     body.replaceChildren(
-      el('h2', { text: t('np_scope_h') }),
+      el(o.edit ? 'h3' : 'h2', { text: t('np_scope_h') }),
       el('fieldset', { class: 'scope' },
         el('legend', { text: t('f_scope') }),
         allBtn,
@@ -2438,9 +2537,7 @@
       specSlot,
       el('section', { class: 'np-part products-pick' }, prodSlot),
       field('f-notes', t('f_notes'), notes, t('f_notes_hint')),
-      keepAsk,
-      el('p', { class: 'hint', id: 'np-keep-hint', text: t('np_keep_hint') }),
-      checkAsk);
+      ...(o.edit ? [] : [keepAsk, el('p', { class: 'hint', id: 'np-keep-hint', text: t('np_keep_hint') }), checkAsk]));
     syncScope();
     drawSpecs();
     drawProducts();
@@ -2517,6 +2614,8 @@
     let job = page.job;
     let shares = job.shares || [];
     let draws = 0;
+    // The More section starts closed on each visit and stays as the person left it while they are on the page.
+    const more = { open: false };
     drawJob(job, page);
 
     // parts, when given, holds the questions and the legend list read with the project, so their panels need no
@@ -2530,24 +2629,26 @@
       setTitle(j.id + ' ' + j.project);
       const open = j.versions.length && !isFinished(j) && j.status !== 'checking';
       if (firstNote) { flash = firstNote; firstNote = null; }
+      const asks = askBlocks(j, drawJob, parts);
+      // At the top: the project and its status, the questions waiting on the team, the versions, adding files and
+      // confirming receipt. Everything else is under More, closed until someone opens it.
       mount(shell('projects',
         backLink(),
         titleBlock(j, drawJob),
         j.access === 'position' ? el('p', { class: 'pos-line pos-note' }, t('pos_reach')) : null,
         track(j),
         queueLine(j),
-        questionsBlock(j, drawJob),
-        queriesBlock(j, parts && parts.queries),
-        legendBlock(j, parts && parts.symbols),
+        asks.open.length ? el('section', { class: 'block qy-box', 'aria-labelledby': 'qy-h' },
+          el('h2', { id: 'qy-h', text: t('qy_title') }),
+          el('p', { class: 'hint', text: t('qy_hint') }),
+          asks.open.map(demote)) : null,
         versionsBlock(j, drawJob),
-        reviewerBlock(j, drawJob),
+        addBlock(j, drawJob),
         j.status === 'ready' ? receiptBlock(j, drawJob) : null,
         j.status === 'confirmed' ? deletionNote(j) : null,
         j.status === 'closed' ? closedNote(j) : null,
-        skipBlock(j, drawJob),
-        open ? issueBlock(j, drawJob) : null,
-        j.issues.length ? issuesList(j) : null,
-        closeBlock(j, drawJob),
+        moreBlock(more, [
+        editBlock(j, drawJob),
         teamBlock(j, drawJob),
         sharesBlock(j, (next) => {
           // A revoke answers with the whole list; a new share is added to the list as it is now, so two share
@@ -2573,8 +2674,42 @@
           }).catch(() => { /* the new list alone still shows */ });
         }),
         accessBlock(j),
-        activityBlock(j)));
+        open ? issueBlock(j, drawJob) : null,
+        j.issues.length ? issuesList(j) : null,
+        checkBlock(j, drawJob),
+        reviewerBlock(j, drawJob),
+        closeBlock(j, drawJob),
+        asks.rest,
+        activityBlock(j)])));
     }
+  }
+
+  // The takeoff's questions, the legend list and the questions on the count. Each one with something still open goes
+  // in the Questions for you box at the top; the others, all answered or marked, go under More.
+  function askBlocks(j, redraw, parts) {
+    const shut = isFinished(j);
+    const sm = j.symbols;
+    const list = [
+      [questionsBlock(j, redraw), !shut && j.questions.some((q) => !q.answer)],
+      [legendBlock(j, parts && parts.symbols), !shut && !!sm && sm.n - (sm.ok || 0) - (sm.fixed || 0) > 0],
+      [queriesBlock(j, parts && parts.queries), !shut && !!j.queries && j.queries.open > 0]
+    ].filter(([node]) => node);
+    return { open: list.filter(([, on]) => on).map(([node]) => node), rest: list.filter(([, on]) => !on).map(([node]) => node) };
+  }
+  // A section inside the Questions for you box: its heading one level down.
+  function demote(sec) {
+    const h = sec.querySelector('h2');
+    if (h) h.replaceWith(el('h3', { id: h.id, class: h.className || null, text: h.textContent }));
+    return sec;
+  }
+
+  // Everything below the top of the project page.
+  function moreBlock(state, parts) {
+    const box = el('details', { class: 'more', open: state.open || null },
+      el('summary', null, el('span', { class: 'more-h', text: t('more_h') }), el('span', { class: 'more-hint', text: t('more_hint') })),
+      el('div', { class: 'more-body' }, parts));
+    box.addEventListener('toggle', () => { state.open = box.open; });
+    return box;
   }
 
   function backLink() {
@@ -2583,17 +2718,23 @@
 
   function fileLinks(j, files, withNote) {
     if (!files.length) return null;
+    // A file added after sending says when and by whom.
+    const added = (f) => (f.added ? el('span', { class: 'muted f-added', text: t('tb_added', { date: fmtDate(f.added), by: shortName(f.by || '') }) }) : null);
     // Once the takeoff PC has the files they leave the site's storage. The names stay for the record.
     if (j.inputGone) {
       return el('div', null,
         el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
           el('bdi', { text: f.name }),
-          el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) })))),
+          el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }), added(f)))),
         withNote ? el('p', { class: 'muted files-gone', text: t('files_on_pc', { date: fmtTime(j.inputGone) }) }) : null);
     }
+    // Files added after the takeoff PC collected the others: those it has are marked one by one.
     return el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
-      dlButton(f.name, f.name, fetcher(j.id + '|input|' + f.name, (p, s) => api.readBlob({ id: j.id, part: 'input', name: f.name }, p, s))),
-      el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }))));
+      f.gone ? el('bdi', { text: f.name })
+        : dlButton(f.name, f.name, fetcher(j.id + '|input|' + f.name, (p, s) => api.readBlob({ id: j.id, part: 'input', name: f.name }, p, s))),
+      el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
+      f.gone ? el('span', { class: 'muted f-gone', text: t('f_on_pc') }) : null,
+      added(f))));
   }
 
   function titleBlock(j, redraw) {
@@ -2619,9 +2760,11 @@
         cell(t('tb_scope'), j.scopeFind === 'all' ? t('tb_scope_find') : listJoin(j.scope.map(L.scope)), 'tb-wide'),
         cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),
         cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
-        cell(t('tb_check'), checkCell(j, redraw), 'tb-wide'),
+        cell(t('tb_check'), checkCell(j), 'tb-wide'),
         cell(t('tb_team'), list(j.team), 'tb-wide'),
         cell(t('tb_specs'), j.specsFrom === 'documents' ? t('tb_specs_docs') : specsText(j.specs), 'tb-wide'),
+        // The team fills the half beside the specs, so the rows above keep their places.
+        (cfg.units || []).length ? cell(t('tb_unit'), j.unit ? unitName(j.unit) || j.unit : null, 'tb-wide') : null,
         cell(t('tb_products'), productsText(j), 'tb-full'),
         cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
         cell(t('tb_files'), fileLinks(j, drawings, true), 'tb-full'),
@@ -2674,7 +2817,7 @@
       : j.status === 'checking' ? 'tr_manual'
       : j.status === 'ready' || again ? 'tr_changes'
       : stage === 'appcheck' ? 'tr_appcheck'
-      : j.status === 'received' ? 'tr_received' : 'tr_counting';
+      : j.status === 'received' || j.status === 'awaiting' ? 'tr_received' : 'tr_counting';
     const steps = ['tr_received', 'tr_counting', 'tr_appcheck', 'tr_ready', 'tr_manual', 'tr_changes', closed ? 'tr_closed' : 'tr_confirmed', 'tr_deleted'];
     const at = steps.indexOf(now);
     // The two steps that do not always happen: passed without happening, or still to come only if needed.
@@ -2698,6 +2841,7 @@
     const sub = (s, i) => {
       if (i === at) {
         if (j.status === 'questions') return el('span', { class: 'track-flag', text: t('tr_flag') });
+        if (j.status === 'awaiting') return el('span', { class: 'track-flag', text: t('tr_flag_awaiting') });
         if (s === 'tr_changes') return el('span', { class: 'track-flag', text: again ? t('tr_flag_next', { n: j.versions.length + 1 }) : t('tr_flag_ready') });
         return null;
       }
@@ -2908,8 +3052,18 @@
     return [btn, slot];
   }
 
-  // For the sender, a manager or a director while a version waits for the manual check, which they cannot see yet.
-  // A reviewer has the same button beside release and send back.
+  // The manual check under More: the switch that asks for it or stops asking, and, for the sender, a manager or a
+  // director while a version waits for the check they cannot see yet, the skip. A reviewer has the same skip beside
+  // release and send back.
+  function checkBlock(j, redraw) {
+    if (mayDecide(j) && j.status !== 'checking' && !isFinished(j)) {
+      return el('section', { class: 'block', 'aria-labelledby': 'mc-h' },
+        el('h2', { id: 'mc-h', text: t('tb_check') }),
+        checkCell(j, redraw));
+    }
+    return skipBlock(j, redraw);
+  }
+
   function skipBlock(j, redraw) {
     if (j.status !== 'checking' || user.reviewer || !mayDecide(j)) return null;
     const n = j.versions.length + 1;
@@ -3228,6 +3382,199 @@
           sentConcerns(j, i.id, i.concerns))))));
   }
 
+  // Changing what was sent with the project, with the send form's fields and checks: the same people as for the
+  // collaborators. Only the fields changed are sent, and the backend puts each in the activity with its old value.
+  function editBlock(j, redraw) {
+    if (isFinished(j)) return null;
+    const may = mayDecide(j);
+    const area = el('div');
+    const btn = may ? el('button', { type: 'button', class: 'link', text: t('ed_btn'), onclick: open }) : null;
+    function draftOf() {
+      return {
+        project: j.project, client: j.client || '', date: j.dateGiven || '', due: String(j.due || '').slice(0, 10), unit: j.unit || '',
+        legend: j.legend || '', rfp: j.rfp || '', scope: j.scope.slice(), scopeHand: true, scopeFind: j.scopeFind === 'all' ? 'all' : '',
+        specs: Object.assign({}, j.specs || {}), specsFrom: j.specsFrom === 'documents' ? 'documents' : '',
+        products: JSON.parse(JSON.stringify(j.products || {})), notes: j.notes || '',
+        drawings: j.files.filter((f) => f.kind !== 'document'), docs: j.files.filter((f) => f.kind === 'document'),
+        docsLater: (j.later || []).includes('documents')
+      };
+    }
+    function open() {
+      const d = draftOf();
+      const was = { date: d.date, due: d.due };
+      const before = draftMeta(draftOf());
+      const msg = el('div');
+      const projBody = el('div', { class: 'ed-part' });
+      const setBody = el('div', { class: 'ed-part' });
+      const scopeBody = el('div', { class: 'ed-part' });
+      const so = { edit: true };
+      const checks = [stepProject(d, projBody, { edit: true, was }), stepScope(d, scopeBody, so)];
+      // A change of the RFP answer decides whether the specs can come from the documents.
+      const sets = setAsks(d, () => { if (so.specs) so.specs(); });
+      setBody.replaceChildren(el('h3', { text: t('ed_set_h') }), sets.legendAsk, sets.legendNote, sets.rfpAsk, sets.rfpNote);
+      const n = j.versions.length;
+      const note = j.status === 'checking' ? t('ed_check', { n: user.reviewer ? n : n + 1 })
+        : j.status === 'ready' && n ? t('ed_redo', { v: n, n: n + 1 }) : '';
+      const save = el('button', { type: 'submit', class: 'btn', text: t('ed_save') });
+      const key = (v) => (v == null ? '' : Array.isArray(v) ? JSON.stringify(v.map(String).sort())
+        : typeof v === 'object' ? JSON.stringify(Object.keys(v).sort().map((k) => [k, key(v[k])])) : String(v));
+      const form = el('form', { class: 'ed-form', novalidate: true, onsubmit: async (e) => {
+        e.preventDefault();
+        msg.replaceChildren();
+        const problems = [];
+        problems.fields = [];
+        for (const c of checks) { const p = c(); problems.push(...p); problems.fields.push(...p.fields); }
+        if (problems.length) {
+          const box = problemBox(t('before_next'), problems);
+          msg.replaceChildren(box);
+          flagFields(form, problems.fields, box);
+          return;
+        }
+        flagFields(form, []);
+        const after = draftMeta(d);
+        const meta = {};
+        for (const k of Object.keys(after)) if (key(after[k]) !== key(before[k])) meta[k] = after[k];
+        // The systems go with the choice to leave them to the team, and the specs with the choice to take them from
+        // the documents, so the backend reads each pair as one.
+        if ('scope' in meta || 'scopeFind' in meta) { meta.scope = after.scope; meta.scopeFind = after.scopeFind; }
+        if ('specs' in meta || 'specsFrom' in meta) { meta.specs = after.specs; meta.specsFrom = after.specsFrom; }
+        if (!Object.keys(meta).length) { msg.replaceChildren(el('p', { class: 'hint', role: 'status', text: t('ed_same') })); return; }
+        save.disabled = true;
+        try {
+          redraw(await api.editDetails(j.id, meta));
+          say(t('ed_saved'));
+        } catch (err) {
+          save.disabled = false;
+          msg.replaceChildren(errorBox(err));
+        }
+      } },
+        note ? el('p', { class: 'warn', text: note }) : null,
+        projBody, setBody, scopeBody,
+        el('div', { class: 'send-row' }, save, el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => redraw(j) })),
+        msg);
+      btn.hidden = true;
+      area.replaceChildren(form);
+      const first = form.querySelector('#f-project');
+      if (first) first.focus();
+    }
+    return el('section', { class: 'block', 'aria-labelledby': 'ed-h' },
+      el('div', { class: 'block-head' }, el('h2', { id: 'ed-h', text: t('ed_h') }), btn),
+      el('p', { class: 'hint', text: t('ed_intro') }),
+      may ? null : el('p', { class: 'hint' }, tn('ed_only', { email: ltr(j.sentBy) })),
+      area);
+  }
+
+  // The longest note that goes with files added to a project, as the backend's maxAddNote.
+  const ADD_NOTE_MAX = 1000;
+  // The project and the files it was just given, for the line that says so after the page is drawn again.
+  let addedTo = '';
+  // Adding drawings or documents after sending, as files or one zip, with an optional note. Anyone on the project
+  // may, as for an issue. While a version waits for the manual check the files wait too. The section also says
+  // what is still to come, and asks for the RFP or specification when the project has one and it has not come.
+  function addBlock(j, redraw) {
+    if (isFinished(j)) return null;
+    const later = j.later || [];
+    const rfpMissing = j.rfp === 'yes' && !j.files.some((f) => f.kind === 'document');
+    const done = addedTo === j.id;
+    addedTo = '';
+    const head = [
+      el('h2', { id: 'ad-h', text: t('ad_h') }),
+      done ? el('p', { class: 'ok', role: 'status', text: t('ad_say') }) : null,
+      later.length ? el('p', { class: 'later-line' }, t('later_h', { list: listJoin(later.map((x) => t('later_' + x))) })) : null,
+      rfpMissing ? el('p', { class: 'warn rfp-missing', text: t('rfp_missing') }) : null
+    ];
+    if (j.status === 'checking') {
+      const n = user.reviewer ? j.versions.length : j.versions.length + 1;
+      return el('section', { class: 'block ad-block', 'aria-labelledby': 'ad-h' }, head, el('p', { class: 'hint', text: t('ad_check', { n }) }));
+    }
+    const slot = el('div', { id: 'ad-slot' });
+    const btn = el('button', { type: 'button', class: 'btn ad-open', 'aria-controls': 'ad-slot', 'aria-expanded': 'false', text: t('ad_btn'), onclick: () => open('') });
+    const docBtn = rfpMissing ? el('button', { type: 'button', class: 'btn btn-quiet ad-docs', 'aria-controls': 'ad-slot', 'aria-expanded': 'false', text: t('ad_docs'), onclick: () => open('document') }) : null;
+    const opener = (kind) => (kind === 'document' ? docBtn : btn);
+    function close(kind) {
+      slot.replaceChildren();
+      [btn, docBtn].filter(Boolean).forEach((b) => { b.hidden = false; b.setAttribute('aria-expanded', 'false'); });
+      opener(kind).focus();
+    }
+    // kind 'document' sends every file as a document; otherwise each goes by its type, a drawing unless it can only
+    // be a document.
+    function open(kind) {
+      const types = kind === 'document' ? cfg.documentFiles : [...new Set((cfg.drawingFiles + ',' + cfg.documentFiles).split(','))].join(',');
+      const files = [];
+      const input = el('input', { type: 'file', id: 'ad-files', multiple: true, accept: types, class: 'sr-only', 'aria-describedby': 'ad-files-hint' });
+      const list = el('ul', { class: 'files' });
+      const fileMsg = el('div');
+      const note = el('textarea', { id: 'ad-note', rows: '2', dir: 'auto', maxlength: String(ADD_NOTE_MAX), 'aria-describedby': 'ad-note-hint' });
+      const msg = el('div');
+      const bar = progressBar();
+      const send = el('button', { type: 'submit', class: 'btn', text: t('ad_send') });
+      const cancel = el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => close(kind) });
+      function draw() {
+        list.replaceChildren(...files.map((f, i) => el('li', null, el('span', { class: 'f-name', dir: 'auto', text: f.name }), el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }),
+          el('button', { type: 'button', class: 'link', 'aria-label': t('remove_file', { name: f.name }), text: t('remove'), onclick: () => { files.splice(i, 1); draw(); refocus(list, 'button', i, input); } }))));
+      }
+      input.addEventListener('change', () => {
+        const refused = [];
+        for (const f of input.files) {
+          if (!accepts(types, f.name)) refused.push(f.name);
+          else if (!files.some((x) => x.name === f.name)) files.push(f);
+        }
+        fileMsg.replaceChildren(refused.length ? errorBox(new Error(t('p_type', { list: refused.join(', ') }))) : '');
+        input.value = '';
+        draw();
+      });
+      const form = el('form', { class: 'ad-form', novalidate: true, onsubmit: async (e) => {
+        e.preventDefault();
+        msg.replaceChildren();
+        if (!files.length) {
+          const errs = errorBox(new Error(t('ad_empty')));
+          msg.replaceChildren(errs);
+          flagFields(form, [input], errs);
+          return;
+        }
+        flagFields(form, []);
+        send.disabled = true;
+        cancel.disabled = true;
+        const mine = api;
+        try {
+          const next = await mine.addFiles(j.id, files, note.value.trim(), (a, b) => bar.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) })), kind || undefined);
+          if (api !== mine) return;
+          addedTo = j.id;
+          redraw(next);
+          say(t('ad_say'));
+        } catch (err) {
+          if (api !== mine) return;
+          bar.done();
+          send.disabled = false;
+          cancel.disabled = false;
+          msg.replaceChildren(errorBox(err));
+        }
+      } },
+        kind === 'document' ? el('p', { class: 'hint', text: t('ad_docs_intro') }) : null,
+        el('div', { class: 'field' },
+          el('div', { class: 'file-pick' }, input, el('label', { class: 'btn btn-quiet file-btn', for: 'ad-files', text: t('ad_pick') })),
+          el('p', { class: 'hint', id: 'ad-files-hint', text: kind === 'document' ? t('docs_hint') : t('ad_types') }), fileMsg, list),
+        el('div', { class: 'field' },
+          el('label', { for: 'ad-note', text: t('ad_note') }),
+          el('p', { class: 'hint', id: 'ad-note-hint', text: t('ad_note_hint', { max: ADD_NOTE_MAX.toLocaleString(L.locale()) }) }),
+          note),
+        el('div', { class: 'send-row' }, send, cancel),
+        bar.node,
+        msg);
+      [btn, docBtn].filter(Boolean).forEach((b) => { b.hidden = true; b.setAttribute('aria-expanded', 'true'); });
+      slot.replaceChildren(form);
+      form.querySelector('.file-btn').focus();
+    }
+    const n = j.versions.length;
+    const hint = j.status === 'awaiting' ? t('ad_queue') : j.status === 'ready' && n ? t('ad_next', { n: n + 1 }) : '';
+    return el('section', { class: 'block ad-block', 'aria-labelledby': 'ad-h' },
+      head,
+      el('p', { class: 'hint', text: t('ad_intro') }),
+      hint ? el('p', { class: 'hint', text: hint }) : null,
+      el('div', { class: 'send-row' }, btn, docBtn),
+      slot);
+  }
+
   function teamBlock(j, redraw) {
     const mayEdit = j.sentBy === user.email || user.reviewer || j.access === 'position';
     const known = {};
@@ -3530,16 +3877,47 @@
 
   function activityText(a) {
     if (!a.kind) return [el('bdi', { text: a.text || '' })];
+    // A change of the details lists each field with its old and new value.
+    if (a.kind === 'edited') {
+      const out = tn(a.redo ? 'a_edited_redo' : 'a_edited', { by: a.by ? ltr(a.by) : '' });
+      out.push(el('ul', { class: 'log-changes' }, (a.changes || []).map((c) => el('li', null,
+        tn('ed_change', { field: t(EDIT_LABEL[c.f] || 'none'), from: editValue(c.f, c.from), to: editValue(c.f, c.to) })))));
+      return out;
+    }
+    if (a.kind === 'filesadded') {
+      const out = tn(a.redo ? 'a_filesadded_redo' : 'a_filesadded', { by: a.by ? ltr(a.by) : '', names: ltr((a.names || []).join(', ')) });
+      if (a.note) out.push(el('bdi', { class: 'pre log-note', text: a.note }));
+      return out;
+    }
     // A send-back note and a closing note keep their paragraphs, on lines of their own under the entry.
     const note = (a.kind === 'sentback' || a.kind === 'closed') && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
     // of their own.
     const key = a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
       : a.kind === 'sentback' && !a.note ? 'a_sentback_only' : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
-      : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m' : 'a_' + a.kind;
+      : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m'
+      : a.kind === 'sent' && (a.later || []).includes('drawings') ? 'a_sent_later' : 'a_' + a.kind;
     const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
+  }
+
+  // The fields a change of the details names, and their values as the page's language says them.
+  const EDIT_LABEL = { project: 'f_project', client: 'tb_client', unit: 'tb_unit', dateGiven: 'tb_date', due: 'tb_due', scope: 'tb_scope',
+    legend: 'tb_legend', rfp: 'tb_rfp', specs: 'tb_specs', products: 'tb_products', notes: 'tb_notes' };
+  function editValue(f, v) {
+    if (f === 'products') {
+      const chosen = Object.entries(v || {}).filter(([, p]) => p && (p.maker || p.model));
+      return chosen.length ? ltr(listJoin(chosen.map(([k, p]) => L.slot(k) + ': ' + [p.maker, p.model].filter(Boolean).join(' ')))) : t('decide_rfp');
+    }
+    if (f === 'specs') return v === 'documents' ? t('tb_specs_docs') : specsText(v || {});
+    if (v === '' || v == null) return el('span', { class: 'muted', text: t('none') });
+    if (f === 'due' || f === 'dateGiven') return fmtDay(String(v).slice(0, 10));
+    if (f === 'legend') return t('np_legend_' + v);
+    if (f === 'rfp') return t('np_rfp_' + v);
+    if (f === 'unit') return unitName(v) || v;
+    if (f === 'scope') return v === 'all' ? t('tb_scope_find') : listJoin([].concat(v).map(L.scope));
+    return el('bdi', { text: String(v) });
   }
 
   // The concerns of a send-back are listed under it. A concern on a page opens the version made after the send-back,

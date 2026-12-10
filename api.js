@@ -204,7 +204,8 @@
       delete o._acc;
       for (const v of o.versions) { delete v.preview; delete v.pages; }
       if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
-      o.timing = timing(j);
+      // A project waiting for its drawings has no clock running yet.
+      o.timing = j.status === 'awaiting' ? { took: 0, stage: '', since: '', wait: 0, count: 0, appcheck: 0, ask: 0 } : timing(j);
       // Projects from before the choice were always checked.
       o.reviewCheck = j.reviewCheck !== false;
       o.symbols = symbolsSummary(j);
@@ -455,13 +456,26 @@
         if (!positionOf(profile.position) && profile.position !== '') throw fail('e_bad_request');
         db.profiles = db.profiles || {};
         const old = db.profiles[user.email] || {};
+        // The team: a details form from before teams leaves it as it was.
+        const unit = profile.unit === undefined ? old.unit || '' : String(profile.unit || '');
+        if (unit && !(cfg.units || []).some((u) => u.id === unit)) throw fail('e_bad_request');
         const p = Object.assign({}, profile, {
-          savedOn: now(), title: old.title || '',
+          savedOn: now(), title: old.title || '', unit,
           approved: old.approved || '', approvedDept: old.approvedDept || '', approvedBy: old.approvedBy || '', approvedOn: old.approvedOn || '',
           positionNote: pendingOf(Object.assign({}, old, profile)) && (profile.position !== old.position || profile.dept !== old.dept) ? '' : old.positionNote || ''
         });
         delete p.lastSignIn;
         if (pendingOf(p) && !pendingOf(old)) db.peopleLog.push({ at: now(), by: user.email, person: user.email, action: old.approved ? 'change requested' : 'position requested' });
+        db.profiles[user.email] = p;
+        commit();
+        return wait(withState(p));
+      },
+      // The team on its own, as the one-time question on the send form sets it.
+      async setUnit(unit) {
+        const u = String(unit || '');
+        if (u && !(cfg.units || []).some((x) => x.id === u)) throw fail('e_bad_request');
+        db.profiles = db.profiles || {};
+        const p = Object.assign({}, db.profiles[user.email] || {}, { unit: u });
         db.profiles[user.email] = p;
         commit();
         return wait(withState(p));
@@ -616,15 +630,21 @@
         if (![24, 72].includes(keepHours)) throw fail('e_bad_request');
         const scopeFind = meta.scopeFind === 'all' ? 'all' : '';
         const specsFrom = meta.specsFrom === 'documents' ? 'documents' : '';
-        if (specsFrom && meta.rfp !== 'yes' && !files.some((x) => x.kind === 'document')) throw fail('e_bad_request');
+        if (specsFrom && meta.rfp !== 'yes' && !files.some((x) => x.kind === 'document') && !meta.docsLater) throw fail('e_bad_request');
+        const unit = meta.unit == null ? '' : String(meta.unit);
+        if (unit && !(cfg.units || []).some((u) => u.id === unit)) throw fail('e_bad_request');
+        // As the backend: the drawings come now or later, never both and never neither. A project with its drawings to
+        // follow waits outside the takeoff queue until they are added.
+        if (files.some((x) => x.kind === 'drawing') === !!meta.drawingsLater) throw fail('e_bad_request');
+        const later = [meta.drawingsLater ? 'drawings' : '', meta.docsLater ? 'documents' : ''].filter(Boolean);
         const job = {
           id, project: meta.project, client: meta.client, dateGiven: given, sentBy: user.email, team: meta.team,
           sentOn: now(), due: meta.due ? new Date(meta.due + 'T00:00:00Z').toISOString() : '', scope: meta.scope, scopeFind,
           specs: specsFrom ? {} : meta.specs, specsFrom, products: meta.products || {}, notes: meta.notes, legend: meta.legend || '', rfp: meta.rfp || '', keepHours,
-          reviewCheck: meta.reviewCheck === true, status: 'received',
+          reviewCheck: meta.reviewCheck === true, status: later.includes('drawings') ? 'awaiting' : 'received', unit, later,
           files: files.map((x) => ({ name: x.file.name, size: x.file.size, kind: x.kind })),
           versions: [], questions: [], issues: [], keepForTesting: false,
-          activity: [{ at: now(), kind: 'sent', by: user.email, date: given }]
+          activity: [Object.assign({ at: now(), kind: 'sent', by: user.email, date: given }, later.length ? { later } : {})]
         };
         db.jobs.unshift(job);
         logIt('project sent', id, files.length + ' files');
@@ -639,6 +659,134 @@
         j.team = team.filter((m) => m !== j.sentBy);
         act(j, { kind: 'team', by: user.email });
         logIt('collaborators changed', id, j.team.join(', '));
+        commit();
+        return this.getJob(id);
+      },
+
+      // As the backend's editDetails_: the sender or a reviewer changes what was sent with the project, with the send
+      // form's checks. Each change goes in the activity with the old and new value. A change to what is counted waits
+      // while a version is with the manual check, and once a version is out it asks for the next.
+      async editDetails(id, meta) {
+        const j = find(id);
+        if (!mayDecide(j)) throw fail('e_refused');
+        if (finished(j)) throw fail('e_state');
+        const m = meta && typeof meta === 'object' ? meta : {};
+        const has = (k) => Object.prototype.hasOwnProperty.call(m, k);
+        const shown = (x) => {
+          const notes = String(x.notes || '');
+          return {
+            project: x.project, client: x.client || '', unit: x.unit || '', dateGiven: x.dateGiven || '', due: String(x.due || '').slice(0, 10),
+            scope: x.scopeFind === 'all' ? 'all' : x.scope.slice(), legend: x.legend || '', rfp: x.rfp || '',
+            specs: x.specsFrom === 'documents' ? 'documents' : clone(x.specs || {}), products: clone(x.products || {}),
+            notes: notes.length > 300 ? notes.slice(0, 300) + ' ...' : notes
+          };
+        };
+        const key = (v) => (v == null ? '' : Array.isArray(v) ? JSON.stringify(v.map(String).sort())
+          : typeof v === 'object' ? JSON.stringify(Object.keys(v).sort().map((k) => [k, key(v[k])])) : String(v));
+        const n = clone(j);
+        if (has('project')) n.project = cleanText(m.project, 120, true);
+        if (has('client')) n.client = cleanText(m.client, 120);
+        if (has('notes')) n.notes = cleanText(m.notes, 4000);
+        if (has('legend')) { if (!['yes', 'no', 'unsure'].includes(m.legend)) throw fail('e_bad_request'); n.legend = m.legend; }
+        if (has('rfp')) { if (!['yes', 'no'].includes(m.rfp)) throw fail('e_bad_request'); n.rfp = m.rfp; }
+        if (has('unit')) {
+          n.unit = String(m.unit || '');
+          if (n.unit && !(cfg.units || []).some((u) => u.id === n.unit)) throw fail('e_bad_request');
+        }
+        const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(Date.parse(v));
+        // A date chosen long ago stays as it was: only a new one is checked.
+        if (has('dateGiven') && m.dateGiven !== j.dateGiven) {
+          if (!isDay(m.dateGiven) || Math.abs(Date.parse(m.dateGiven) - Date.now()) > 366 * DAY) throw fail('e_bad_request');
+          n.dateGiven = m.dateGiven;
+        }
+        if (has('due') && String(m.due || '') !== String(j.due || '').slice(0, 10)) {
+          if (m.due && (!isDay(m.due) || m.due < todayIso() || Date.parse(m.due) > Date.now() + 366 * DAY)) throw fail('e_bad_request');
+          n.due = m.due ? new Date(m.due + 'T00:00:00Z').toISOString() : '';
+        }
+        if (has('scopeFind')) n.scopeFind = m.scopeFind === 'all' ? 'all' : '';
+        if (has('scope')) {
+          if (!Array.isArray(m.scope) || m.scope.some((x) => !cfg.scopes.includes(x))) throw fail('e_bad_request');
+          n.scope = cfg.scopes.filter((x) => m.scope.includes(x));
+        }
+        if (n.scopeFind === 'all') n.scope = cfg.scopes.slice();
+        if (!n.scope.length) throw fail('e_bad_request');
+        if (has('specsFrom')) n.specsFrom = m.specsFrom === 'documents' ? 'documents' : '';
+        if (has('specs')) {
+          const s = m.specs;
+          if (!s || typeof s !== 'object' || Array.isArray(s)) throw fail('e_bad_request');
+          n.specs = {};
+          for (const [k, v] of Object.entries(s)) {
+            if (!cfg.specDefaults.some((d) => d.key === k) || typeof v !== 'number' || !isFinite(v) || v < 0) throw fail('e_bad_request');
+            n.specs[k] = v;
+          }
+        }
+        if (n.specsFrom === 'documents') n.specs = {};
+        if (has('products')) {
+          const pr = m.products;
+          if (!pr || typeof pr !== 'object' || Array.isArray(pr) || Object.keys(pr).some((k) => !/^[a-z0-9-]{1,40}$/.test(k))) throw fail('e_bad_request');
+          n.products = clone(pr);
+        }
+        if ((has('specsFrom') || has('rfp')) && n.specsFrom && n.rfp !== 'yes' && !j.files.some((f) => f.kind === 'document') && !(j.later || []).includes('documents')) throw fail('e_bad_request');
+        const was = shown(j);
+        const now1 = shown(n);
+        const changes = Object.keys(was).filter((f) => key(was[f]) !== key(now1[f])).map((f) => ({ f, from: was[f], to: now1[f] }));
+        if (!changes.length) return this.getJob(id);
+        const counted = changes.some((c) => ['scope', 'specs', 'products', 'legend'].includes(c.f));
+        if (counted && j.status === 'checking') throw fail('e_check_first');
+        for (const k of ['project', 'client', 'notes', 'legend', 'rfp', 'unit', 'dateGiven', 'due', 'scope', 'scopeFind', 'specs', 'specsFrom', 'products']) j[k] = n[k];
+        const entry = { kind: 'edited', by: user.email, changes };
+        if (j.status === 'ready' && counted) { j.status = 'received'; entry.redo = true; }
+        act(j, entry);
+        logIt('details changed', id, changes.map((c) => c.f).join(', '));
+        commit();
+        return this.getJob(id);
+      },
+
+      // As the backend's addFiles_ and addFilesDone_: anyone on the project adds drawings or documents, with a short
+      // note. A file already on the project is not added again. The first drawings of a project sent without them
+      // put it in the takeoff queue; files added once a version is out ask for the next.
+      async addFiles(id, files, note, onProgress, kind) {
+        const j = find(id);
+        if (finished(j)) throw fail('e_state');
+        if (j.status === 'checking') throw fail('e_check_first');
+        const text = cleanText(note, 1000);
+        if (!files.length) throw fail('e_bad_request');
+        const ext = (name) => (String(name).match(/\.[^.]+$/) || [''])[0].toLowerCase();
+        const drawTypes = cfg.drawingFiles.split(',');
+        const docTypes = cfg.documentFiles.split(',');
+        const kindOf = (f) => (kind === 'document' || (kind !== 'drawing' && docTypes.includes(ext(f.name)) && !drawTypes.includes(ext(f.name))) ? 'document' : 'drawing');
+        if (files.some((f) => !(kindOf(f) === 'document' ? docTypes : drawTypes).includes(ext(f.name)))) throw fail('e_bad_request');
+        const have = j.files.map((f) => f.name.toLowerCase());
+        const clash = files.filter((f) => have.includes(f.name.toLowerCase())).map((f) => f.name);
+        if (clash.length) throw fail('e_file_there', { names: clash.slice(0, 5).join(', ') });
+        const total = files.reduce((s, f) => s + f.size, 0) || 1;
+        // Demo only: pretend to upload so the progress bar can be seen. No file leaves the browser.
+        for (let step = 0; step <= 10; step++) {
+          if (onProgress) onProgress(Math.round((total * step) / 10), total);
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const at = now();
+        const added = files.map((f) => ({ name: f.name, size: f.size, kind: kindOf(f), added: at, by: user.email }));
+        // As the backend: the files the takeoff PC already has stay marked one by one, and the new ones are on the
+        // site until it collects them too.
+        if (j.inputGone) {
+          j.files.forEach((f) => { f.gone = true; });
+          j.inputGone = '';
+        }
+        j.files.push(...added);
+        const nDraw = added.filter((f) => f.kind === 'drawing').length;
+        const nDoc = added.length - nDraw;
+        j.later = (j.later || []).filter((x) => !(x === 'drawings' && nDraw) && !(x === 'documents' && nDoc));
+        const entry = { kind: 'filesadded', by: user.email, n: nDraw, m: nDoc, names: added.slice(0, 20).map((f) => f.name) };
+        if (text) entry.note = text;
+        if (j.status === 'awaiting') {
+          if (nDraw) { j.status = 'received'; j.sentOn = at; }
+        } else if (j.status === 'ready') {
+          j.status = 'received';
+          entry.redo = true;
+        }
+        act(j, entry);
+        logIt('files added', id, entry.names.join(', '));
         commit();
         return this.getJob(id);
       },
@@ -712,7 +860,7 @@
       async closeProject(id, note) {
         const j = find(id);
         if (!mayDecide(j)) throw fail('e_refused');
-        if (!['received', 'counting', 'questions', 'checking', 'ready'].includes(j.status)) throw fail('e_state');
+        if (!['awaiting', 'received', 'counting', 'questions', 'checking', 'ready'].includes(j.status)) throw fail('e_state');
         const text = String(note == null ? '' : note).trim();
         if (text.length > 1000) throw fail('e_bad_request');
         const skipped = j.status === 'checking' ? skipOf(j) : 0;
@@ -1292,6 +1440,7 @@
       mode: 'remote',
       me: () => call('me'),
       saveProfile: (profile) => call('saveProfile', { profile }),
+      setUnit: (unit) => call('setUnit', { unit }),
       signOutAll: () => call('signOutAll'),
       listJobs: (o) => call('listJobs', null, q(o)),
       getJob: (id, o) => call('getJob', { id }, q(o)),
@@ -1344,6 +1493,23 @@
         return call('submitJob', { id: job.id });
       },
       setTeam: (id, team) => call('setTeam', { id, team }),
+      editDetails: (id, meta) => call('editDetails', { id, meta }),
+      // Files added after sending go up as the send form's do, and reach the project only once all are stored.
+      async addFiles(id, files, note, onProgress, kind) {
+        const total = files.reduce((s, f) => s + f.size, 0) || 1;
+        const add = await call('addFiles', { id, note: note || '', files: files.map((f) => ({ name: f.name, size: f.size, type: f.type, kind: kind || undefined })) });
+        let done = 0;
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          // The backend may tidy a file name, so the upload uses the name it kept.
+          const name = add.files ? add.files[i].name : f.name;
+          const { uploadUrl } = await call('startUpload', { id, add: add.addId, name, size: f.size, type: f.type });
+          const base = done;
+          await putFile(uploadUrl, f, (n) => onProgress && onProgress(base + n, total));
+          done += f.size;
+        }
+        return call('addFilesDone', { id, addId: add.addId });
+      },
       answerQuestions: (id, answers, dateGiven) => call('answerQuestions', { id, answers, dateGiven }),
       async reportIssue(id, text, files, dateGiven, concerns) {
         const issue = await call('reportIssue', { id, text, dateGiven, concerns: concerns || [], files: files.map((f) => ({ name: f.name, size: f.size, type: f.type })) });
@@ -1495,7 +1661,7 @@
   const OF_PROJECT = ['getJob', 'getJobPage', 'getQueries', 'getSymbols'];
   // Writes to one project, named by their first argument. They drop what was kept of that project and the lists
   // that show it.
-  const PROJECT_WRITES = ['setTeam', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'sendBack', 'setKeepForTesting',
+  const PROJECT_WRITES = ['setTeam', 'editDetails', 'addFiles', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'sendBack', 'setKeepForTesting',
     'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare'];
   const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts'];
   // Calls that change nothing kept here. A version opened for the first time is marked received on the project:

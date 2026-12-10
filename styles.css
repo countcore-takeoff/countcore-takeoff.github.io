@@ -866,6 +866,45 @@ span.clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .q-files { margin: 0 0 10px; }
 .q-files-h { font-size: 13.5px; margin-bottom: 4px; }
 
+/* Questions for you: the takeoff's questions, the legend list and the questions on the count, while any of them
+   waits on the team. Each keeps its own heading one level down. */
+.qy-box { background: var(--amber-wash); border: 1px solid var(--amber-rule); border-radius: var(--radius-l); padding: 18px 20px 20px; }
+.qy-box > h2 { border-bottom-color: var(--amber-rule); }
+.qy-box > .hint { margin: -6px 0 0; max-width: 70ch; }
+.qy-box > .block { margin-top: 22px; background: none; border: 0; border-radius: 0; padding: 0; }
+.qy-box > .block > h3 { font-size: 16.5px; margin-bottom: 6px; }
+
+/* Adding files after sending, with what is still to come. */
+.ad-block .send-row { margin-top: 12px; }
+.ad-block > .hint { max-width: 70ch; }
+.later-line { font-weight: 600; margin-bottom: 6px; }
+.rfp-missing { max-width: 80ch; margin-bottom: 8px; }
+.ad-form { max-width: 760px; margin-top: 14px; }
+.ad-form .field { margin-top: 12px; }
+.ad-form textarea { width: 100%; }
+.f-added, .f-gone { font-size: 13.5px; }
+
+/* More: everything below the top of the project page, closed until someone opens it. */
+.more { margin-top: 44px; border-top: 1.5px solid var(--frame); }
+.more > summary { cursor: pointer; padding: 14px 0 12px; font: 600 18px/1.3 var(--sans); }
+.more-hint { display: block; margin-top: 2px; font: 400 14px/1.45 var(--sans); color: var(--ink-3); }
+.more-body > .block:first-child { margin-top: 14px; }
+
+/* Changing the details: the send form's fields, in three parts. */
+.ed-form { max-width: 900px; }
+.ed-part { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.ed-form > .ed-part:first-of-type { margin-top: 8px; padding-top: 0; border-top: 0; }
+.ed-part > h3 { margin-bottom: 8px; }
+.ed-form > .send-row { margin-top: 22px; }
+.log-changes { list-style: none; margin: 4px 0 0; padding: 0; color: var(--ink-2); }
+.log .log-changes li { display: block; padding: 2px 0; border: 0; }
+
+/* The send form: the one-time question of the sender's team, and drawings or documents that follow later. */
+.unit-ask h2 { font-size: 16px; margin-bottom: 6px; }
+.unit-ask .send-row { margin-top: 10px; }
+.np-later { margin-top: 12px; }
+.np-later .hint { margin-inline-start: 25px; max-width: 70ch; }
+
 /* A version sent while questions wait for answers. Dashed, as a drawing not yet issued for construction. */
 .draft-mark {
   display: inline-block; vertical-align: middle; padding: 2px 6px; font: 600 12.5px/1.3 var(--sans);
@@ -1741,7 +1780,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .skip, .progress, .top .nav, .top .who, .svc, .foot, .tray, .to-top, .steps-skip, .upload-progress, .back,
   button:not(.file-link):not(.lg-pic):not(.sheet-tab[aria-pressed="true"]), .btn, .lg-bar, .lg-fix, input, select, textarea, .date-send, .filters, .vw-filter, .pg-nav, .pg-zoom, .send-row, .add-row,
   .np-actions, .hero-stage, section[aria-labelledby="i-h"], section[aria-labelledby="r-h"], .block-review, .share-form,
-  .team-edit, .pd-form, form.np, .guest-form, .agree, .ask-first, section[aria-labelledby="sk-h"], section[aria-labelledby="cl-h"], .details-form, .ax-block:not(.ax-loaded) { display: none !important; }
+  .team-edit, .pd-form, .ed-form, .ad-form, .unit-ask, .more > summary, form.np, .guest-form, .agree, .ask-first, section[aria-labelledby="sk-h"], section[aria-labelledby="cl-h"], .details-form, .ax-block:not(.ax-loaded) { display: none !important; }
   .top { position: static; border-bottom: 1px solid #000000; background: #ffffff; -webkit-backdrop-filter: none; backdrop-filter: none; }
   /* Examples printed from the demo still say they are examples. */
   .demo { border: 1px solid #888888; }
@@ -1763,6 +1802,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .pg-view img { width: 100% !important; height: auto; }
   .rv { opacity: 1 !important; transform: none !important; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  /* What is under More prints whether or not it was opened. */
+  details.more::details-content { content-visibility: visible; display: contents; }
   tr, li, .tb-cell { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
 }

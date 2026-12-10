@@ -99,6 +99,14 @@ window.APP_CONFIG = {
     'Public address', 'Nurse call', 'AV', 'Fire alarm', 'Parking guidance'
   ],
 
+  // The teams staff belong to, the same as SETTINGS.units in the backend. Each person picks theirs on Your details,
+  // and a new project starts with the team's name and systems already filled in; the sender can still change them.
+  // Adding a team is a new line here and in the backend.
+  units: [
+    { id: 'av', en: 'AV', ar: 'الصوتيات والمرئيات', scope: ['AV', 'Public address', 'Fire alarm'] },
+    { id: 'networking', en: 'Networking', ar: 'الشبكات', scope: ['Data and voice', 'Wi-Fi', 'CCTV', 'Access control'] }
+  ],
+
   // What a person can state a preference for, per system. Each slot lists the product list categories
   // it draws on (matched without regard to case). An empty list means every product of that system.
   productSlots: {
