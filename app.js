@@ -4756,7 +4756,8 @@
       }
     } },
     el('h3', { text: t('g_agree_h') }),
-    el('p', { text: t('g_agree_text', { company: cfg.company }) }),
+    // A share made by someone outside the company does not say the files are the company's.
+    s.outside ? el('p', null, tn('g_agree_outside', { by: ltr(s.by) })) : el('p', { text: t('g_agree_text', { company: cfg.company }) }),
     el('label', { class: 'check', for: 'agree-' + s.shareId }, box, el('span', { text: t('g_agree_check') })),
     el('div', { class: 'send-row' }, btn),
     msg);

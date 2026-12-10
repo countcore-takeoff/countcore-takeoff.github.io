@@ -972,6 +972,7 @@
           const ver = v ? j.versions.find((x) => x.v === v) : null;
           return {
             shareId: s.id, project: j.project, jobId: j.id, v, follow: s.v === -1, expires: s.expires, by: s.by, note: s.note, parts: s.parts,
+            outside: !companyEmail(s.by),
             accepted: s.accepted || '',
             input: j.files.filter((x) => s.parts.input.includes(x.name)).map((x) => Object.assign({}, x, { gone: !!j.inputGone })),
             files: ver ? ver.files.filter((x) => s.parts.zip || s.parts.files.includes(x.name)) : [],

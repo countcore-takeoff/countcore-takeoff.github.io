@@ -108,6 +108,7 @@
       g_caution: 'The counts are a working draft and are not guaranteed. Please do not pass the files on.',
       g_agree_h: 'Before you open the files',
       g_agree_text: 'These files belong to {company} and its client. Agree to the note below once, before your first view or download.',
+      g_agree_outside: 'These files were shared by {by}, who is outside the company. The company does not vouch for them. Agree to the note below once, before your first view or download.',
       g_agree_check: 'I will keep these files confidential and use them only for this project.',
       g_agree_btn: 'Agree and continue', g_agree_tick: 'Tick the box to agree first.', g_agreed: 'Thank you. The files are open to you now.',
 
@@ -841,6 +842,7 @@
       g_caution: 'الأعداد مسودة عمل وغير مضمونة. نرجو عدم تمرير الملفات لغيرك.',
       g_agree_h: 'قبل أن تفتح الملفات',
       g_agree_text: 'هذه الملفات ملك لشركة {company} وعميلها. وافق على التعهد أدناه مرة واحدة قبل أول فتح أو تنزيل.',
+      g_agree_outside: 'شارك هذه الملفات {by}، وهو من خارج الشركة، ولا تضمنها الشركة. وافق على التعهد أدناه مرة واحدة قبل أول فتح أو تنزيل.',
       g_agree_check: 'أتعهد بالحفاظ على سرية هذه الملفات وعدم استخدامها إلا لهذا المشروع.',
       g_agree_btn: 'أوافق، متابعة', g_agree_tick: 'ضع العلامة في المربع للموافقة أولاً.', g_agreed: 'شكراً لك. الملفات متاحة لك الآن.',
 
