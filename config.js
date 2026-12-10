@@ -22,6 +22,9 @@ window.APP_CONFIG = {
   // Staff listed on the Invited tab of the data sheet can also sign in with a 6-digit code sent to their
   // work email. Keep it the same as SETTINGS.staffCodeSignIn in the backend. The demo ignores it.
   staffCodeSignIn: true,
+  // Open sign-in: the code form on the sign-in page takes any email address, and the backend makes an account for
+  // anyone who signs in with the code. Keep it the same as SETTINGS.openSignIn in the backend. The demo ignores it.
+  openSignIn: true,
 
   // Optional: Google sign-in for people outside the company, on Files shared with you. It needs its own
   // Google OAuth client. While it is empty they sign in with a code sent to their email.

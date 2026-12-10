@@ -1612,20 +1612,21 @@
       }
       return post({ action: 'guestGoogle', googleToken, remember: !!remember });
     },
-    // People outside the company: a 6-digit code by email.
-    async codeStart(email, lang) {
+    // People outside the company: a 6-digit code by email. The staff sign-in page sets open while open sign-in
+    // is on, and the backend then sends the code to any address and makes an account with it.
+    async codeStart(email, lang, open) {
       if (this.isDemo()) {
         if (companyEmail(email)) throw fail('e_use_microsoft');
         return wait({ sent: true }, 400);
       }
-      return post({ action: 'codeStart', email, lang });
+      return post(Object.assign({ action: 'codeStart', email, lang }, open ? { open: true } : {}));
     },
-    async codeVerify(email, code, remember) {
+    async codeVerify(email, code, remember, open) {
       if (this.isDemo()) {
         if (code !== '123456') throw fail('e_code_wrong');
         return wait({ session: 'demo', exp: Math.floor(Date.now() / 1000) + 12 * 3600, email: email.toLowerCase(), name: '', reviewer: false, guest: true, profile: null, demo: true }, 300);
       }
-      return post({ action: 'codeVerify', email, code, remember: !!remember });
+      return post(Object.assign({ action: 'codeVerify', email, code, remember: !!remember }, open ? { open: true } : {}));
     },
     todayIso,
     isEmail,

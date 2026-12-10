@@ -874,7 +874,8 @@
     const [first, ...rest] = cfg.appName.split(' ');
     return el('span', { class: 'wordmark', dir: 'ltr' }, el('b', { text: first }), rest.length ? ' ' + rest.join(' ') : null);
   }
-  const staffSignedIn = () => !!user && !user.guest && !isDemo();
+  // Accounts outside the company made by open sign-in see the app alone, like guests.
+  const staffSignedIn = () => !!user && !user.guest && !isDemo() && !outsideAccount();
   function companyLogo(cls) {
     return el('span', { class: cls },
       el('img', { class: 'on-light', src: cfg.companyLogo, alt: cfg.company }),
@@ -1149,6 +1150,10 @@
 
   // Staff on the Invited tab can also ask for a code by email, when the site allows it. Never in the demo.
   const staffCodeOn = () => !isDemo() && !!cfg.staffCodeSignIn;
+  // Open sign-in: the same code form takes any email address, and the backend makes an account with the code.
+  const openSignInOn = () => staffCodeOn() && !!cfg.openSignIn;
+  // An account made by open sign-in for an address outside the company.
+  const outsideAccount = () => !!(user && !user.guest && user.email && !user.email.endsWith(DOMAIN));
   const microsoftOn = () => !!(cfg.microsoftClientId && cfg.microsoftTenantId);
 
   function signInBlock(beside) {
@@ -1161,11 +1166,13 @@
       const step = el('div', { class: 'code-step staff-code' });
       if (ms) box.append(el('p', { class: 'guest-or', text: t('g_or') }));
       box.append(step);
+      const open = openSignInOn();
       codeFlow(step, {
         ids: ['s-email', 's-code'],
-        label: t('s_email'),
-        check: (v) => (v.endsWith(DOMAIN) ? '' : t('s_not_work')),
-        sent: (email) => [el('p', { class: 'ok', role: 'status' }, tn('s_code_sent', { email: ltr(email) })),
+        label: t(open ? 's_email_any' : 's_email'),
+        open,
+        check: open ? null : (v) => (v.endsWith(DOMAIN) ? '' : t('s_not_work')),
+        sent: (email) => [el('p', { class: 'ok', role: 'status' }, tn(open ? 's_code_sent_open' : 's_code_sent', { email: ltr(email) })),
           el('p', { class: 'hint', text: t('s_junk') })]
       });
     }
@@ -1191,7 +1198,7 @@
     setTitle(t('sign_in'));
     const scene = signScene('staff-sign', 'si-h',
       el('h1', { id: 'si-h', text: t('sign_in') }),
-      el('p', { class: 'lede', text: t(staffCodeOn() ? (microsoftOn() ? 'only_domain_both' : 'only_domain_code') : 'only_domain') }),
+      el('p', { class: 'lede', text: t(openSignInOn() ? (microsoftOn() ? 'open_both' : 'open_code') : staffCodeOn() ? (microsoftOn() ? 'only_domain_both' : 'only_domain_code') : 'only_domain') }),
       signInBlock(null));
     mount(shell('signin', scene.node));
     scene.play();
@@ -1305,7 +1312,9 @@
     const slot = el('div');
     const paint = () => {
       const w = service && service.worker;
-      slot.replaceChildren(w && w.stale ? el('div', { class: 'svc', role: 'status' }, el('p', { class: 'svc-in' },
+      // Paused: the PC has been silent for a while and a project waits to be collected, before it counts as away.
+      slot.replaceChildren(w && (w.stale || w.paused) ? el('div', { class: 'svc', role: 'status' }, el('p', { class: 'svc-in' },
+        w.paused ? el('strong', { class: 'svc-paused', text: t('svc_paused') }) : null, w.paused ? ' ' : null,
         w.seenOn ? t('svc_away', { when: fmtTime(w.seenOn) }) : t('svc_never'))) : '');
     };
     if (service && Date.now() - service.at < 5 * 60000) { paint(); return slot; }
@@ -1612,6 +1621,8 @@
     // The top clearance holds none at all: nobody is above it to approve one, and the backend keeps it empty.
     const admin = !!user.approver;
     const top = user.level >= 5;
+    // An account outside the company holds no position, so the form does not ask for one.
+    const outside = outsideAccount();
     const position = el('select', { id: 'pf-position', required: !admin || null, disabled: top || null, 'aria-describedby': 'pf-position-hint' },
       el('option', { value: '', text: admin ? t('pf_position_admin') : t('pf_position_pick') }),
       [1, 2, 3, 4].filter(() => !top).map((level) => el('optgroup', { label: t('pf_level', { n: level }) },
@@ -1635,7 +1646,7 @@
       const missing = [];
       const bad = [];
       if (!name.value.trim()) { missing.push(t('pf_name')); bad.push(name); }
-      if (!position.value && !admin) { missing.push(t('pf_position')); bad.push(position); }
+      if (!position.value && !admin && !outside) { missing.push(t('pf_position')); bad.push(position); }
       if (!dept.value) { missing.push(t('pf_dept')); bad.push(dept); }
       const problems = [];
       if (missing.length) problems.push(t('pf_missing', { list: listJoin(missing) }));
@@ -1646,7 +1657,7 @@
       flagFields(e.target, bad, errs);
       if (errs) return;
       const profile = {
-        name: name.value.trim(), position: position.value, dept: dept.value, mobile: phone, office: office.value.trim(),
+        name: name.value.trim(), position: outside ? '' : position.value, dept: dept.value, mobile: phone, office: office.value.trim(),
         termsVersion: mustAccept ? cfg.termsVersion : p.termsVersion,
         acceptedOn: mustAccept ? new Date().toISOString() : p.acceptedOn,
         emailUpdates: updAct.checked ? 'action' : 'all',
@@ -1680,7 +1691,7 @@
           el('span', { class: 'label', text: t('pf_email') }),
           el('p', { class: 'pf-email' }, ltr(user.email)),
           el('p', { class: 'hint', text: t('pf_from_account') })),
-        field('pf-position', t('pf_position'), position, top ? t('pf_position_hint_top') : admin ? t('pf_position_hint_admin') : t('pf_position_hint')),
+        outside ? null : field('pf-position', t('pf_position'), position, top ? t('pf_position_hint_top') : admin ? t('pf_position_hint_admin') : t('pf_position_hint')),
         field('pf-dept', t('pf_dept'), dept),
         field('pf-mobile', t('pf_mobile'), mobile, t('pf_mobile_hint')),
         field('pf-office', t('pf_office'), office, t('pf_office_hint'))),
@@ -1714,6 +1725,7 @@
   // Where the person's position stands, in plain words. Until one is approved they work at level 1.
   function positionStatus(p) {
     if (!p) return null;
+    if (outsideAccount()) return el('div', { class: 'pos-status', role: 'status' }, el('p', { text: t('ps_outside') }));
     const lines = [];
     const now = posDept(p.approved, p.approvedDept);
     if (p.pending && p.approved) lines.push(t('ps_change', { want: posDept(p.position, p.dept), now }));
@@ -1753,7 +1765,7 @@
     const slot = el('div', null, el('p', { class: 'muted', text: t('loading_projects') }));
     const pp = user.profile || {};
     // An administrator with no position has nothing waiting and nothing to choose.
-    const level1 = pp.approved || (user.approver && !pp.pending) ? null : el('p', { class: 'pos-line' },
+    const level1 = pp.approved || (user.approver && !pp.pending) || outsideAccount() ? null : el('p', { class: 'pos-line' },
       pp.pending ? t('pj_pos_waiting', { want: posName(pp.position) }) : tn('pj_pos_none', { link: el('a', { href: '#/profile', text: t('nav_profile') }) }));
     mount(shell('projects',
       el('div', { class: 'page-head' },
@@ -4606,7 +4618,7 @@
         flagFields(e.target, []);
         btn.disabled = true;
         try {
-          await A.codeStart(v, L.lang);
+          await A.codeStart(v, L.lang, !!o.open);
           email = v;
           askCode();
         } catch (err) {
@@ -4633,7 +4645,7 @@
           btn.disabled = true;
           const form = e.target;
           try {
-            const s = await A.codeVerify(email, code, keepChoice);
+            const s = await A.codeVerify(email, code, keepChoice, !!o.open);
             startSession(Object.assign(s, { remember: keepChoice, demo: isDemo() || undefined }), true);
           } catch (err) {
             const errs = errorBox(err);
@@ -5197,7 +5209,7 @@
 
   // ---------- people (approvers only) ----------
 
-  const PP_TONE = { pending: 'ask', approved: 'done', admin: 'done', none: 'wait', blocked: 'closed' };
+  const PP_TONE = { pending: 'ask', approved: 'done', admin: 'done', none: 'wait', blocked: 'closed', outside: 'wait' };
 
   async function renderPeople() {
     setTitle(t('pp_title'));
@@ -5260,7 +5272,8 @@
       else {
         if (!decide) actions.append(el('span', { class: 'muted', text: t('pp_above') }));
         if (decide && r.pending && !r.blocked) actions.append(el('button', { type: 'button', class: 'btn btn-small', text: t('pp_approve'), onclick: () => act(() => api.approvePosition(r.email, '', seen), 'pp_approved_say', r) }));
-        if (decide) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: (ev) => {
+        // An account outside the company gets no position; it can only be blocked or unblocked.
+        if (decide && !r.outside) actions.append(el('button', { type: 'button', class: 'link', text: t('pp_set'), onclick: (ev) => {
           const opener = ev.currentTarget;
           const pick = el('select', { id: 'pp-pos-' + r.email, 'aria-label': t('pp_set') },
             el('option', { value: '', text: t('pf_position_pick') }),
