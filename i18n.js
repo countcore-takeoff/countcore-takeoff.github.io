@@ -240,6 +240,7 @@
         ] },
         { h: 'While it is counted', items: [
           'Questions about the drawings come to the project page and by email. Anyone on the project can answer, and the count waits for the answers.',
+          'A version can come before every question is answered. It is marked Draft, waiting on answers, and cannot be confirmed. The mark goes once the last question is answered, and the next version comes as usual.',
           'The date on each answer is filled in with today. Change it if you got the answer earlier.'
         ] },
         { h: 'When a version is ready', items: [
@@ -272,6 +273,7 @@
       pj_show: 'Show', pj_f_all: 'All projects', pj_f_act: 'Waiting on you', pj_f_ready: 'Ready to use', pj_f_work: 'In progress', pj_f_done: 'Confirmed or closed',
       pj_count: '{n} of {total}',
       pj_waiting: 'Waiting on your answers since {date}',
+      pj_draft: 'V{n} out as a draft, waiting on answers',
       pj_pos_waiting: 'Your position ({want}) is waiting for approval. You can send and work on projects in the meantime. Until it is approved, this list shows your own projects and the ones you are added to.',
       pj_pos_none: 'You have no approved position yet. Choose yours in {link}. You can send and work on projects in the meantime.',
       pos_reach: 'You can open this project because of your position. The site records each time you open it or change something.',
@@ -416,6 +418,8 @@
       v_checking: 'V1 is in the manual check. You will get an email when it is released.',
       v_none: 'Nothing issued yet. V1 appears here with the BOQ, the completed drawings and the takeoff notes.',
       v_caution: 'The counts are a working draft and are not guaranteed. Check them against the drawings before pricing.',
+      v_draft: 'Draft, waiting on answers', v_draft_closed: 'Draft, sent before the answers',
+      v_draft_hint: 'V{n} was sent while questions still wait for answers, so its counts may change. It cannot be confirmed. Answer the questions on this page; the next version, made with the answers, comes as usual.',
       downloading: 'Downloading {name}: {a} of {b}',
       dl_stop: 'Stop', dl_stop_of: 'Stop downloading {name}', dl_ready: '{name} is ready, {size}.', dl_save: 'Save', dl_save_of: 'Save {name}',
       dl_already: '{name} is already downloading.',
@@ -423,6 +427,7 @@
       q_title: 'Questions from the takeoff', q_done: 'Questions answered',
       q_hint: 'The count carries on once these are answered. Anyone on the project can answer.',
       q_answered: 'Answered:', q_answer: 'Answer', q_send: 'Send answers', q_unanswered: 'Not answered. The project was closed.',
+      q_files: 'Sent with the question:',
       q_empty: 'Write at least one answer before sending.', q_say: 'Answers sent',
       f_date_given: 'Date', f_date_given_hint: 'Today is filled in. The site also records the real time.',
       date_given: 'date given {date}',
@@ -541,6 +546,7 @@
       a_collected: 'The takeoff PC collected the files sent. They are no longer kept on the site.',
       a_ready: 'V{v} ready from the app', a_released: 'V{v} released to the team', a_issue: 'Issue reported by {by}',
       a_released_auto: 'V{v} went straight to the team, with no manual check asked for', a_appcheck: 'Counting done, the app is checking its own work',
+      a_draft: 'V{v} sent as a draft, with questions still open: {n}', a_draftclear: 'Last question answered: V{v} is no longer a draft',
       a_checkon: 'Manual check asked for by {by}', a_checkoff: 'Manual check no longer asked for, by {by}',
       a_checkskipped: 'Manual check of V{v} skipped by {by}',
       a_released_skipped: 'V{v} went to the team as the takeoff PC sent it, without the manual check',
@@ -971,6 +977,7 @@
         ] },
         { h: 'أثناء الحصر', items: [
           'تصل الأسئلة حول المخططات إلى صفحة المشروع وبالبريد. يمكن لأي مشارك في المشروع الإجابة، والحصر ينتظر الإجابات.',
+          'قد يصل إصدار قبل الإجابة عن كل الأسئلة، فيظهر بعلامة «مسودة، بانتظار الإجابات» ولا يمكن تأكيد استلامه. تزول العلامة عند الإجابة عن آخر سؤال، ويصل الإصدار التالي كالمعتاد.',
           'يُملأ تاريخ كل إجابة بتاريخ اليوم، فغيّره إن وصلتك الإجابة قبل ذلك.'
         ] },
         { h: 'عندما يجهز الإصدار', items: [
@@ -1002,6 +1009,7 @@
       pj_show: 'عرض', pj_f_all: 'كل المشاريع', pj_f_act: 'بانتظارك', pj_f_ready: 'جاهزة للاستخدام', pj_f_work: 'قيد العمل', pj_f_done: 'مؤكَّدة أو مغلقة',
       pj_count: '{n} من {total}',
       pj_waiting: 'بانتظار إجاباتك منذ {date}',
+      pj_draft: 'الإصدار V{n} مسودة بانتظار الإجابات',
       pj_pos_waiting: 'منصبك ({want}) بانتظار الاعتماد. يمكنك في الأثناء إرسال المشاريع والعمل عليها. وإلى أن يُعتمد تعرض هذه القائمة مشاريعك والمشاريع المضاف إليها فقط.',
       pj_pos_none: 'ليس لديك منصب معتمد بعد. اختر منصبك في {link}. يمكنك في الأثناء إرسال المشاريع والعمل عليها.',
       pos_reach: 'تستطيع فتح هذا المشروع بحكم منصبك. يسجّل الموقع كل مرة تفتحه فيها أو تغيّر فيه شيئًا.',
@@ -1144,6 +1152,8 @@
       v_checking: 'الإصدار V1 في المراجعة اليدوية، وسيصلك بريد إلكتروني عند اعتماده.',
       v_none: 'لم يصدر شيء بعد. يظهر V1 هنا مع جدول الكميات والمخططات بعد الحصر وملاحظات الحصر.',
       v_caution: 'الأعداد مسودة عمل وغير مضمونة. راجعها مقابل المخططات قبل التسعير.',
+      v_draft: 'مسودة، بانتظار الإجابات', v_draft_closed: 'مسودة، أُرسلت قبل الإجابات',
+      v_draft_hint: 'أُرسل الإصدار V{n} والأسئلة لا تزال تنتظر الإجابة، لذا قد تتغير أعداده. لا يمكن تأكيد استلامه. أجب عن الأسئلة في هذه الصفحة، ويصل الإصدار التالي بعد الإجابات كالمعتاد.',
       downloading: 'جارٍ تنزيل {name}: {a} من {b}',
       dl_stop: 'إيقاف', dl_stop_of: 'إيقاف تنزيل {name}', dl_ready: '{name} جاهز، {size}.', dl_save: 'حفظ', dl_save_of: 'حفظ {name}',
       dl_already: '{name} قيد التنزيل بالفعل.',
@@ -1151,6 +1161,7 @@
       q_title: 'أسئلة من الحصر', q_done: 'تمت الإجابة عن الأسئلة',
       q_hint: 'يستمر الحصر بعد الإجابة عن هذه الأسئلة، ويمكن لأي مشارك في المشروع الإجابة.',
       q_answered: 'الإجابة:', q_answer: 'الإجابة', q_send: 'إرسال الإجابات', q_unanswered: 'لم يُجب عنه، وقد أُغلق المشروع.',
+      q_files: 'مرفق بالسؤال:',
       q_empty: 'اكتب إجابة واحدة على الأقل قبل الإرسال.', q_say: 'أُرسلت الإجابات',
       f_date_given: 'التاريخ', f_date_given_hint: 'يُملأ بتاريخ اليوم، ويسجّل الموقع الوقت الفعلي أيضاً.',
       date_given: 'التاريخ المدخل {date}',
@@ -1269,6 +1280,7 @@
       a_collected: 'أخذ جهاز الحصر الملفات المرسلة، ولم تعد محفوظة على الموقع.',
       a_ready: 'الإصدار V{v} جاهز من التطبيق', a_released: 'اعتُمد V{v} وأُرسل للفريق', a_issue: 'أبلغ {by} عن ملاحظة',
       a_released_auto: 'وصل V{v} إلى الفريق مباشرة، دون طلب مراجعة يدوية', a_appcheck: 'انتهى الحصر، والتطبيق يفحص عمله',
+      a_draft: 'أُرسل الإصدار V{v} كمسودة، والأسئلة المفتوحة: {n}', a_draftclear: 'أُجيب عن آخر سؤال، ولم يعد الإصدار V{v} مسودة',
       a_checkon: 'طلب {by} المراجعة اليدوية', a_checkoff: 'ألغى {by} طلب المراجعة اليدوية',
       a_checkskipped: 'تخطّى {by} المراجعة اليدوية للإصدار V{v}',
       a_released_skipped: 'وصل V{v} إلى الفريق كما أرسله جهاز الحصر، دون المراجعة اليدوية',

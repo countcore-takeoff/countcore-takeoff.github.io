@@ -250,6 +250,15 @@
       for (const a of j.activity) if ((a.kind === 'questions' || a.kind === 'queries' || (a.kind === 'queriesnew' && a.m)) && a.at > since) since = a.at;
       return { n, since: since || (j.queryList && j.queryList.updatedOn) || j.sentOn };
     }
+    // As the backend's settleDraft_: once no question is open, the draft mark goes from every version and nothing
+    // else changes. A closed project keeps it.
+    function settleDraft(j) {
+      if (finished(j) || answersDue(j)) return;
+      const drafts = j.versions.filter((x) => x.draft);
+      if (!drafts.length) return;
+      for (const x of drafts) delete x.draft;
+      act(j, { kind: 'draftclear', v: drafts[drafts.length - 1].v });
+    }
     function queriesOf(j) {
       const answers = j.queryAnswers || {};
       const list = j.queryList || { sentOn: '', updatedOn: '', entries: [] };
@@ -259,7 +268,7 @@
         entries: list.entries.map((e) => Object.assign({ call: '', choices: [], sheet: '', pic: '' }, clone(e), { answer: answers[e.key] ? pub1(answers[e.key]) : null }))
       };
     }
-    const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
+    const shareV = (s, j) => latestShared(s, j);
     // The demo user's own details, and everyone else at the example company.
     const mine = () => (db.profiles || {})[user.email] || null;
     const withState = (p) => Object.assign({}, p, { level: levelOf(p), pending: pendingOf(p) });
@@ -310,6 +319,8 @@
         else if (a.kind === 'answers') to = stage === 'ask' && !a.left ? 'count' : stage;
         else if (a.kind === 'issue') to = stage || 'count';
         else if (a.kind === 'questions') to = 'ask';
+        else if (a.kind === 'draft') to = 'ask';
+        else if (a.kind === 'draftclear') to = stage === 'ask' ? 'count' : stage;
         else if (a.kind === 'ready') to = 'check';
         else if (a.kind === 'released' || a.kind === 'closed') to = '';
         if (to === stage) continue;
@@ -641,6 +652,7 @@
         }
         act(j, { kind: 'answers', by: user.email, date: d, left: j.questions.filter((q) => !q.answer).length || undefined });
         if (j.questions.every((q) => q.answer)) j.status = 'counting';
+        settleDraft(j);
         commit();
         return this.getJob(id);
       },
@@ -663,7 +675,7 @@
 
       async confirmReceipt(id, date) {
         const j = find(id);
-        if (j.status !== 'ready') throw fail('e_state');
+        if (j.status !== 'ready' || (j.versions[j.versions.length - 1] || {}).draft) throw fail('e_state');
         j.status = 'confirmed';
         j.confirmedOn = now();
         j.confirmDate = dateGiven(date);
@@ -842,6 +854,7 @@
         j.queryAnswers = store;
         const left = j.queryList.entries.filter((e) => !store[e.key]).length;
         act(j, { kind: 'replies', n, c: cleared || undefined, left: left || undefined, by: user.email });
+        settleDraft(j);
         logIt('questions answered', j.id, n + ' answered, ' + left + ' open');
         commit();
         return wait(queriesOf(j));
@@ -867,6 +880,7 @@
         let files = [];
         if (body.follow) v = -1;
         else if (v) files = (p.files || []).slice();
+        if (v > 0 && (j.versions.find((x) => x.v === v) || { draft: true }).draft) throw fail('e_state');
         if (!input.length && !files.length && !p.boq && !p.drawings && !p.zip) throw fail('e_bad_request');
         const share = {
           id: 's' + Date.now().toString(36), job: j.id, email, v,
@@ -902,7 +916,8 @@
           v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
           boq: ver.preview ? { sheets: ver.preview.sheets } : null,
           pages: ver.filesGoneOn ? [] : (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
-          files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || ''
+          files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || '',
+          draft: ver.draft ? true : undefined
         });
       },
 
@@ -910,7 +925,13 @@
         const j = find(where.id);
         let size = 0;
         let name = where.name;
-        if (where.part === 'input') {
+        if (where.part === 'ask') {
+          // A file the takeoff PC sent with a question.
+          const q = j.questions.find((y) => y.id === where.q);
+          const x = q && (q.files || []).find((y) => y.name === where.name);
+          if (!x) throw fail('e_not_found');
+          size = x.size;
+        } else if (where.part === 'input') {
           const x = j.files.find((y) => y.name === where.name);
           if (!x) throw fail('e_not_found');
           if (j.inputGone) throw fail('e_gone');
@@ -944,13 +965,22 @@
     };
   }
 
+  // As the backend's shareV_: a share that follows the latest version points at the latest one the team has,
+  // leaving out a version waiting for its check and drafts waiting on answers.
+  function latestShared(s, j) {
+    if (s.v !== -1) return s.v;
+    let n = j.versions.length - (j.status === 'checking' ? 1 : 0);
+    while (n > 0 && j.versions[n - 1].draft) n--;
+    return n;
+  }
+
   // Demo mode: someone outside the company signed in with a code.
   function demoGuestApi(user) {
     const db = loadDb();
     let retired = false;
     const commit = () => { if (!retired) saveDb(db); };
     const active = () => db.shares.filter((s) => s.email === user.email && !s.revoked && Date.parse(s.expires) > Date.now());
-    const shareV = (s, j) => (s.v !== -1 ? s.v : j.status === 'checking' ? j.versions.length - 1 : j.versions.length);
+    const shareV = (s, j) => latestShared(s, j);
     function pick(shareId, any) {
       const s = active().find((x) => x.id === shareId);
       const j = s && db.jobs.find((x) => x.id === s.job);

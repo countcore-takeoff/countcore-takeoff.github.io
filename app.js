@@ -500,6 +500,10 @@
     if (first) first.focus();
   }
   const revMark = (n) => el('span', { class: 'rev', dir: 'ltr', text: 'V' + n });
+  // A version sent while questions waited for answers. The mark goes once the last one is answered; a project closed
+  // before then keeps it, worded for what happened.
+  const draftMark = (j) => el('span', { class: 'draft-mark', text: t(j && isFinished(j) ? 'v_draft_closed' : 'v_draft') });
+  const draftNow = (j) => { const last = (j.versions || [])[j.versions.length - 1]; return !!(last && last.draft); };
   // After a row is taken off a list, the keyboard goes to the same place in the list, or to the box for adding.
   function refocus(list, sel, i, fallback) {
     const all = list.querySelectorAll(sel);
@@ -1825,6 +1829,7 @@
         el('td', { 'data-label': t('col_date'), text: j.dateGiven ? fmtDay(j.dateGiven) : fmtShort(j.sentOn) }),
         el('td', { 'data-label': t('col_due'), text: fmtDue(j.due, false) }),
         el('td', { 'data-label': t('col_status') }, statusTag(j),
+          draftNow(j) && !isFinished(j) ? el('span', { class: 'sub draft-line', text: t('pj_draft', { n: j.versions.length }) }) : null,
           j.answersDue ? el('span', { class: 'sub wait-line', text: t('pj_waiting', { date: fmtShort(j.answersDue.since) }) }) : null),
         el('td', { class: 'time', 'data-label': t('col_time') }, timeTaken(j))))));
   }
@@ -2755,7 +2760,7 @@
       ? el('table', { class: 'revs' },
           el('thead', null, el('tr', null, ['v_col', 'v_issued', 'v_files', 'v_note'].map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col', class: 'sr-col' }, el('span', { class: 'sr-only', text: t('v_view') })))),
           el('tbody', null, visible.slice().reverse().map((v) => el('tr', { class: unreleased(v) ? 'row-check' : null },
-            el('td', { class: 'rev-cell', 'data-label': t('v_col') }, revMark(v.v)),
+            el('td', { class: 'rev-cell', 'data-label': t('v_col') }, revMark(v.v), v.draft ? draftMark(j) : null),
             el('td', { 'data-label': t('v_issued'), text: fmtDate(v.issuedOn) }),
             el('td', { 'data-label': t('v_files') },
               contents(v).length ? el('p', { class: 'v-contents', text: listJoin(contents(v)) }) : null,
@@ -2771,6 +2776,7 @@
     return el('section', { class: 'block', 'aria-labelledby': 'v-h' },
       el('h2', { id: 'v-h', text: t('versions') }),
       visible.length ? caution() : null,
+      draftNow(j) && !isFinished(j) ? el('p', { class: 'hint draft-hint', text: t('v_draft_hint', { n: j.versions.length }) }) : null,
       body);
   }
 
@@ -2806,6 +2812,9 @@
       if (!q.answer) boxes[q.id] = box;
       return el('li', null,
         el('p', { class: 'q-text', dir: 'auto', text: q.text }),
+        q.files && q.files.length ? el('div', { class: 'q-files' },
+          el('p', { class: 'muted q-files-h', text: t('q_files') }),
+          el('ul', { class: 'dl' }, q.files.map((f) => fileRow(f, fetcher(j.id + '|ask|' + q.id + '|' + f.name, (p, s) => api.readBlob({ id: j.id, part: 'ask', q: q.id, name: f.name }, p, s)))))) : null,
         q.answer
           ? el('p', { class: 'q-answer' }, el('span', { class: 'muted', text: t('q_answered') + ' ' }), el('bdi', { text: q.answer }),
               q.answerDate ? el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(q.answerDate) }), ')') : null)
@@ -3321,7 +3330,8 @@
 
   function sharesBlock(j, update) {
     const shares = j.shares || [];
-    const released = j.versions.filter((v) => !(user.reviewer && j.status === 'checking' && v.v === j.versions.length));
+    // A draft waiting on answers stays inside the company until the answers are in.
+    const released = j.versions.filter((v) => !v.draft && !(user.reviewer && j.status === 'checking' && v.v === j.versions.length));
     const msg = el('div');
     const listNode = shares.length
       ? el('table', { class: 'register shares' },
@@ -3994,7 +4004,7 @@
     const node = el('article', { class: 'viewer', 'aria-labelledby': 'vw-h' },
       el('p', { class: 'back' }, o.back),
       el('header', { class: 'vw-head' },
-        el('h1', { id: 'vw-h' }, el('bdi', { text: o.project }), ' ', revMark(d.v)),
+        el('h1', { id: 'vw-h' }, el('bdi', { text: o.project }), ' ', revMark(d.v), d.draft ? ' ' : null, d.draft ? draftMark(o.job) : null),
         el('p', { class: 'vw-meta' }, o.id ? ltr(o.id) : null, o.id ? ', ' : null, t('v_issued') + ' ' + fmtDate(d.issuedOn)),
         d.note ? el('p', { class: 'vw-note' }, el('bdi', { text: d.note })) : null,
         o.check ? el('p', { class: 'vw-acts' },
@@ -4509,7 +4519,7 @@
         el('a', { class: 'btn btn-quiet btn-small ck-leave', href: '#/job/' + id + '/v/' + d.v, text: t('ck_leave') }),
         el('a', { class: 'btn btn-quiet btn-small ck-home', href: '#/', text: t('all_projects') })),
       el('div', { class: 'ck-name' },
-        el('h1', { class: 'ck-title' }, el('bdi', { text: j.project }), ' ', revMark(d.v)),
+        el('h1', { class: 'ck-title' }, el('bdi', { text: j.project }), ' ', revMark(d.v), d.draft ? ' ' : null, d.draft ? draftMark(j) : null),
         statusTag(j),
         isDemo() ? el('span', { class: 'brand-demo', text: t('demo_tag') }) : null),
       el('div', { class: 'ck-tools', role: 'toolbar', 'aria-label': t('ck_tools') }, legendBtn, zip, foldBtn, canFull() ? fullBtn : null));
