@@ -2634,10 +2634,9 @@
       // confirming receipt. Everything else is under More, closed until someone opens it.
       mount(shell('projects',
         backLink(),
-        titleBlock(j, drawJob),
+        titleBlock(j),
         j.access === 'position' ? el('p', { class: 'pos-line pos-note' }, t('pos_reach')) : null,
         track(j),
-        queueLine(j),
         asks.open.length ? el('section', { class: 'block qy-box', 'aria-labelledby': 'qy-h' },
           el('h2', { id: 'qy-h', text: t('qy_title') }),
           el('p', { class: 'hint', text: t('qy_hint') }),
@@ -2648,7 +2647,7 @@
         j.status === 'confirmed' ? deletionNote(j) : null,
         j.status === 'closed' ? closedNote(j) : null,
         moreBlock(more, [
-        editBlock(j, drawJob),
+        detailsBlock(j, drawJob),
         teamBlock(j, drawJob),
         sharesBlock(j, (next) => {
           // A revoke answers with the whole list; a new share is added to the list as it is now, so two share
@@ -2685,14 +2684,20 @@
   }
 
   // The takeoff's questions, the legend list and the questions on the count. Each one with something still open goes
-  // in the Questions for you box at the top; the others, all answered or marked, go under More.
+  // in the Questions for you box at the top, where the legend list and the questions on the count say in one short
+  // line how many are left; the others, all answered or marked, go under More as they were.
   function askBlocks(j, redraw, parts) {
     const shut = isFinished(j);
     const sm = j.symbols;
+    const on = {
+      q: !shut && j.questions.some((q) => !q.answer),
+      lg: !shut && !!sm && sm.n - (sm.ok || 0) - (sm.fixed || 0) > 0,
+      qc: !shut && !!j.queries && j.queries.open > 0
+    };
     const list = [
-      [questionsBlock(j, redraw), !shut && j.questions.some((q) => !q.answer)],
-      [legendBlock(j, parts && parts.symbols), !shut && !!sm && sm.n - (sm.ok || 0) - (sm.fixed || 0) > 0],
-      [queriesBlock(j, parts && parts.queries), !shut && !!j.queries && j.queries.open > 0]
+      [questionsBlock(j, redraw), on.q],
+      [legendBlock(j, parts && parts.symbols, on.lg), on.lg],
+      [queriesBlock(j, parts && parts.queries, on.qc), on.qc]
     ].filter(([node]) => node);
     return { open: list.filter(([, on]) => on).map(([node]) => node), rest: list.filter(([, on]) => !on).map(([node]) => node) };
   }
@@ -2737,38 +2742,66 @@
       added(f))));
   }
 
-  function titleBlock(j, redraw) {
-    const cell = (label, value, cls) => el('div', { class: 'tb-cell ' + (cls || '') },
+  // One cell of the title block or of the project details: a label over its value, or "None".
+  function tbCell(label, value, cls) {
+    return el('div', { class: 'tb-cell ' + (cls || '') },
       el('span', { class: 'tb-label', text: label }),
       el('span', { class: 'tb-value' }, value || el('span', { class: 'muted', text: t('none') })));
-    const list = (arr) => (arr.length ? listNodes(arr) : null);
-    const drawings = j.files.filter((f) => f.kind !== 'document');
-    const docs = j.files.filter((f) => f.kind === 'document');
+  }
+
+  // The time taken as on the list of projects, on one line: the clock and whether it runs, stands or is done.
+  function tookLine(j) {
+    const took = timeTaken(j);
+    return took ? el('span', { class: 'tb-took-line' }, took[0], ' ', el('span', { class: 'muted', text: took[1].textContent })) : null;
+  }
+
+  // The time the backend expects the project to be ready, while it waits for the takeoff PC. 0 when the backend gives
+  // no time, or once that time has passed.
+  function expectedBy(j) {
+    const q = j.queue;
+    if (!q || !q.place || !/T/.test(q.expected || '')) return 0;
+    const by = Date.parse(q.expected);
+    return by > Date.now() ? by : 0;
+  }
+
+  // The top of the project page: the name and number, the client, the status, the date it is needed by, and when it
+  // is expected or, with no time given, the time taken so far on one line. Everything else is in Project details.
+  function titleBlock(j) {
+    const by = expectedBy(j);
     return el('section', { class: 'titleblock', 'aria-label': t('tb_label') },
       el('div', { class: 'tb-head' },
         // The name is isolated inside the heading, so in Arabic an English name still lines up with the page.
         el('h1', { class: 'tb-project' }, el('bdi', { text: j.project })),
         el('div', { class: 'tb-no' }, el('span', { class: 'tb-label', text: t('tb_no') }), el('span', { class: 'tb-id', dir: 'ltr', text: j.id }))),
-      el('div', { class: 'tb-grid' },
-        cell(t('tb_client'), j.client ? el('bdi', { text: j.client }) : null),
-        cell(t('tb_sent_by'), ltr(j.sentBy)),
-        cell(t('tb_date'), j.dateGiven ? fmtDay(j.dateGiven) : null),
-        cell(t('tb_recorded'), fmtTime(j.sentOn)),
-        cell(t('tb_due'), fmtDue(j.due)),
-        cell(t('tb_status'), statusTag(j)),
-        cell(t('tb_time'), timeBlock(j), 'tb-wide'),
-        cell(t('tb_scope'), j.scopeFind === 'all' ? t('tb_scope_find') : listJoin(j.scope.map(L.scope)), 'tb-wide'),
-        cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),
-        cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
-        cell(t('tb_check'), checkCell(j), 'tb-wide'),
-        cell(t('tb_team'), list(j.team), 'tb-wide'),
-        cell(t('tb_specs'), j.specsFrom === 'documents' ? t('tb_specs_docs') : specsText(j.specs), 'tb-wide'),
-        // The team fills the half beside the specs, so the rows above keep their places.
-        (cfg.units || []).length ? cell(t('tb_unit'), j.unit ? unitName(j.unit) || j.unit : null, 'tb-wide') : null,
-        cell(t('tb_products'), productsText(j), 'tb-full'),
-        cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
-        cell(t('tb_files'), fileLinks(j, drawings, true), 'tb-full'),
-        cell(t('tb_docs'), fileLinks(j, docs, !drawings.length), 'tb-full')));
+      el('div', { class: 'tb-grid tb-top' },
+        tbCell(t('tb_client'), j.client ? el('bdi', { text: j.client }) : null),
+        tbCell(t('tb_status'), statusTag(j)),
+        tbCell(t('tb_due'), fmtDue(j.due)),
+        by ? tbCell(t('tb_expected'), fmtQueueTime(by), 'tb-expected') : tbCell(t('tb_time'), tookLine(j), 'tb-took')));
+  }
+
+  // The rest of what was sent and what happened to it, at the top of More, in the title block's cells.
+  function detailsGrid(j) {
+    const cell = tbCell;
+    const list = (arr) => (arr.length ? listNodes(arr) : null);
+    const drawings = j.files.filter((f) => f.kind !== 'document');
+    const docs = j.files.filter((f) => f.kind === 'document');
+    return el('div', { class: 'tb-grid job-details' },
+      cell(t('tb_sent_by'), ltr(j.sentBy)),
+      cell(t('tb_date'), j.dateGiven ? fmtDay(j.dateGiven) : null),
+      cell(t('tb_recorded'), fmtTime(j.sentOn)),
+      (cfg.units || []).length ? cell(t('tb_unit'), j.unit ? unitName(j.unit) || j.unit : null) : null,
+      cell(t('tb_time'), timeBlock(j), 'tb-wide'),
+      cell(t('tb_scope'), j.scopeFind === 'all' ? t('tb_scope_find') : listJoin(j.scope.map(L.scope)), 'tb-wide'),
+      cell(t('tb_legend'), j.legend ? t('tb_legend_' + j.legend) : null),
+      cell(t('tb_rfp'), j.rfp ? t('tb_rfp_' + j.rfp) : null),
+      cell(t('tb_check'), checkCell(j), 'tb-wide'),
+      cell(t('tb_team'), list(j.team), 'tb-wide'),
+      cell(t('tb_specs'), j.specsFrom === 'documents' ? t('tb_specs_docs') : specsText(j.specs), 'tb-wide'),
+      cell(t('tb_products'), productsText(j), 'tb-full'),
+      cell(t('tb_notes'), j.notes ? el('bdi', { class: 'pre', text: j.notes }) : null, 'tb-full'),
+      cell(t('tb_files'), fileLinks(j, drawings, true), 'tb-full'),
+      cell(t('tb_docs'), fileLinks(j, docs, !drawings.length), 'tb-full'));
   }
 
   // Whether a reviewer checks each version before the team gets it, with a switch for the sender, a reviewer or a
@@ -2852,22 +2885,6 @@
     return el('ol', { class: 'track', 'aria-label': t('tr_label') }, steps.map((s, i) => el('li', {
       class: i < at ? (passed(s) ? 'past missed' : 'past') : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null
     }, el('span', { text: t(s) }), sub(s, i))));
-  }
-
-  // Place in the takeoff queue while the project waits, and the latest time it should be ready. It is only an
-  // estimate: the project and each one ahead of it are given the longest a takeoff takes. A backend from before
-  // the hours setting sends a day in place of a time, so the time is then worked out here by the same rule.
-  function queueLine(j) {
-    const q = j.queue;
-    if (!q || !q.place) return null;
-    const longest = q.hours || cfg.queueHoursPerProject;
-    const quickest = q.quickest || cfg.queueHoursQuickest;
-    const sent = Date.parse(j.sentOn) || Date.now();
-    const by = /T/.test(q.expected || '') ? Date.parse(q.expected) : sent + q.place * longest * 3600000;
-    const words = { place: q.place, of: q.of, time: fmtQueueTime(by), longest: L.duration(longest), quickest: L.duration(quickest) };
-    return el('div', { class: 'queue' },
-      el('p', null, t(by < Date.now() ? 'q_late' : 'q_line', words)),
-      el('p', { class: 'hint', text: t('q_estimate', words) }));
   }
 
   // How long a version's files stay on the site. The person who started the project can switch between 24 and
@@ -3382,11 +3399,13 @@
           sentConcerns(j, i.id, i.concerns))))));
   }
 
-  // Changing what was sent with the project, with the send form's fields and checks: the same people as for the
-  // collaborators. Only the fields changed are sent, and the backend puts each in the activity with its old value.
-  function editBlock(j, redraw) {
-    if (isFinished(j)) return null;
-    const may = mayDecide(j);
+  // Project details, at the top of More: what was sent and when, in the title block's cells. Edit details changes it
+  // with the send form's fields and checks, for the same people as the collaborators, until the project is confirmed
+  // or closed. Only the fields changed are sent, and the backend puts each in the activity with its old value.
+  function detailsBlock(j, redraw) {
+    const finished = isFinished(j);
+    const may = !finished && mayDecide(j);
+    const grid = detailsGrid(j);
     const area = el('div');
     const btn = may ? el('button', { type: 'button', class: 'link', text: t('ed_btn'), onclick: open }) : null;
     function draftOf() {
@@ -3448,19 +3467,21 @@
           msg.replaceChildren(errorBox(err));
         }
       } },
+        el('p', { class: 'hint', text: t('ed_intro') }),
         note ? el('p', { class: 'warn', text: note }) : null,
         projBody, setBody, scopeBody,
         el('div', { class: 'send-row' }, save, el('button', { type: 'button', class: 'link', text: t('pd_cancel'), onclick: () => redraw(j) })),
         msg);
       btn.hidden = true;
+      grid.hidden = true;
       area.replaceChildren(form);
       const first = form.querySelector('#f-project');
       if (first) first.focus();
     }
-    return el('section', { class: 'block', 'aria-labelledby': 'ed-h' },
+    return el('section', { class: 'block details-block', 'aria-labelledby': 'ed-h' },
       el('div', { class: 'block-head' }, el('h2', { id: 'ed-h', text: t('ed_h') }), btn),
-      el('p', { class: 'hint', text: t('ed_intro') }),
-      may ? null : el('p', { class: 'hint' }, tn('ed_only', { email: ltr(j.sentBy) })),
+      grid,
+      may || finished ? null : el('p', { class: 'hint' }, tn('ed_only', { email: ltr(j.sentBy) })),
       area);
   }
 
@@ -3945,10 +3966,12 @@
     return { n: entries.length, ok, fixed, left: Math.max(0, entries.length - ok - fixed) };
   }
   const legendSum = (c) => tn('lg_sum', { n: c.n, ok: c.ok, fixed: c.fixed, left: c.left });
+  const legendShort = (c) => tn(c.left ? 'lg_short' : 'lg_short_done', { n: c.n, left: c.left });
   const legendIcon = () => viewIcon('legend');
 
-  // read, when given, is the list already read with the project.
-  function legendPanel(id, changed, read) {
+  // read, when given, is the list already read with the project. brief: the block above already gives the count, so
+  // the panel leaves out its own summary and how-to line.
+  function legendPanel(id, changed, read, brief) {
     const uid = 'lg' + (++legendSeq);
     const box = el('div', { class: 'lg-panel' }, el('p', { class: 'muted', text: t('loading') }));
     const msg = el('div', { class: 'lg-msg' });
@@ -3970,8 +3993,8 @@
       sel.addEventListener('change', () => { legendShow = sel.value; editing = ''; draw(); });
       const shown = shownOf();
       box.replaceChildren(
-        el('p', { class: 'lg-sum' }, legendSum(c)),
-        el('p', { class: 'hint lg-intro', text: t(data.canMark ? 'lg_intro' : 'lg_closed') }),
+        brief && data.canMark ? '' : el('p', { class: 'lg-sum' }, legendSum(c)),
+        brief && data.canMark ? '' : el('p', { class: 'hint lg-intro', text: t(data.canMark ? 'lg_intro' : 'lg_closed') }),
         el('div', { class: 'lg-bar' },
           el('label', { for: uid + '-show', text: t('lg_show') }), sel,
           data.updatedOn ? el('span', { class: 'muted lg-when', text: t('lg_updated', { when: fmtTime(data.updatedOn) }) }) : null),
@@ -4075,11 +4098,12 @@
 
   // The project page: how far the team got with the legend list, and the list itself under a button.
   let legendOpenFor = '';
-  function legendBlock(j, read) {
+  // brief: in the Questions for you box, one short line in place of the summary and the reasons.
+  function legendBlock(j, read, brief) {
     const sm = j.symbols;
     if (!sm) return null;
     const summary = el('p', { class: 'lg-sum' });
-    const paint = (c) => summary.replaceChildren(...legendSum(c));
+    const paint = (c) => summary.replaceChildren(...(brief ? legendShort(c) : legendSum(c)));
     paint({ n: sm.n, ok: sm.ok || 0, fixed: sm.fixed || 0, left: Math.max(0, sm.n - (sm.ok || 0) - (sm.fixed || 0)) });
     const slot = el('div', { id: 'lg-slot', class: 'lg-slot' });
     const label = el('span');
@@ -4089,7 +4113,7 @@
       slot.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
       label.textContent = t(open ? 'lg_hide' : 'lg_open');
-      if (open && !slot.firstChild) slot.append(legendPanel(j.id, (data) => paint(legendCounts(data.entries)), read));
+      if (open && !slot.firstChild) slot.append(legendPanel(j.id, (data) => paint(legendCounts(data.entries)), read, brief));
     };
     btn.addEventListener('click', () => set(slot.hidden));
     set(legendOpenFor === j.id);
@@ -4097,9 +4121,7 @@
     read = null;
     return el('section', { class: 'block lg-block', 'aria-labelledby': 'lg-h' },
       el('h2', { id: 'lg-h', text: t('lg_title') }),
-      summary,
-      el('p', { class: 'hint', text: t('lg_why') }),
-      el('p', { class: 'send-row' }, btn),
+      brief ? el('div', { class: 'lg-line' }, summary, btn) : [summary, el('p', { class: 'hint', text: t('lg_why') }), el('p', { class: 'send-row' }, btn)],
       slot);
   }
 
@@ -4118,10 +4140,11 @@
     return { n: entries.length, done, left: entries.length - done };
   }
   const querySum = (c) => tn('qc_sum', { n: c.n, done: c.done, left: c.left });
+  const queryShort = (c) => tn(c.left ? 'qc_short' : 'qc_short_done', { n: c.n, left: c.left });
   const queryIcon = () => viewIcon('ask');
 
-  // read, when given, is the list already read with the project.
-  function queriesPanel(id, changed, read) {
+  // read, when given, is the list already read with the project. brief: as for the legend list.
+  function queriesPanel(id, changed, read, brief) {
     const uid = 'qc' + (++queriesSeq);
     const box = el('div', { class: 'lg-panel qc-panel' }, el('p', { class: 'muted', text: t('loading') }));
     const msg = el('div', { class: 'lg-msg' });
@@ -4142,8 +4165,8 @@
       sel.addEventListener('change', () => { queriesShow = sel.value; editing = ''; draw(); });
       const shown = shownOf();
       box.replaceChildren(
-        el('p', { class: 'lg-sum' }, querySum(c)),
-        el('p', { class: 'hint lg-intro', text: t(data.canAnswer ? 'qc_intro' : 'qc_closed') }),
+        brief && data.canAnswer ? '' : el('p', { class: 'lg-sum' }, querySum(c)),
+        brief && data.canAnswer ? '' : el('p', { class: 'hint lg-intro', text: t(data.canAnswer ? 'qc_intro' : 'qc_closed') }),
         el('div', { class: 'lg-bar' },
           el('label', { for: uid + '-show', text: t('lg_show') }), sel,
           data.updatedOn ? el('span', { class: 'muted lg-when', text: t('lg_updated', { when: fmtTime(data.updatedOn) }) }) : null),
@@ -4268,11 +4291,12 @@
   // The project page: how many questions are answered, and the questions themselves, open while any are open
   // unless the person closed them.
   const queriesChosen = new Map();
-  function queriesBlock(j, read) {
+  // brief: as for the legend list. The questions show at once while any is open.
+  function queriesBlock(j, read, brief) {
     const qs = j.queries;
     if (!qs) return null;
     const summary = el('p', { class: 'lg-sum' });
-    const paint = (c) => summary.replaceChildren(...querySum(c));
+    const paint = (c) => summary.replaceChildren(...(brief ? queryShort(c) : querySum(c)));
     paint({ n: qs.n, done: qs.answered || 0, left: Math.max(0, qs.n - (qs.answered || 0)) });
     const slot = el('div', { id: 'qc-slot', class: 'lg-slot' });
     const label = el('span');
@@ -4281,7 +4305,7 @@
       slot.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
       label.textContent = t(open ? 'qc_hide' : 'qc_open');
-      if (open && !slot.firstChild) slot.append(queriesPanel(j.id, (data) => paint(queryCounts(data.entries)), read));
+      if (open && !slot.firstChild) slot.append(queriesPanel(j.id, (data) => paint(queryCounts(data.entries)), read, brief));
     };
     btn.addEventListener('click', () => {
       queriesChosen.set(j.id, slot.hidden);
@@ -4292,9 +4316,7 @@
     read = null;
     return el('section', { class: 'block lg-block qc-block', 'aria-labelledby': 'qc-h' },
       el('h2', { id: 'qc-h', text: t('qc_title') }),
-      summary,
-      el('p', { class: 'hint', text: t('qc_why') }),
-      el('p', { class: 'send-row' }, btn),
+      brief ? el('div', { class: 'lg-line' }, summary, btn) : [summary, el('p', { class: 'hint', text: t('qc_why') }), el('p', { class: 'send-row' }, btn)],
       slot);
   }
 
