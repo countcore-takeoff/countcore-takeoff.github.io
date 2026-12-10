@@ -513,7 +513,10 @@
   const caution = (key) => el('p', { class: 'caution', text: t(key || 'v_caution') });
 
   const STATUS_TONE = { received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed', closed: 'closed' };
+  // A version out as a draft while the project waits on answers: the status says so, since the team can open it now.
+  const draftOut = (j) => (j.status === 'counting' || j.status === 'received') && draftNow(j) && !isFinished(j);
   function statusText(j) {
+    if (draftOut(j)) return t('pj_draft', { n: j.versions.length });
     if (j.status === 'ready') {
       const by = unconfirmedDeleteOn(j);
       return by ? t('st_ready_by', { n: j.versions.length, date: fmtShort(by) }) : t('st_ready', { n: j.versions.length });
@@ -522,7 +525,7 @@
     if (j.status === 'closed') return t('st_closed', { date: fmtShort(j.deleteOn) });
     return t('st_' + j.status);
   }
-  const statusTag = (j) => el('span', { class: 'tag tag-' + (STATUS_TONE[j.status] || 'wait') }, statusText(j));
+  const statusTag = (j) => el('span', { class: 'tag tag-' + (draftOut(j) ? 'ask' : STATUS_TONE[j.status] || 'wait') }, statusText(j));
   // Confirmed and closed projects are finished: no more versions, questions, marks or issues.
   const isFinished = (j) => j.status === 'confirmed' || j.status === 'closed';
   // The sender, a reviewer, or a manager or director through a position may skip the manual check, turn it on or
@@ -1829,7 +1832,7 @@
         el('td', { 'data-label': t('col_date'), text: j.dateGiven ? fmtDay(j.dateGiven) : fmtShort(j.sentOn) }),
         el('td', { 'data-label': t('col_due'), text: fmtDue(j.due, false) }),
         el('td', { 'data-label': t('col_status') }, statusTag(j),
-          draftNow(j) && !isFinished(j) ? el('span', { class: 'sub draft-line', text: t('pj_draft', { n: j.versions.length }) }) : null,
+          draftNow(j) && !isFinished(j) && !draftOut(j) ? el('span', { class: 'sub draft-line', text: t('pj_draft', { n: j.versions.length }) }) : null,
           j.answersDue ? el('span', { class: 'sub wait-line', text: t('pj_waiting', { date: fmtShort(j.answersDue.since) }) }) : null),
         el('td', { class: 'time', 'data-label': t('col_time') }, timeTaken(j))))));
   }
