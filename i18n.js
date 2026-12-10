@@ -692,8 +692,11 @@
       e_download: 'Download failed ({s}).',
       e_signed_out: 'Your sign-in has run out. Sign in again to carry on.',
       e_bad_request: 'The request was missing something. Reload the page and try again.',
-      e_storage_full: 'Storage is full. Try again later.',
-      e_too_big: 'A file can be up to 2 GB, and a project up to 5 GB in all.',
+      // A file or project has no size limit of its own: an upload is refused only when the service's storage has no
+      // room for it (e_storage_full). Backends from before that sent e_too_big for one file over 2 GB or a project
+      // over 5 GB, so it reads the same.
+      e_storage_full: 'The service\'s storage is full. Older projects need to be deleted, or the files made smaller, before this can be sent.',
+      e_too_big: 'The service\'s storage is full. Older projects need to be deleted, or the files made smaller, before this can be sent.',
       e_busy: 'The site is busy. Try again in a minute.',
       e_state: 'This project has moved on since you opened it. Reload the page.',
       e_upload_missing: 'Some files did not finish uploading: {names}. Send them again.',
@@ -1424,8 +1427,8 @@
       e_download: 'تعذّر التنزيل ({s}).',
       e_signed_out: 'انتهت صلاحية تسجيل الدخول. سجّل الدخول مرة أخرى للمتابعة.',
       e_bad_request: 'الطلب ناقص. أعد تحميل الصفحة وحاول مرة أخرى.',
-      e_storage_full: 'المساحة ممتلئة. حاول مرة أخرى لاحقاً.',
-      e_too_big: 'يصل حجم الملف إلى 2 GB، ويصل حجم المشروع كله إلى 5 GB.',
+      e_storage_full: 'مساحة التخزين في الخدمة ممتلئة. لا يمكن إرسال هذا حتى تُحذف مشاريع أقدم أو تُصغَّر الملفات.',
+      e_too_big: 'مساحة التخزين في الخدمة ممتلئة. لا يمكن إرسال هذا حتى تُحذف مشاريع أقدم أو تُصغَّر الملفات.',
       e_busy: 'الموقع مشغول. حاول مرة أخرى بعد دقيقة.',
       e_state: 'تغيّرت حالة هذا المشروع منذ فتحته. أعد تحميل الصفحة.',
       e_upload_missing: 'لم يكتمل رفع بعض الملفات: {names}. أرسلها مرة أخرى.',
