@@ -242,7 +242,7 @@
   // for readers in any time zone.
   const fmtDue = (s, year) => (s ? new Date(s).toLocaleDateString(L.locale(), year === false ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
   const fmtDay = (ymd) => (ymd ? new Date(ymd + 'T00:00:00').toLocaleDateString(L.locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  const fmtQueueTime = (ms) => new Date(ms).toLocaleString(L.locale(), { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const fmtReadyTime = (ms) => new Date(ms).toLocaleString(L.locale(), { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   function fmtSize(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
     if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
@@ -2075,6 +2075,7 @@
         location.hash = '#/job/' + job.id;
       } else {
         trayNote([tn(job.status === 'awaiting' ? 'sent_ok_later' : 'sent_ok', { link: el('a', { href: '#/job/' + job.id }, ltr(job.id), ' ', el('bdi', { text: job.project })) }),
+          job.eta && job.eta.by ? [' ', etaSentence(job.eta)] : null,
           shared.length ? [' ', tn('sent_shares', { list: el('span', null, listNodes(shared)) })] : null]);
         failed.forEach(([email, why]) => trayNote(t('sent_share_failed', { email, why }), true));
       }
@@ -2759,19 +2760,45 @@
     return took ? el('span', { class: 'tb-took-line' }, took[0], ' ', el('span', { class: 'muted', text: took[1].textContent })) : null;
   }
 
-  // The time the backend expects the project to be ready, while it waits for the takeoff PC. 0 when the backend gives
-  // no time, or once that time has passed.
-  function expectedBy(j) {
-    const q = j.queue;
-    if (!q || !q.place || !/T/.test(q.expected || '')) return 0;
-    const by = Date.parse(q.expected);
-    return by > Date.now() ? by : 0;
+  // The backend's estimate of when the first version is ready (j.eta): made from the files sent, again from the
+  // sheets to count once the takeoff PC has read the drawings, and from the devices once its draft count is done. The time is rounded up to the next quarter hour, as in
+  // the email. Every project is counted as soon as it is collected, so the estimate stands on its own.
+  const etaTime = (iso) => fmtReadyTime(Math.ceil(Date.parse(iso) / 900000) * 900000);
+  function etaBasis(e) {
+    const b = e.basis || {};
+    const what = e.devices ? L.count('devices', e.devices) : e.read ? L.count('sheets', e.toCount) : L.count('files', b.files || 0) + ' (' + (b.bytes < 1048576 ? t('eta_small') : fmtSize(b.bytes)) + ')';
+    return listJoin([what, e.scope === 'all' ? t('eta_all') : listJoin((e.scope || []).map(L.scope))]);
+  }
+  // The same estimate in one sentence, for the note shown on sending.
+  function etaSentence(e) {
+    return e && e.by && e.total ? t('sent_eta', { time: etaTime(e.by), span: L.span(e.total[0], e.total[1]), basis: etaBasis(e) }) : '';
+  }
+  // The Expected by cell: the time, how long from sending and what the estimate rests on, and where the project
+  // stands: not collected, collected but not started, counting, waiting on answers or the timed manual check. Once
+  // the project runs past its estimate the time goes and the cell says so. Shown only with a time or past it: a
+  // first version waiting for a manual check that has not been timed shows the time taken instead.
+  const hasEta = (j) => !!j.eta && (!!j.eta.by || j.eta.state === 'late');
+  function etaCell(j) {
+    const e = j.eta;
+    const note = (k, p) => el('span', { class: 'tb-eta-note muted', text: t(k, p) });
+    const head = e.state === 'late' ? t('eta_late') : t('eta_by', { time: etaTime(e.by) });
+    const where = e.state === 'late' ? note('eta_late_note', { basis: etaBasis(e) })
+      : e.state === 'check' ? note('eta_check_in', { d: L.duration(e.checkHours) })
+      : e.state === 'collect' ? note('eta_collect')
+      : e.state === 'start' ? note('eta_start')
+      : e.state === 'asking' ? note('eta_asking')
+      : note(e.read ? 'eta_read' : 'eta_counting');
+    const check = e.state === 'check' || e.state === 'late' ? null
+      : e.check === 'out' ? note('eta_check_out') : e.check === 'in' ? note('eta_check_in', { d: L.duration(e.checkHours) }) : null;
+    return tbCell(t('tb_expected'), el('span', { class: 'tb-eta' },
+      el('span', { class: 'tb-eta-by', text: head }),
+      e.total ? note('eta_span_line', { span: L.span(e.total[0], e.total[1]), basis: etaBasis(e) }) : null,
+      where, check), 'tb-expected');
   }
 
   // The top of the project page: the name and number, the client, the status, the date it is needed by, and when it
-  // is expected or, with no time given, the time taken so far on one line. Everything else is in Project details.
+  // is expected while the first version is on its way or, with no estimate, the time taken so far on one line. Everything else is in Project details.
   function titleBlock(j) {
-    const by = expectedBy(j);
     return el('section', { class: 'titleblock', 'aria-label': t('tb_label') },
       el('div', { class: 'tb-head' },
         // The name is isolated inside the heading, so in Arabic an English name still lines up with the page.
@@ -2781,7 +2808,7 @@
         tbCell(t('tb_client'), j.client ? el('bdi', { text: j.client }) : null),
         tbCell(t('tb_status'), statusTag(j)),
         tbCell(t('tb_due'), fmtDue(j.due)),
-        by ? tbCell(t('tb_expected'), fmtQueueTime(by), 'tb-expected') : tbCell(t('tb_time'), tookLine(j), 'tb-took')));
+        hasEta(j) ? etaCell(j) : tbCell(t('tb_time'), tookLine(j), 'tb-took')));
   }
 
   // The rest of what was sent and what happened to it, at the top of More, in the title block's cells.
@@ -3608,7 +3635,7 @@
       form.querySelector('.file-btn').focus();
     }
     const n = j.versions.length;
-    const hint = j.status === 'awaiting' ? t('ad_queue') : j.status === 'ready' && n ? t('ad_next', { n: n + 1 }) : '';
+    const hint = j.status === 'awaiting' ? t('ad_start') : j.status === 'ready' && n ? t('ad_next', { n: n + 1 }) : '';
     return el('section', { class: 'block ad-block', 'aria-labelledby': 'ad-h' },
       head,
       el('p', { class: 'hint', text: t('ad_intro') }),

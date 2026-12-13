@@ -38,8 +38,11 @@
   };
 
   const WAITING = ['received', 'counting', 'questions', 'checking'];
-  // As on the backend: a version waiting for the manual check takes no place in the takeoff queue.
-  const IN_QUEUE = ['received', 'counting', 'questions'];
+  // As on the backend: the states in which the first version is still with the takeoff PC, and the default figures of
+  // its time estimate (SETTINGS.estimate). The demo has no PC to read the drawings, so its estimates are never refined.
+  const AT_PC = ['received', 'counting', 'questions'];
+  const ESTIMATE = { baseHours: 0.78, sheetHours: 0.0057, pdfSheets: 2.65, zipMbPerSheet: 1.02, dwgSheets: 5, countShare: 0.46, sendLow: 0.47,
+    sendHigh: 2.76, collectHours: 0.25, readHoursPerSheet: 0.005, startWaitHours: 0.25 };
 
   // Positions, as the backend reads them.
   const positionOf = (id) => cfg.positions.find((x) => x.id === id) || null;
@@ -213,6 +216,7 @@
       delete o.symbolMarks;
       o.queries = queriesSummary(j);
       o.answersDue = answersDue(j);
+      o.eta = eta(j);
       delete o.queryList;
       delete o.queryAnswers;
       return o;
@@ -416,15 +420,40 @@
       db.log.push({ at, email: '', action: 'files deleted', job: j.id, detail: 'at confirmation' + (j.keepForTesting ? ', drawings kept for testing' : '') });
     }
 
-    // Place in the takeoff queue and the latest time the project should be ready, as the backend works them out.
-    function queueFor(j) {
-      if (!IN_QUEUE.includes(j.status)) return null;
-      const list = db.jobs.filter((x) => IN_QUEUE.includes(x.status))
-        .sort((a, b) => (a.sentOn < b.sentOn ? -1 : a.sentOn > b.sentOn ? 1 : a.id < b.id ? -1 : 1));
-      const place = list.indexOf(j) + 1;
-      const hours = cfg.queueHoursPerProject;
+    // As the backend's eta_: when the first version should be ready, from the files sent, while the project is with
+    // the takeoff PC or its first version waits for the manual check. Every project is counted as soon as it is
+    // collected, so each estimate stands on its own. A demo project in counting is taken as started when collected.
+    function eta(j) {
+      const M = ESTIMATE;
+      const checking = j.status === 'checking' && j.versions.length === 1;
+      if (!(j.versions.length === 0 && AT_PC.includes(j.status)) && !checking) return null;
+      const ext = (f) => (f.name.split('.').pop() || '').toLowerCase();
+      const d = j.files.filter((f) => f.kind !== 'document');
+      const size = (arr) => arr.reduce((a, f) => a + (f.size || 0), 0);
+      const pdf = d.filter((f) => ext(f) === 'pdf').length;
+      const dwg = d.filter((f) => ext(f) === 'dwg' || ext(f) === 'dxf').length;
+      const zips = d.filter((f) => ext(f) === 'zip');
+      const sheets = Math.max(1, Math.round(pdf * M.pdfSheets + size(zips) / (M.zipMbPerSheet * 1048576) + dwg * M.dwgSheets));
+      const toCount = Math.max(1, Math.round(sheets * M.countShare));
+      const h = M.baseHours + M.sheetHours * toCount;
+      const collected = j.activity.find((a) => a.kind === 'counting');
+      const started = collected && j.status !== 'received' ? collected.at : '';
+      const out = {
+        read: false, readOn: '', hours: [h * M.sendLow, h * M.sendHigh], sheets, toCount,
+        basis: { files: d.length, bytes: size(d), pdf, zip: zips.length, dwg, zipBytes: size(zips) },
+        scope: j.scopeFind === 'all' ? 'all' : j.scope, check: j.reviewCheck === true ? 'out' : 'none', checkHours: null,
+        started, startWait: M.startWaitHours
+      };
+      if (checking) return Object.assign(out, { state: 'check' });
+      const HOUR = 3600000;
       const sent = Date.parse(j.sentOn) || Date.now();
-      return { place, of: list.length, quickest: cfg.queueHoursQuickest, hours, expected: new Date(sent + place * hours * 3600000).toISOString() };
+      const start = started ? Date.parse(started)
+        : Math.max(Date.now(), sent + (M.collectHours + sheets * M.readHoursPerSheet + M.startWaitHours) * HOUR);
+      const lo = start + out.hours[0] * HOUR;
+      const hi = start + out.hours[1] * HOUR;
+      out.state = !started ? 'collect' : j.status === 'questions' ? 'asking' : Date.now() > hi ? 'late' : 'counting';
+      if (out.state === 'late') return out;
+      return Object.assign(out, { from: new Date(lo).toISOString(), by: new Date(hi).toISOString(), total: [(lo - sent) / HOUR, (hi - sent) / HOUR] });
     }
 
     function version(j, v) {
@@ -451,7 +480,7 @@
       }
     }
     // The project as its page shows it, as the backend's getJob gives it.
-    const jobPage = (j) => Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === j.id).map(pubShare), queue: queueFor(j), people: peopleOn(j), access: 'own' });
+    const jobPage = (j) => Object.assign(pub(j), { shares: db.shares.filter((s) => s.job === j.id).map(pubShare), people: peopleOn(j), access: 'own' });
 
     return {
       mode: 'demo',
@@ -661,7 +690,7 @@
         const unit = meta.unit == null ? '' : String(meta.unit);
         if (unit && !(cfg.units || []).some((u) => u.id === unit)) throw fail('e_bad_request');
         // As the backend: the drawings come now or later, never both and never neither. A project with its drawings to
-        // follow waits outside the takeoff queue until they are added.
+        // follow waits for them, away from the takeoff PC, until they are added.
         if (files.some((x) => x.kind === 'drawing') === !!meta.drawingsLater) throw fail('e_bad_request');
         const later = [meta.drawingsLater ? 'drawings' : '', meta.docsLater ? 'documents' : ''].filter(Boolean);
         const job = {
@@ -771,7 +800,7 @@
 
       // As the backend's addFiles_ and addFilesDone_: anyone on the project adds drawings or documents, with a short
       // note. A file already on the project is not added again. The first drawings of a project sent without them
-      // put it in the takeoff queue; files added once a version is out ask for the next.
+      // send it to the takeoff PC; files added once a version is out ask for the next.
       async addFiles(id, files, note, onProgress, kind) {
         const j = find(id);
         if (finished(j)) throw fail('e_state');

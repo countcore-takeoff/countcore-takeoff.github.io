@@ -986,7 +986,9 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 .radios.ask { flex-direction: row; flex-wrap: wrap; gap: 8px 24px; }
 .radios.ask legend { width: 100%; color: var(--ink); font-size: 15px; }
 
-/* Place in the takeoff queue on the project page. */
+/* The estimate in the Expected by cell: the time, then each note on its own line. */
+.tb-eta-by { display: block; }
+.tb-eta-note { display: block; font-size: 13px; margin-top: 2px; }
 
 /* The confidentiality note someone outside the company agrees to before opening the files. */
 .agree { border: 1.5px solid var(--frame); border-radius: var(--radius-l); background: var(--page); padding: 14px 18px 16px; margin-top: 14px; max-width: 80ch; }
