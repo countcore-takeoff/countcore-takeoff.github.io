@@ -2760,13 +2760,13 @@
     return took ? el('span', { class: 'tb-took-line' }, took[0], ' ', el('span', { class: 'muted', text: took[1].textContent })) : null;
   }
 
-  // The backend's estimate of when the first version is ready (j.eta): made from the files sent, and again from the
-  // sheets to count once the takeoff PC has read the drawings. The time is rounded up to the next quarter hour, as in
+  // The backend's estimate of when the first version is ready (j.eta): made from the files sent, again from the
+  // sheets to count once the takeoff PC has read the drawings, and from the devices once its draft count is done. The time is rounded up to the next quarter hour, as in
   // the email. Every project is counted as soon as it is collected, so the estimate stands on its own.
   const etaTime = (iso) => fmtReadyTime(Math.ceil(Date.parse(iso) / 900000) * 900000);
   function etaBasis(e) {
     const b = e.basis || {};
-    const what = e.read ? L.count('sheets', e.toCount) : L.count('files', b.files || 0) + ' (' + (b.bytes < 1048576 ? t('eta_small') : fmtSize(b.bytes)) + ')';
+    const what = e.devices ? L.count('devices', e.devices) : e.read ? L.count('sheets', e.toCount) : L.count('files', b.files || 0) + ' (' + (b.bytes < 1048576 ? t('eta_small') : fmtSize(b.bytes)) + ')';
     return listJoin([what, e.scope === 'all' ? t('eta_all') : listJoin((e.scope || []).map(L.scope))]);
   }
   // The same estimate in one sentence, for the note shown on sending.

@@ -182,7 +182,7 @@
           'The counts are not guaranteed. {provider} gives no warranty that they are complete or correct.',
           'Counts follow the drawings as they were sent. Read the takeoff notes for the calls made where the drawings were unclear.',
           'Check the output against the drawings before pricing it or sending it to a client. {Company} stays responsible for every quotation and submittal.',
-          'The needed-by date sets the order of the queue and is a target date only.'
+          'The needed-by date is a target date only. Every project is counted as soon as the takeoff PC collects it, and the time the site gives is an estimate.'
         ] },
         { h: 'Questions, issues and versions', items: [
           'Answer questions on the project page so the answers stay with the project.',
@@ -974,7 +974,7 @@
           'الأعداد غير مضمونة، ولا تقدّم {provider} أي ضمان لاكتمالها أو صحتها.',
           'تتبع الكميات المخططات كما أُرسلت. اقرأ ملاحظات الحصر لمعرفة القرارات المتخذة حيث كانت المخططات غير واضحة.',
           'راجع الناتج مقابل المخططات قبل تسعيره أو إرساله إلى العميل، وتبقى {company} مسؤولة عن كل عرض سعر وكل تقديم.',
-          'يُستخدم التاريخ المطلوب لترتيب قائمة الانتظار، وهو تاريخ مستهدف فقط.'
+          'التاريخ المطلوب تاريخ مستهدف فقط. يُحصر كل مشروع حين يستلمه جهاز الحصر، والموعد الذي يعرضه الموقع تقدير.'
         ] },
         { h: 'الأسئلة والملاحظات والإصدارات', items: [
           'أجب عن الأسئلة في صفحة المشروع لتبقى الإجابات محفوظة معه.',
@@ -1602,7 +1602,8 @@
     lines: { en: ['1 BOQ line', '{n} BOQ lines'], ar: ['بند واحد في جدول الكميات', 'بندان في جدول الكميات', '{n} بنود في جدول الكميات', '{n} بنداً في جدول الكميات'] },
     pages: { en: ['1 page', '{n} pages'], ar: ['صفحة واحدة', 'صفحتان', '{n} صفحات', '{n} صفحة'] },
     sheets: { en: ['1 sheet to count', '{n} sheets to count'], ar: ['لوحة واحدة للحصر', 'لوحتان للحصر', '{n} لوحات للحصر', '{n} لوحة للحصر'] },
-    files: { en: ['1 drawing file', '{n} drawing files'], ar: ['ملف مخططات واحد', 'ملفا مخططات', '{n} ملفات مخططات', '{n} ملف مخططات'] }
+    files: { en: ['1 drawing file', '{n} drawing files'], ar: ['ملف مخططات واحد', 'ملفا مخططات', '{n} ملفات مخططات', '{n} ملف مخططات'] },
+    devices: { en: ['1 device in the draft count', '{n} devices in the draft count'], ar: ['جهاز واحد في العد الأولي', 'جهازان في العد الأولي', '{n} أجهزة في العد الأولي', '{n} جهازاً في العد الأولي'] }
   };
   function count(what, n) {
     const f = COUNTS[what][lang];
