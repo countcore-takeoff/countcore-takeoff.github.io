@@ -365,28 +365,54 @@
         }
       }
       const latest = (j) => j.versions[j.versions.length - 1];
-      const due = (j) => (finished(j) && new Date(j.deleteOn).getTime() <= t && !j.keepForTesting)
+      // A project confirmed since files go at confirmation stays listed without files.
+      const due = (j) => (finished(j) && !j.filesDeletedOn && new Date(j.deleteOn).getTime() <= t && !j.keepForTesting)
         || (j.status === 'ready' && j.releasedOn && latest(j) && latest(j).receivedOn
           && Date.parse(latest(j).receivedOn) + cfg.unconfirmedDeleteDays * DAY <= t);
       const gone = db.jobs.filter(due);
       for (const j of gone) {
         const confirmed = j.status === 'confirmed';
         const closed = j.status === 'closed';
-        const skipped = j.versions.filter((v) => v.checkSkipped).map((v) => 'V' + v.v);
-        db.records.unshift({
-          id: j.id, project: j.project, sentBy: j.sentBy, team: j.team, sentOn: j.sentOn, confirmedOn: confirmed ? j.confirmedOn : '',
-          deletedOn: now(), lastVersion: j.versions.length, reason: confirmed ? 'confirmed' : closed ? 'closed' : 'unconfirmed',
-          scope: j.scope, v1Lines: j._acc ? j._acc.v1 : 0, changed: j._acc ? j._acc.changed : 0,
-          summary: j.project + ', project ' + j.id + '.\nScope: ' + j.scope.join(', ') + '.\nLast version V' + j.versions.length + '.'
-            + (skipped.length ? '\nThe manual check was skipped for ' + skipped.join(', ') + '.' : '')
-            + (confirmed ? '' : closed ? '\nClosed by ' + (j.closedBy || 'the team') + ' on ' + j.closedOn + ', without a confirmed count.' + (j.closeNote ? ' Note: ' + j.closeNote : '')
-              : '\nNobody confirmed receipt, so the project was deleted ' + cfg.unconfirmedDeleteDays + ' days after the latest version was first opened.')
-        });
+        db.records.unshift(recordOf(j, now()));
         db.shares = db.shares.filter((s) => s.job !== j.id);
         db.log.push({ at: now(), email: '', action: 'files deleted', job: j.id, detail: confirmed ? 'confirmed' : closed ? 'closed' : 'not confirmed' });
       }
       if (gone.length) db.jobs = db.jobs.filter((j) => !gone.includes(j));
       if (gone.length || changed) commit();
+    }
+
+    // The line Records keeps for a project whose files are deleted.
+    function recordOf(j, at) {
+      const confirmed = j.status === 'confirmed';
+      const closed = j.status === 'closed';
+      const skipped = j.versions.filter((v) => v.checkSkipped).map((v) => 'V' + v.v);
+      return {
+        id: j.id, project: j.project, sentBy: j.sentBy, team: j.team, sentOn: j.sentOn, confirmedOn: confirmed ? j.confirmedOn : '',
+        deletedOn: at, lastVersion: j.versions.length, reason: confirmed ? 'confirmed' : closed ? 'closed' : 'unconfirmed',
+        scope: j.scope, v1Lines: j._acc ? j._acc.v1 : 0, changed: j._acc ? j._acc.changed : 0,
+        summary: j.project + ', project ' + j.id + '.\nScope: ' + j.scope.join(', ') + '.\nLast version V' + j.versions.length + '.'
+          + (skipped.length ? '\nThe manual check was skipped for ' + skipped.join(', ') + '.' : '')
+          + (confirmed ? (j.filesDeletedOn ? '\nFiles deleted when receipt was confirmed.' + (j.keepForTesting ? ' Drawings kept for testing.' : '') : '')
+            : closed ? '\nClosed by ' + (j.closedBy || 'the team') + ' on ' + j.closedOn + ', without a confirmed count.' + (j.closeNote ? ' Note: ' + j.closeNote : '')
+            : '\nNobody confirmed receipt, so the project was deleted ' + cfg.unconfirmedDeleteDays + ' days after the latest version was first opened.')
+      };
+    }
+    // As the backend at confirmation: every file of the project goes at once, the BOQ and the two lists too, and
+    // the record is written. The project stays listed without files, and its shares open nothing.
+    function deleteNow(j) {
+      const at = now();
+      j.filesDeletedOn = at;
+      j.deleteOn = '';
+      for (const f of j.files) if (!f.gone) f.gone = at;
+      if (!j.inputGone) j.inputGone = at;
+      for (const v of j.versions) {
+        for (const f of v.files) if (!f.gone) f.gone = at;
+        if (!v.filesGoneOn) v.filesGoneOn = at;
+      }
+      for (const q of j.questions) if (q.files) q.files = [];
+      delete j.symbolList; delete j.symbolMarks; delete j.queryList; delete j.queryAnswers;
+      db.records.unshift(recordOf(j, at));
+      db.log.push({ at, email: '', action: 'files deleted', job: j.id, detail: 'at confirmation' + (j.keepForTesting ? ', drawings kept for testing' : '') });
     }
 
     // Place in the takeoff queue and the latest time the project should be ready, as the backend works them out.
@@ -542,7 +568,7 @@
       async accuracy() {
         if (!user.reviewer) throw fail('e_reviewer');
         const items = db.records.filter((r) => r.reason === 'confirmed' && r.v1Lines > 0).map((r) => ({ scope: r.scope, lines: r.v1Lines, changed: r.changed }))
-          .concat(db.jobs.filter((j) => j.status === 'confirmed' && j._acc).map((j) => ({ scope: j.scope, lines: j._acc.v1, changed: j._acc.changed })));
+          .concat(db.jobs.filter((j) => j.status === 'confirmed' && j._acc && !j.filesDeletedOn).map((j) => ({ scope: j.scope, lines: j._acc.v1, changed: j._acc.changed })));
         const by = {};
         const all = { projects: 0, lines: 0, changed: 0 };
         for (const it of items) {
@@ -828,8 +854,8 @@
         j.confirmedOn = now();
         j.confirmDate = dateGiven(date);
         j.confirmedBy = user.email;
-        j.deleteOn = new Date(Date.now() + cfg.deleteAfterDays * DAY).toISOString();
         act(j, { kind: 'confirmed', by: user.email, date: j.confirmDate });
+        deleteNow(j);
         commit();
         return this.getJob(id);
       },
@@ -1011,6 +1037,7 @@
       async setKeepForTesting(id, keep) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
+        if (j.filesDeletedOn) throw fail('e_state');
         j.keepForTesting = !!keep;
         act(j, { kind: keep ? 'keep' : 'unkeep', by: user.email });
         commit();
@@ -1019,6 +1046,7 @@
 
       async createShare(body) {
         const j = find(body.id);
+        if (j.filesDeletedOn) throw fail('e_state');
         const email = String(body.email || '').trim().toLowerCase();
         if (!isEmail(email)) throw fail('e_bad_request');
         if (companyEmail(email)) throw fail('e_use_team');
@@ -1055,6 +1083,7 @@
 
       async viewVersion(id, v) {
         const j = find(id);
+        if (j.filesDeletedOn) throw fail('e_gone');
         const ver = version(j, v);
         // Like the backend, the access log gets one row for each person's view of a version.
         if (!db.log.some((x) => x.email === user.email && x.action === 'view' && x.job === j.id && x.detail === 'V' + ver.v)) logIt('view', j.id, 'V' + ver.v);
@@ -1071,6 +1100,7 @@
 
       async readBlob(where, onProgress) {
         const j = find(where.id);
+        if (j.filesDeletedOn) throw fail('e_gone');
         let size = 0;
         let name = where.name;
         if (where.part === 'ask') {
@@ -1132,7 +1162,7 @@
     function pick(shareId, any) {
       const s = active().find((x) => x.id === shareId);
       const j = s && db.jobs.find((x) => x.id === s.job);
-      if (!s || !j) throw fail('e_not_found');
+      if (!s || !j || j.filesDeletedOn) throw fail('e_not_found');
       // Nothing opens until the person has agreed to keep the files confidential.
       if (!any && !s.accepted) throw fail('e_accept_first');
       return { s, j };
@@ -1145,7 +1175,7 @@
       async listShared() {
         return wait(active().map((s) => {
           const j = db.jobs.find((x) => x.id === s.job);
-          if (!j) return null;
+          if (!j || j.filesDeletedOn) return null;
           const v = shareV(s, j);
           const ver = v ? j.versions.find((x) => x.v === v) : null;
           return {

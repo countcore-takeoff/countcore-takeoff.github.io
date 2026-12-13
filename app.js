@@ -521,7 +521,8 @@
       const by = unconfirmedDeleteOn(j);
       return by ? t('st_ready_by', { n: j.versions.length, date: fmtShort(by) }) : t('st_ready', { n: j.versions.length });
     }
-    if (j.status === 'confirmed') return t('st_confirmed', { date: fmtShort(j.deleteOn) });
+    // Confirmed since files go at confirmation: they are gone already. Older confirmations keep their date.
+    if (j.status === 'confirmed') return j.filesDeletedOn ? t('st_confirmed_gone') : t('st_confirmed', { date: fmtShort(j.deleteOn) });
     if (j.status === 'closed') return t('st_closed', { date: fmtShort(j.deleteOn) });
     return t('st_' + j.status);
   }
@@ -2688,6 +2689,8 @@
   // line how many are left; the others, all answered or marked, go under More as they were.
   function askBlocks(j, redraw, parts) {
     const shut = isFinished(j);
+    // The legend list and the questions on the count were deleted with the project's files.
+    const gone = !!j.filesDeletedOn;
     const sm = j.symbols;
     const on = {
       q: !shut && j.questions.some((q) => !q.answer),
@@ -2696,8 +2699,8 @@
     };
     const list = [
       [questionsBlock(j, redraw), on.q],
-      [legendBlock(j, parts && parts.symbols, on.lg), on.lg],
-      [queriesBlock(j, parts && parts.queries, on.qc), on.qc]
+      [gone ? null : legendBlock(j, parts && parts.symbols, on.lg), on.lg],
+      [gone ? null : queriesBlock(j, parts && parts.queries, on.qc), on.qc]
     ].filter(([node]) => node);
     return { open: list.filter(([, on]) => on).map(([node]) => node), rest: list.filter(([, on]) => !on).map(([node]) => node) };
   }
@@ -2725,13 +2728,14 @@
     if (!files.length) return null;
     // A file added after sending says when and by whom.
     const added = (f) => (f.added ? el('span', { class: 'muted f-added', text: t('tb_added', { date: fmtDate(f.added), by: shortName(f.by || '') }) }) : null);
-    // Once the takeoff PC has the files they leave the site's storage. The names stay for the record.
-    if (j.inputGone) {
+    // Once the takeoff PC has the files they leave the site's storage. The names stay for the record. Confirming
+    // receipt deletes them everywhere, the PC's copy too.
+    if (j.inputGone || j.filesDeletedOn) {
       return el('div', null,
         el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
           el('bdi', { text: f.name }),
           el('span', { class: 'f-size', dir: 'ltr', text: fmtSize(f.size) }), added(f)))),
-        withNote ? el('p', { class: 'muted files-gone', text: t('files_on_pc', { date: fmtTime(j.inputGone) }) }) : null);
+        withNote ? el('p', { class: 'muted files-gone', text: j.filesDeletedOn ? t('files_deleted', { date: fmtTime(j.filesDeletedOn) }) : t('files_on_pc', { date: fmtTime(j.inputGone) }) }) : null);
     }
     // Files added after the takeoff PC collected the others: those it has are marked one by one.
     return el('ul', { class: 'tb-files' }, files.map((f) => el('li', null,
@@ -2871,7 +2875,10 @@
     const passed = (s) => (unreached[s] ? 'tr_not_reached'
       : s === 'tr_manual' && skippedLast ? 'tr_skipped'
       : s in happened && !happened[s] ? (s === 'tr_manual' ? 'tr_not_asked' : 'tr_none') : '');
+    // Confirming receipt deletes the files at once: that step is done as soon as the project is confirmed.
+    const doneWith = (s) => s === 'tr_deleted' && !!j.filesDeletedOn;
     const sub = (s, i) => {
+      if (i > at && doneWith(s)) return el('span', { class: 'track-sub', text: t('tr_at_confirm') });
       if (i === at) {
         if (j.status === 'questions') return el('span', { class: 'track-flag', text: t('tr_flag') });
         if (j.status === 'awaiting') return el('span', { class: 'track-flag', text: t('tr_flag_awaiting') });
@@ -2883,13 +2890,14 @@
       return s === 'tr_manual' && j.reviewCheck !== false ? null : el('span', { class: 'track-sub', text: t(s === 'tr_manual' ? 'tr_if_asked' : 'tr_if_needed') });
     };
     return el('ol', { class: 'track', 'aria-label': t('tr_label') }, steps.map((s, i) => el('li', {
-      class: i < at ? (passed(s) ? 'past missed' : 'past') : i === at ? 'now' : null, 'aria-current': i === at ? 'step' : null
+      class: i < at ? (passed(s) ? 'past missed' : 'past') : i === at ? 'now' : doneWith(s) ? 'past' : null, 'aria-current': i === at ? 'step' : null
     }, el('span', { text: t(s) }), sub(s, i))));
   }
 
   // How long a version's files stay on the site. The person who started the project can switch between 24 and
   // 72 hours while the files are still there.
   function keptLine(j, v, redraw) {
+    if (j.filesDeletedOn) return el('p', { class: 'hint v-kept', text: t('v_files_deleted', { date: fmtTime(j.filesDeletedOn) }) });
     if (v.filesGoneOn) return el('p', { class: 'hint v-kept', text: t('v_files_gone', { date: fmtDate(v.filesGoneOn) }) });
     // The latest version of a closed project stays until the project is deleted.
     if (j.status === 'closed' && v.v === j.versions.length && j.deleteOn) return el('p', { class: 'hint v-kept', text: t('v_files_until', { date: fmtDate(j.deleteOn) }) });
@@ -2934,7 +2942,7 @@
               unreleased(v) ? null : keptLine(j, v, redraw)),
             el('td', { 'data-label': t('v_note') }, v.note ? el('bdi', { text: v.note }) : ''),
             el('td', { class: 'v-actions' },
-              el('a', { class: 'btn btn-small', href: '#/job/' + j.id + '/v/' + v.v + (unreleased(v) ? '/check' : ''), text: unreleased(v) ? t('rv_view', { n: v.v }) : t('v_view') }),
+              j.filesDeletedOn ? null : el('a', { class: 'btn btn-small', href: '#/job/' + j.id + '/v/' + v.v + (unreleased(v) ? '/check' : ''), text: unreleased(v) ? t('rv_view', { n: v.v }) : t('v_view') }),
               left(v).length > 1 ? allButton(left(v), fetchFor(v), 'btn btn-quiet btn-small', j.project + ' V' + v.v) : null)))))
       : el('p', { class: 'empty', text: j.status === 'checking' ? t('v_checking') : t('v_none') });
     return el('section', { class: 'block', 'aria-labelledby': 'v-h' },
@@ -3009,9 +3017,15 @@
     } });
     const by = unconfirmedDeleteOn(j);
     const left = by ? daysUntil(by) : 0;
+    // Confirming deletes every file at once, so the files of the version still on the site are offered here first.
+    // A link-styled button: the block's one button is the one that confirms.
+    const last = j.versions[n - 1];
+    const still = last ? last.files.filter((f) => !f.gone) : [];
+    const fetchFor = (f) => fetcher(j.id + '|' + n + '|file|' + f.name, (p, s) => api.readBlob({ id: j.id, v: n, part: 'file', name: f.name }, p, s));
     return el('section', { class: 'block block-receipt', 'aria-labelledby': 'r-h' },
       el('h2', { id: 'r-h', text: t('r_title') }),
       el('p', null, tn('r_body', { n, days })),
+      still.length ? el('p', { class: 'r-dl' }, t('r_dl', { n }), ' ', allButton(still, fetchFor, 'link', j.project + ' V' + n)) : null,
       by ? el('p', { class: left <= 7 ? 'clock clock-near' : 'clock' },
         tn(left <= 0 ? 'r_clock_today' : 'r_clock', { date: fmtDate(by), days: L.days(cfg.unconfirmedDeleteDays), n, left: L.days(left) }))
         : el('p', { class: 'hint', text: t('r_clock_wait', { n, days: L.days(cfg.unconfirmedDeleteDays) }) }),
@@ -3121,6 +3135,12 @@
   const CLOSE_NOTE_MAX = 1000;
 
   function deletionNote(j) {
+    if (j.filesDeletedOn) {
+      return el('section', { class: 'block block-receipt', 'aria-labelledby': 'd-h' },
+        el('h2', { id: 'd-h', text: t('d_title') }),
+        el('p', null, t('d_gone', { a: j.confirmDate ? fmtDay(j.confirmDate) : fmtDate(j.confirmedOn), b: fmtTime(j.filesDeletedOn) })),
+        j.keepForTesting ? el('p', { class: 'hint', text: t('d_kept') }) : null);
+    }
     const left = daysUntil(j.deleteOn);
     const when = left <= 0 ? t('d_today') : left === 1 ? t('d_tomorrow') : t('d_in', { days: L.days(left) });
     return el('section', { class: 'block block-receipt', 'aria-labelledby': 'd-h' },
@@ -3829,7 +3849,8 @@
   }
 
   function reviewerBlock(j, redraw, inCheck) {
-    if (!user.reviewer) return null;
+    // Keeping for testing is decided before confirming: once the files are deleted there is nothing left to keep.
+    if (!user.reviewer || j.filesDeletedOn) return null;
     const msg = el('div');
     const keep = el('input', { type: 'checkbox', id: 'keep', onchange: async () => {
       try { redraw(await api.setKeepForTesting(j.id, keep.checked)); } catch (err) { keep.checked = !keep.checked; msg.replaceChildren(errorBox(err)); }

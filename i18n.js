@@ -61,7 +61,7 @@
         ['Count', 'The drawings are counted and the app checks its own work. The legend it reads comes to the project page early, for you to confirm or correct each symbol while the counting goes on. If a sheet leaves something open, such as a symbol missing from the legend, the question comes to the project page.'],
         ['Check', 'Tick the manual check when you start the project and a reviewer checks each version before the team sees it. Without it, each version comes to the team as soon as it is ready. The manual check is not counted in the time the app takes.'],
         ['Use', 'Read the BOQ and the completed drawings on the site, in the check view if you like, or download them as one zip to check on your own computer. They stay for 24 hours after the version is first opened, or 72 if you choose. Issues come back fixed in the next version.'],
-        ['Confirm', 'Once the output is right, confirm receipt. The project and its BOQ are deleted {days} later, or {days30} after the latest version is first opened if nobody confirms. The project name and the takeoff summary stay on record.']
+        ['Confirm', 'Once the output is right, confirm receipt. The project\'s files and its BOQ are deleted when you confirm, or {days30} after the latest version is first opened if nobody confirms. The project name and the takeoff summary stay on record.']
       ],
       h_sys_title: 'Systems covered', h_sys_note: 'Tick one or more when you start a project.',
       h_acc_title: 'How far to trust the counts',
@@ -72,7 +72,7 @@
       h_next_body2: 'That is why a new project already asks for the cable run, patch panel size, recording time, display size and preferred products.',
       h_files_title: 'Your files',
       h_files_body: 'Files sent to the site pass through {provider}\'s Google account and are kept on the computer that runs the counts. Drawings leave the site once that computer has a checked copy, and no file is ever shared by link. Only the person who started the project, the collaborators they add, the {provider} takeoff team and anyone they share a part with can open them, and the site checks who is asking on every download. Every view and download is recorded on the project page.',
-      h_files_body2: 'Each version\'s files stay on the site for 24 hours after you or a collaborator first open it, or 72 hours if the person who started the project chooses, and the BOQ stays. The project, its BOQ and any files still kept are deleted {days} after receipt is confirmed, or {days30} after the latest version is first opened if nobody confirms.',
+      h_files_body2: 'Each version\'s files stay on the site for 24 hours after you or a collaborator first open it, or 72 hours if the person who started the project chooses, and the BOQ stays. The BOQ and any files still kept are deleted when receipt is confirmed, from the site and from the takeoff PC. If nobody confirms, the project and its BOQ are deleted {days30} after the latest version is first opened.',
       h_terms_link: 'Read the terms and rules',
       h_guide_link: 'Read how to use the site',
 
@@ -146,7 +146,7 @@
         'Send only company project files that you are allowed to share inside the company.',
         'Share a part of a project outside the company only with people working on it, and end the share when they are done.',
         'Answer questions and report issues on the project page, so they stay on record.',
-        'A version\'s files leave the site 24 hours after it is first opened, or 72 hours if the sender chooses. The project and its BOQ are deleted {days} after you confirm receipt, or {days30} after the latest version is first opened if nobody confirms. Download what you need first.',
+        'A version\'s files leave the site 24 hours after it is first opened, or 72 hours if the sender chooses. The project\'s files and its BOQ are deleted when you confirm receipt, or {days30} after the latest version is first opened if nobody confirms. Download what you need first.',
         'Use your own account and do not share it.'
       ],
       pf_accept: 'I have read and accept the {terms}.', pf_terms_link: 'terms and rules',
@@ -202,11 +202,11 @@
           'The drawings and documents sent with a project leave the site once the computer that runs the counts has a checked copy. After that they cannot be downloaded from the project page or included in a share.',
           'A project can be opened only by the person who started it, the collaborators they add, the {provider} takeoff team, the managers of the department of the person who started it and the directors of the company. Managers and directors reach projects this way only once an approver has approved their position. People outside the company see only what was shared with them.',
           'Every view and download, by anyone, is recorded and shown on the project page.',
-          'The files of each released version stay on the site for 24 hours after the sender or a collaborator first opens the version or downloads one of its files, then leave it. The sender can choose 72 hours instead, when starting the project or on the project page. The BOQ workbook, the BOQ table and the project\'s details stay until the project is deleted.',
-          'When you confirm receipt, the project and every file still kept for it, on the site and on the computer that runs the counts, are deleted {days} later.',
+          'The files of each released version stay on the site for 24 hours after the sender or a collaborator first opens the version or downloads one of its files, then leave it. The sender can choose 72 hours instead, when starting the project or on the project page. The BOQ workbook and the BOQ table stay until receipt is confirmed or the project is deleted. The project\'s details stay until the project is deleted.',
+          'When you confirm receipt, every file still kept for the project, its BOQ among them, is deleted at once, on the site and on the computer that runs the counts. The project page stays, without files.',
           'If nobody confirms receipt, the project and its BOQ are deleted {days30} after the sender or a collaborator first opens the latest version. Nothing is deleted before someone opens it, and the team gets a reminder 2 days after the release and then every 7 days. Reporting an issue pauses the clock until the next version is released. The project page shows the date, and the team gets an email 7 days and 1 day before.',
           'After deletion the record keeps the project number, the project name, who sent it, the dates, the takeoff summary and the count of BOQ lines that changed between versions.',
-          'A reviewer can mark a project to keep its drawings for testing the counting. The project page shows when this is done, and kept drawings are used only by {provider} for that purpose.'
+          'A reviewer can mark a project, before receipt is confirmed, to keep its drawings for testing the counting. The project page shows when this is done, and kept drawings are used only by {provider} for that purpose.'
         ] },
         { h: 'Your details and privacy', items: [
           'The site gets your email from your sign-in, and your name too when you sign in with Microsoft. At first sign-in you confirm your name and add your position and department, and if you choose, a mobile number and office. An approver at the company checks your position before it counts.',
@@ -252,7 +252,7 @@
           'If something is wrong, report an issue on the project page and attach a marked-up drawing. The deletion clock stops, and the fix comes back as the next version.'
         ] },
         { h: 'Confirm and close', items: [
-          'When the output is right, press Received, all good. The project, its BOQ and any files still on the site are deleted {days} later, so download what you need first.',
+          'When the output is right, press Received, all good. Every file of the project, its BOQ among them, is deleted at once, from the site and from the takeoff PC, so download what you need first.',
           'If nobody confirms, the project and its BOQ are deleted {days30} after the latest version is first opened. Reminders go out 7 days and 1 day before.',
           'The project name, the dates and the takeoff summary stay under Records.'
         ] },
@@ -387,10 +387,10 @@
       sent_say: 'Sent for takeoff',
 
       st_received: 'Received', st_counting: 'Counting', st_questions: 'Questions for you', st_checking: 'Manual check',
-      st_ready: 'V{n} ready', st_ready_by: 'V{n} ready, confirm by {date}', st_confirmed: 'Confirmed, files go {date}',
+      st_ready: 'V{n} ready', st_ready_by: 'V{n} ready, confirm by {date}', st_confirmed: 'Confirmed, files go {date}', st_confirmed_gone: 'Confirmed, files deleted',
       st_closed: 'Closed, files go {date}',
       st_awaiting: 'Waiting for drawings',
-      tr_received: 'Received', tr_counting: 'Counting', tr_ready: 'Ready', tr_confirmed: 'Confirmed', tr_deleted: 'Files deleted',
+      tr_received: 'Received', tr_counting: 'Counting', tr_ready: 'Ready', tr_confirmed: 'Confirmed', tr_deleted: 'Files deleted', tr_at_confirm: 'At confirmation',
       tr_closed: 'Closed', tr_skipped: 'skipped', tr_not_reached: 'not reached',
       tr_appcheck: 'App check', tr_manual: 'Manual check', tr_changes: 'Changes',
       tr_flag_next: 'V{n} being made', tr_flag_ready: 'report an issue, or confirm',
@@ -407,7 +407,7 @@
       tb_label: 'Project details', tb_no: 'Project no.', tb_client: 'Client or consultant', tb_sent_by: 'Started by',
       tb_date: 'Project date', tb_recorded: 'Sent', tb_due: 'Needed by', tb_expected: 'Expected by', tb_scope: 'Scope', tb_team: 'Collaborators',
       tb_specs: 'Client specs', tb_products: 'Preferred products', tb_notes: 'Notes',
-      tb_files: 'Drawings sent', tb_docs: 'Documents sent', files_on_pc: 'The takeoff PC collected these on {date}. They are no longer kept on the site.', tb_status: 'Status', none: 'None', company_defaults: 'Company defaults',
+      tb_files: 'Drawings sent', tb_docs: 'Documents sent', files_on_pc: 'The takeoff PC collected these on {date}. They are no longer kept on the site.', files_deleted: 'Deleted from the site and from the takeoff PC when the version was confirmed, on {date}.', tb_status: 'Status', none: 'None', company_defaults: 'Company defaults',
       tb_unit: 'Team', tb_added: 'added {date} by {by}',
       f_on_pc: 'with the takeoff PC, no longer on the site',
       decide_rfp: 'Decided from the RFP and specs',
@@ -435,6 +435,7 @@
       v_files_wait: 'The files stay until you or a collaborator open this version, then for {hours} hours.',
       v_files_until: 'The files stay until {date}.',
       v_files_gone: 'The files were removed on {date}. The BOQ is kept.',
+      v_files_deleted: 'The files and the BOQ were deleted when the version was confirmed, on {date}.',
       v_keep_72: 'Keep them 72 hours instead', v_keep_24: 'Keep them 24 hours instead',
       v_keep_now: 'V{n} was first opened more than 24 hours ago, so its files will be deleted within the hour. Keep them 24 hours anyway?',
       v_keep_say: 'The files of V{n} now stay {hours} hours after it is first opened',
@@ -457,15 +458,18 @@
       date_given: 'date given {date}',
 
       r_title: 'Confirm receipt',
-      r_body: 'When you have checked V{n} and it is right, confirm it here. {days} later the project, its BOQ and any files still on the site are deleted for good. Only the project name and the takeoff summary are kept.',
+      r_body: 'When you have checked V{n} and it is right, confirm it here. Confirming deletes every file of the project at once, the BOQ among them, from the site and from the takeoff PC. Only the project name and the takeoff summary are kept.',
+      r_dl: 'Download the files of V{n} before you confirm:',
       r_btn: 'Received, all good',
-      r_confirm: 'Confirm that V{n} is received and correct?\n\nThe project, its BOQ and any files still on the site will be deleted for good in {days}. Download what you need first.',
+      r_confirm: 'Confirm that V{n} is received and correct?\n\nConfirming deletes every file of the project now, the BOQ among them, from the site and from the takeoff PC. This cannot be undone. Download what you need first.',
       r_say: 'Confirmed',
       r_clock: 'If nobody confirms, the project and its BOQ are deleted on {date}, {days} after V{n} was first opened ({left} left). Reporting an issue stops the clock until the next version.',
       d_title: 'Confirmed',
       d_body: 'Confirmed on {a}. The project, its BOQ and any files still on the site are deleted on {b}, {when}. Download anything you still need before then.',
       d_tomorrow: 'tomorrow', d_in: 'in {days}', d_today: 'today',
       d_keep: 'A reviewer marked this project to keep for testing, so its drawings stay after that date.',
+      d_gone: 'Confirmed on {a}. Files deleted when the version was confirmed, {b}. That covers every file of the project, the BOQ among them, on the site and on the takeoff PC. This page stays without files, and the project name and the takeoff summary stay under Records.',
+      d_kept: 'A reviewer marked this project to keep for testing, so its drawings were kept for that use.',
       cl_title: 'Closed',
       cl_body: 'Closed by {by} on {a}. No more versions are made. The project, its BOQ and any files still on the site are deleted on {b}, {when}. Download anything you still need before then.',
       cl_note: 'Note: {note}',
@@ -703,7 +707,7 @@
       check_title: 'To check', check_hint: 'Versions of projects that asked for a manual check wait here until a reviewer releases them to the team.',
       check_none: 'Nothing waiting for a check.',
       rec_title: 'Records',
-      rec_hint: 'Projects whose files have been deleted, after confirmation, because nobody confirmed, or after the project was closed. Only the project name, the dates and the takeoff summary are kept.',
+      rec_hint: 'Projects whose files have been deleted, at confirmation, because nobody confirmed, or after the project was closed. Only the project name, the dates and the takeoff summary are kept.',
       rec_read: 'Read', rec_none: 'No records yet.', rec_unconfirmed: 'Not confirmed', rec_closed: 'Closed',
       acc_h: 'Accuracy record',
       acc_intro: 'For each confirmed project with a BOQ preview, the lines of V1 compared with the version that was confirmed. A line counts as changed if its quantity changed, or it was added or removed. A project with several systems counts toward each of them.',
@@ -844,7 +848,7 @@
         ['الحصر', 'تُحصر المخططات ثم يفحص التطبيق عمله. وتصل الرموز التي قرأها من مفتاح الرموز إلى صفحة المشروع مبكراً لتؤكد كل رمز أو تصححه أثناء الحصر. وإن بقي في إحدى اللوحات أمر غير واضح، كرمز غير موجود في مفتاح الرموز، يصل السؤال إلى صفحة المشروع.'],
         ['المراجعة', 'حدّد المراجعة اليدوية عند بدء المشروع ليراجع أحد المراجعين كل إصدار قبل أن يراه الفريق. ودونها يصل كل إصدار إلى الفريق حال جاهزيته. ولا يُحسب وقت المراجعة اليدوية ضمن الوقت الذي يستغرقه التطبيق.'],
         ['الاستخدام', 'اقرأ جدول الكميات والمخططات بعد الحصر في الموقع، في عرض المراجعة إن شئت، أو نزّلها في ملف مضغوط واحد لتراجعها على جهازك. تبقى 24 ساعة بعد أول فتح للإصدار، أو 72 ساعة إن اخترت ذلك. وتعود الملاحظات مصححة في الإصدار التالي.'],
-        ['التأكيد', 'عندما يصبح الناتج سليماً أكّد الاستلام. يُحذف المشروع وجدول كمياته بعد {days}، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد. ويبقى اسم المشروع وملخص الحصر في السجلات.']
+        ['التأكيد', 'عندما يصبح الناتج سليماً أكّد الاستلام. تُحذف ملفات المشروع وجدول كمياته عند التأكيد، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد. ويبقى اسم المشروع وملخص الحصر في السجلات.']
       ],
       h_sys_title: 'الأنظمة المشمولة', h_sys_note: 'اختر نظاماً أو أكثر عند بدء المشروع.',
       h_acc_title: 'إلى أي حد يُعتمد على الأعداد',
@@ -855,7 +859,7 @@
       h_next_body2: 'ولهذا يطلب المشروع الجديد من الآن متوسط طول الكابل وسعة لوحة التوصيل ومدة التسجيل ومقاس الشاشة والمنتجات المفضلة.',
       h_files_title: 'ملفاتك',
       h_files_body: 'تمرّ الملفات المرسلة إلى الموقع عبر حساب Google الخاص بشركة {provider}، وتُحفظ على الجهاز الذي يجري الحصر. وتغادر المخططات الموقع حين يحصل ذلك الجهاز على نسخة تم التحقق منها، ولا يُشارك أي ملف عبر رابط. ولا يفتحها إلا من بدأ المشروع والمشاركون الذين يضيفهم وفريق الحصر في {provider} ومن يشاركه جزءاً منه، ويتحقق الموقع ممن يطلب الملف في كل تنزيل. ويُسجَّل كل عرض وتنزيل في صفحة المشروع.',
-      h_files_body2: 'تبقى ملفات كل إصدار على الموقع 24 ساعة بعد أن تفتحه أول مرة أنت أو أحد المشاركين، أو 72 ساعة إن اختار ذلك من بدأ المشروع، ويبقى جدول الكميات. ويُحذف المشروع وجدول كمياته وما بقي من ملفاته بعد {days} من تأكيد الاستلام، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد.',
+      h_files_body2: 'تبقى ملفات كل إصدار على الموقع 24 ساعة بعد أن تفتحه أول مرة أنت أو أحد المشاركين، أو 72 ساعة إن اختار ذلك من بدأ المشروع، ويبقى جدول الكميات. ويُحذف جدول الكميات وما بقي من ملفات المشروع عند تأكيد الاستلام، من الموقع ومن جهاز الحصر. وإن لم يؤكد أحد يُحذف المشروع وجدول كمياته بعد {days30} من أول فتح لآخر إصدار.',
       h_terms_link: 'اقرأ الشروط والقواعد',
       h_guide_link: 'اقرأ طريقة استخدام الموقع',
 
@@ -927,7 +931,7 @@
         'لا ترسل إلا ملفات مشاريع الشركة التي يحق لك مشاركتها داخل الشركة.',
         'لا تشارك جزءاً من مشروع خارج الشركة إلا مع من يعمل عليه، وأنهِ المشاركة عند انتهاء عمله.',
         'أجب عن الأسئلة وأبلغ عن الملاحظات في صفحة المشروع لتبقى موثقة.',
-        'تغادر ملفات الإصدار الموقع بعد 24 ساعة من أول فتح له، أو بعد 72 ساعة إن اختار ذلك المرسِل. ويُحذف المشروع وجدول كمياته بعد {days} من تأكيد الاستلام، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد. نزّل ما تحتاجه قبل ذلك.',
+        'تغادر ملفات الإصدار الموقع بعد 24 ساعة من أول فتح له، أو بعد 72 ساعة إن اختار ذلك المرسِل. وتُحذف ملفات المشروع وجدول كمياته عند تأكيد الاستلام، أو بعد {days30} من أول فتح لآخر إصدار إن لم يؤكد أحد. نزّل ما تحتاجه قبل ذلك.',
         'استخدم حسابك الخاص ولا تشاركه مع أحد.'
       ],
       pf_accept: 'قرأت {terms} وأوافق عليها.', pf_terms_link: 'الشروط والقواعد',
@@ -982,11 +986,11 @@
           'تغادر المخططات والمستندات المرسلة مع المشروع الموقع حين يحصل الجهاز الذي يجري الحصر على نسخة تم التحقق منها. وبعد ذلك لا يمكن تنزيلها من صفحة المشروع ولا إدراجها في مشاركة.',
           'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر في {provider} ومديرو قسم من بدأه والمديرون التنفيذيون في الشركة. ولا يصل المديرون والمديرون التنفيذيون إلى المشاريع بهذه الطريقة إلا بعد اعتماد مناصبهم. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
           'يُسجَّل كل عرض وتنزيل، أياً كان صاحبه، ويظهر في صفحة المشروع.',
-          'تبقى ملفات كل إصدار معتمد على الموقع 24 ساعة بعد أن يفتحه المرسِل أو أحد المشاركين أول مرة أو ينزّل أحد ملفاته، ثم تغادره. ويمكن للمرسِل اختيار 72 ساعة بدلاً من ذلك عند بدء المشروع أو في صفحة المشروع. ويبقى ملف جدول الكميات وجدوله وتفاصيل المشروع حتى يُحذف المشروع.',
-          'عند تأكيد الاستلام يُحذف المشروع وكل ملف ما زال محفوظاً له، على الموقع وعلى الجهاز الذي يجري الحصر، بعد {days}.',
+          'تبقى ملفات كل إصدار معتمد على الموقع 24 ساعة بعد أن يفتحه المرسِل أو أحد المشاركين أول مرة أو ينزّل أحد ملفاته، ثم تغادره. ويمكن للمرسِل اختيار 72 ساعة بدلاً من ذلك عند بدء المشروع أو في صفحة المشروع. ويبقى ملف جدول الكميات وجدوله حتى تأكيد الاستلام أو حذف المشروع، وتبقى تفاصيل المشروع حتى يُحذف المشروع.',
+          'عند تأكيد الاستلام يُحذف فوراً كل ملف ما زال محفوظاً للمشروع، ومنه جدول الكميات، على الموقع وعلى الجهاز الذي يجري الحصر. وتبقى صفحة المشروع دون ملفات.',
           'إن لم يؤكد أحد الاستلام يُحذف المشروع وجدول كمياته بعد {days30} من أول فتح لآخر إصدار من المرسِل أو أحد المشاركين. ولا يُحذف شيء قبل أن يفتحه أحدهم، ويصل الفريق تذكير بعد يومين من الاعتماد ثم كل سبعة أيام. والإبلاغ عن ملاحظة يوقف العدّ حتى اعتماد الإصدار التالي. وتُظهر صفحة المشروع التاريخ، ويصل الفريق بريد إلكتروني قبل الحذف بسبعة أيام وبيوم واحد.',
           'بعد الحذف يحتفظ السجل برقم المشروع واسمه والمرسِل والتواريخ وملخص الحصر وعدد بنود جدول الكميات التي تغيّرت بين الإصدارات.',
-          'يمكن للمراجع تحديد مشروع للاحتفاظ بمخططاته لاختبار الحصر. وتُظهر صفحة المشروع ذلك عند حدوثه، ولا تُستخدم المخططات المحتفظ بها إلا لدى {provider} ولهذا الغرض فقط.'
+          'يمكن للمراجع، قبل تأكيد الاستلام، تحديد مشروع للاحتفاظ بمخططاته لاختبار الحصر. وتُظهر صفحة المشروع ذلك عند حدوثه، ولا تُستخدم المخططات المحتفظ بها إلا لدى {provider} ولهذا الغرض فقط.'
         ] },
         { h: 'بياناتك وخصوصيتك', items: [
           'يحصل الموقع على بريدك الإلكتروني من تسجيل دخولك، وعلى اسمك أيضاً حين تسجّل الدخول عبر Microsoft. وفي أول تسجيل دخول تؤكد اسمك وتضيف منصبك وقسمك، ورقم جوالك ومكتبك إن رغبت. ويراجع أحد المعتمِدين في الشركة منصبك قبل أن يُحتسب.',
@@ -1031,7 +1035,7 @@
           'إن وجدت خطأ فأبلغ عنه في صفحة المشروع وأرفق مخططاً عليه ملاحظاتك. يتوقف عدّ الحذف، ويعود التصحيح في الإصدار التالي.'
         ] },
         { h: 'التأكيد والإغلاق', items: [
-          'عندما يصبح الناتج سليماً اضغط «تم الاستلام، كل شيء سليم». يُحذف المشروع وجدول كمياته وما بقي من ملفاته بعد {days}، فنزّل ما تحتاجه أولاً.',
+          'عندما يصبح الناتج سليماً اضغط «تم الاستلام، كل شيء سليم». تُحذف فوراً كل ملفات المشروع، ومنها جدول الكميات، من الموقع ومن جهاز الحصر، فنزّل ما تحتاجه أولاً.',
           'إن لم يؤكد أحد يُحذف المشروع وجدول كمياته بعد {days30} من أول فتح لآخر إصدار، ويصل تذكير قبل ذلك بسبعة أيام وبيوم واحد.',
           'يبقى اسم المشروع والتواريخ وملخص الحصر في السجلات.'
         ] },
@@ -1164,10 +1168,10 @@
       sent_say: 'أُرسل للحصر',
 
       st_received: 'مستلم', st_counting: 'قيد الحصر', st_questions: 'أسئلة بانتظارك', st_checking: 'مراجعة يدوية',
-      st_ready: 'V{n} جاهز', st_ready_by: 'V{n} جاهز، أكّد قبل {date}', st_confirmed: 'مؤكَّد، تُحذف الملفات {date}',
+      st_ready: 'V{n} جاهز', st_ready_by: 'V{n} جاهز، أكّد قبل {date}', st_confirmed: 'مؤكَّد، تُحذف الملفات {date}', st_confirmed_gone: 'مؤكَّد، حُذفت الملفات',
       st_closed: 'مغلق، تُحذف الملفات {date}',
       st_awaiting: 'بانتظار المخططات',
-      tr_received: 'الاستلام', tr_counting: 'الحصر', tr_ready: 'الجاهزية', tr_confirmed: 'التأكيد', tr_deleted: 'حذف الملفات',
+      tr_received: 'الاستلام', tr_counting: 'الحصر', tr_ready: 'الجاهزية', tr_confirmed: 'التأكيد', tr_deleted: 'حذف الملفات', tr_at_confirm: 'عند التأكيد',
       tr_closed: 'الإغلاق', tr_skipped: 'تُخطّيت', tr_not_reached: 'لم يصلها المشروع',
       tr_appcheck: 'فحص التطبيق', tr_manual: 'المراجعة اليدوية', tr_changes: 'التعديلات',
       tr_flag_next: 'جارٍ إعداد V{n}', tr_flag_ready: 'أبلغ عن ملاحظة أو أكّد الاستلام',
@@ -1183,7 +1187,7 @@
       tb_label: 'بيانات المشروع', tb_no: 'رقم المشروع', tb_client: 'العميل أو الاستشاري', tb_sent_by: 'بدأه',
       tb_date: 'تاريخ المشروع', tb_recorded: 'أُرسل', tb_due: 'مطلوب بتاريخ', tb_expected: 'الموعد المتوقع', tb_scope: 'نطاق العمل', tb_team: 'المشاركون',
       tb_specs: 'مواصفات العميل', tb_products: 'المنتجات المفضلة', tb_notes: 'ملاحظات',
-      tb_files: 'المخططات المرسلة', tb_docs: 'المستندات المرسلة', files_on_pc: 'أخذها جهاز الحصر في {date}، ولم تعد محفوظة على الموقع.', tb_status: 'الحالة', none: 'لا يوجد', company_defaults: 'القيم الافتراضية للشركة',
+      tb_files: 'المخططات المرسلة', tb_docs: 'المستندات المرسلة', files_on_pc: 'أخذها جهاز الحصر في {date}، ولم تعد محفوظة على الموقع.', files_deleted: 'حُذفت من الموقع ومن جهاز الحصر عند تأكيد الإصدار، في {date}.', tb_status: 'الحالة', none: 'لا يوجد', company_defaults: 'القيم الافتراضية للشركة',
       tb_unit: 'الفريق', tb_added: 'أضافه {by} في {date}',
       f_on_pc: 'لدى جهاز الحصر، ولم يعد على الموقع',
       decide_rfp: 'تُحدَّد من كراسة الطلب والمواصفات',
@@ -1211,6 +1215,7 @@
       v_files_wait: 'تبقى الملفات إلى أن تفتح هذا الإصدار أنت أو أحد المشاركين، ثم {hours} ساعة بعد ذلك.',
       v_files_until: 'تبقى الملفات حتى {date}.',
       v_files_gone: 'حُذفت الملفات في {date}، ويبقى جدول الكميات.',
+      v_files_deleted: 'حُذفت الملفات وجدول الكميات عند تأكيد الإصدار، في {date}.',
       v_keep_72: 'أبقِها 72 ساعة بدلاً من ذلك', v_keep_24: 'أبقِها 24 ساعة بدلاً من ذلك',
       v_keep_now: 'فُتح V{n} أول مرة قبل أكثر من 24 ساعة، لذا ستُحذف ملفاته خلال ساعة. هل تريد إبقاءها 24 ساعة على أي حال؟',
       v_keep_say: 'تبقى ملفات V{n} الآن {hours} ساعة بعد أول فتح له',
@@ -1233,15 +1238,18 @@
       date_given: 'التاريخ المدخل {date}',
 
       r_title: 'تأكيد الاستلام',
-      r_body: 'بعد مراجعة V{n} والتأكد من صحته، أكّد الاستلام هنا. بعد {days} يُحذف المشروع وجدول كمياته وما بقي من ملفاته على الموقع نهائياً، ولا يبقى إلا اسم المشروع وملخص الحصر.',
+      r_body: 'بعد مراجعة V{n} والتأكد من صحته، أكّد الاستلام هنا. يحذف التأكيد كل ملفات المشروع فوراً، ومنها جدول الكميات، من الموقع ومن جهاز الحصر، ولا يبقى إلا اسم المشروع وملخص الحصر.',
+      r_dl: 'نزّل ملفات V{n} قبل التأكيد:',
       r_btn: 'تم الاستلام، كل شيء سليم',
-      r_confirm: 'هل تؤكد استلام V{n} وصحته؟\n\nسيُحذف المشروع وجدول كمياته وما بقي من ملفاته على الموقع نهائياً بعد {days}. نزّل ما تحتاجه أولاً.',
+      r_confirm: 'هل تؤكد استلام V{n} وصحته؟\n\nيحذف التأكيد الآن كل ملفات المشروع، ومنها جدول الكميات، من الموقع ومن جهاز الحصر، ولا يمكن التراجع عن ذلك. نزّل ما تحتاجه أولاً.',
       r_say: 'تم التأكيد',
       r_clock: 'إن لم يؤكد أحد الاستلام فسيُحذف المشروع وجدول كمياته في {date}، بعد {days} من أول فتح لـ V{n} (المتبقي {left}). الإبلاغ عن ملاحظة يوقف العدّ حتى صدور الإصدار التالي.',
       d_title: 'تم التأكيد',
       d_body: 'تم التأكيد في {a}. يُحذف المشروع وجدول كمياته وما بقي من ملفاته على الموقع في {b}، {when}. نزّل ما تحتاجه قبل ذلك.',
       d_tomorrow: 'أي غداً', d_in: 'أي بعد {days}', d_today: 'أي اليوم',
       d_keep: 'حدّد أحد المراجعين هذا المشروع للاحتفاظ به للاختبار، لذا تبقى مخططاته بعد ذلك التاريخ.',
+      d_gone: 'تم التأكيد في {a}. حُذفت الملفات عند تأكيد الإصدار، {b}، وشمل ذلك كل ملفات المشروع ومنها جدول الكميات، على الموقع وعلى جهاز الحصر. تبقى هذه الصفحة دون ملفات، ويبقى اسم المشروع وملخص الحصر في السجلات.',
+      d_kept: 'حدّد أحد المراجعين هذا المشروع للاحتفاظ به للاختبار، لذا احتُفظ بمخططاته لهذا الغرض.',
       cl_title: 'مغلق',
       cl_body: 'أغلقه {by} في {a}. لن تصدر له إصدارات أخرى. يُحذف المشروع وجدول كمياته وما بقي من ملفاته على الموقع في {b}، {when}. نزّل ما تحتاجه قبل ذلك.',
       cl_note: 'ملاحظة: {note}',
@@ -1477,7 +1485,7 @@
       check_title: 'للمراجعة', check_hint: 'تنتظر هنا إصدارات المشاريع التي طلبت مراجعة يدوية حتى يعتمدها أحد المراجعين للفريق.',
       check_none: 'لا يوجد ما ينتظر المراجعة.',
       rec_title: 'السجلات',
-      rec_hint: 'مشاريع حُذفت ملفاتها بعد تأكيد الاستلام أو لعدم تأكيده، أو بعد إغلاق المشروع. لا يبقى منها إلا اسم المشروع والتواريخ وملخص الحصر.',
+      rec_hint: 'مشاريع حُذفت ملفاتها عند تأكيد الاستلام أو لعدم تأكيده، أو بعد إغلاق المشروع. لا يبقى منها إلا اسم المشروع والتواريخ وملخص الحصر.',
       rec_read: 'عرض', rec_none: 'لا توجد سجلات بعد.', rec_unconfirmed: 'لم يؤكَّد', rec_closed: 'أُغلق',
       acc_h: 'سجل الدقة',
       acc_intro: 'لكل مشروع مؤكَّد فيه معاينة لجدول الكميات، تُقارن بنود V1 بالإصدار الذي أُكّد. يُعد البند متغيّراً إن تغيّرت كميته أو أُضيف أو حُذف. والمشروع الذي يشمل عدة أنظمة يُحسب لكل منها.',
