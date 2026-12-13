@@ -3543,14 +3543,15 @@
   function addBlock(j, redraw) {
     if (isFinished(j)) return null;
     const later = j.later || [];
-    const rfpMissing = j.rfp === 'yes' && !j.files.some((f) => f.kind === 'document');
+    // Documents still to come get their own button. The page asks for no RFP or specification while takeoffs
+    // cover counting only.
+    const docsLater = later.indexOf('documents') >= 0;
     const done = addedTo === j.id;
     addedTo = '';
     const head = [
       el('h2', { id: 'ad-h', text: t('ad_h') }),
       done ? el('p', { class: 'ok', role: 'status', text: t('ad_say') }) : null,
-      later.length ? el('p', { class: 'later-line' }, t('later_h', { list: listJoin(later.map((x) => t('later_' + x))) })) : null,
-      rfpMissing ? el('p', { class: 'warn rfp-missing', text: t('rfp_missing') }) : null
+      later.length ? el('p', { class: 'later-line' }, t('later_h', { list: listJoin(later.map((x) => t('later_' + x))) })) : null
     ];
     if (j.status === 'checking') {
       const n = user.reviewer ? j.versions.length : j.versions.length + 1;
@@ -3558,7 +3559,7 @@
     }
     const slot = el('div', { id: 'ad-slot' });
     const btn = el('button', { type: 'button', class: 'btn ad-open', 'aria-controls': 'ad-slot', 'aria-expanded': 'false', text: t('ad_btn'), onclick: () => open('') });
-    const docBtn = rfpMissing ? el('button', { type: 'button', class: 'btn btn-quiet ad-docs', 'aria-controls': 'ad-slot', 'aria-expanded': 'false', text: t('ad_docs'), onclick: () => open('document') }) : null;
+    const docBtn = docsLater ? el('button', { type: 'button', class: 'btn btn-quiet ad-docs', 'aria-controls': 'ad-slot', 'aria-expanded': 'false', text: t('ad_docs'), onclick: () => open('document') }) : null;
     const opener = (kind) => (kind === 'document' ? docBtn : btn);
     function close(kind) {
       slot.replaceChildren();
