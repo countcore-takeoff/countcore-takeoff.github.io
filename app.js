@@ -2990,14 +2990,15 @@
         q.answer
           ? el('p', { class: 'q-answer' }, el('span', { class: 'muted', text: t('q_answered') + ' ' }), el('bdi', { text: q.answer }),
               q.answerDate ? el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(q.answerDate) }), ')') : null)
-          : shut ? el('p', { class: 'q-answer muted', text: t('q_unanswered') })
+          : shut ? el('p', { class: 'q-answer muted', text: t(j.status === 'confirmed' ? 'q_unanswered_confirmed' : 'q_unanswered') })
           : el('div', null, el('label', { class: 'sr-only', for: 'a-' + q.id, text: t('q_answer') }), box));
     })),
     open.length ? el('div', { class: 'date-send' }, date.node, btn) : null,
     msg);
     return el('section', { class: 'block block-ask', 'aria-labelledby': 'q-h' },
       el('h2', { id: 'q-h', text: open.length || (shut && j.questions.some((q) => !q.answer)) ? t('q_title') : t('q_done') }),
-      open.length ? el('p', { class: 'hint', text: t('q_hint') }) : null,
+      // On a ready project the questions hold nothing: its version stays to download and to confirm.
+      open.length ? el('p', { class: 'hint', text: j.status === 'ready' ? t('q_hint_ready', { n: j.versions.length }) : t('q_hint') }) : null,
       form);
   }
 

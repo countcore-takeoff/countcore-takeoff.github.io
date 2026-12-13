@@ -243,7 +243,8 @@
     // and the questions on the count. Each demo project had its questions in one post, so the wait runs from it.
     function answersDue(j) {
       if (j.status === 'uploading') return null;
-      const ask = j.status === 'questions' ? j.questions.filter((q) => !q.answer).length : 0;
+      // The PC's questions on a ready project are open too, though they hold nothing.
+      const ask = ['questions', 'ready'].includes(j.status) ? j.questions.filter((q) => !q.answer).length : 0;
       const s = finished(j) ? null : queriesSummary(j);
       const n = ask + (s ? s.open : 0);
       if (!n) return null;
@@ -319,7 +320,7 @@
         else if (a.kind === 'appcheck') to = 'appcheck';
         else if (a.kind === 'answers') to = stage === 'ask' && !a.left ? 'count' : stage;
         else if (a.kind === 'issue') to = stage || 'count';
-        else if (a.kind === 'questions') to = 'ask';
+        else if (a.kind === 'questions') to = stage === '' ? '' : 'ask';
         else if (a.kind === 'draft') to = 'ask';
         else if (a.kind === 'draftclear') to = stage === 'ask' ? 'count' : stage;
         else if (a.kind === 'ready') to = 'check';
@@ -819,13 +820,14 @@
 
       async answerQuestions(id, answers, date) {
         const j = find(id);
-        if (j.status !== 'questions') throw fail('e_state');
+        // A ready project takes answers while the PC's questions on it are open, and stays ready.
+        if (!(j.status === 'questions' || (j.status === 'ready' && j.questions.some((q) => !q.answer)))) throw fail('e_state');
         const d = dateGiven(date);
         for (const q of j.questions) {
           if (!q.answer && answers[q.id] != null && answers[q.id].trim()) { q.answer = answers[q.id].trim(); q.answerDate = d; }
         }
         act(j, { kind: 'answers', by: user.email, date: d, left: j.questions.filter((q) => !q.answer).length || undefined });
-        if (j.questions.every((q) => q.answer)) j.status = 'counting';
+        if (j.questions.every((q) => q.answer) && j.status === 'questions') j.status = 'counting';
         settleDraft(j);
         commit();
         return this.getJob(id);

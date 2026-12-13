@@ -451,7 +451,8 @@
 
       q_title: 'Questions from the takeoff', q_done: 'Questions answered',
       q_hint: 'The count carries on once these are answered. Anyone on the project can answer.',
-      q_answered: 'Answered:', q_answer: 'Answer', q_send: 'Send answers', q_unanswered: 'Not answered. The project was closed.',
+      q_hint_ready: 'V{n} stays ready meanwhile: you can still download it and confirm receipt. Anyone on the project can answer.',
+      q_answered: 'Answered:', q_answer: 'Answer', q_send: 'Send answers', q_unanswered: 'Not answered. The project was closed.', q_unanswered_confirmed: 'Not answered before receipt was confirmed.',
       q_files: 'Sent with the question:',
       q_empty: 'Write at least one answer before sending.', q_say: 'Answers sent',
       f_date_given: 'Date', f_date_given_hint: 'Today is filled in. The site also records the real time.',
@@ -1231,7 +1232,8 @@
 
       q_title: 'أسئلة من الحصر', q_done: 'تمت الإجابة عن الأسئلة',
       q_hint: 'يستمر الحصر بعد الإجابة عن هذه الأسئلة، ويمكن لأي مشارك في المشروع الإجابة.',
-      q_answered: 'الإجابة:', q_answer: 'الإجابة', q_send: 'إرسال الإجابات', q_unanswered: 'لم يُجب عنه، وقد أُغلق المشروع.',
+      q_hint_ready: 'يبقى الإصدار V{n} جاهزًا في الأثناء، فيمكنك تنزيله وتأكيد استلامه. ويمكن لأي مشارك في المشروع الإجابة.',
+      q_answered: 'الإجابة:', q_answer: 'الإجابة', q_send: 'إرسال الإجابات', q_unanswered: 'لم يُجب عنه، وقد أُغلق المشروع.', q_unanswered_confirmed: 'لم يُجب عنه قبل تأكيد الاستلام.',
       q_files: 'مرفق بالسؤال:',
       q_empty: 'اكتب إجابة واحدة على الأقل قبل الإرسال.', q_say: 'أُرسلت الإجابات',
       f_date_given: 'التاريخ', f_date_given_hint: 'يُملأ بتاريخ اليوم، ويسجّل الموقع الوقت الفعلي أيضاً.',
