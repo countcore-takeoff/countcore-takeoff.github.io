@@ -12,8 +12,8 @@
       theme_to_dark: 'Switch to dark mode', theme_to_light: 'Switch to light mode',
       demo_banner: 'Demo mode. Nothing you send here is uploaded. What you add stays in this browser.',
       demo_reset: 'Reset the demo', demo_was_reset: 'Demo reset', signed_in_say: 'Signed in.',
-      svc_away: 'The takeoff PC has not been in touch since {when}. New projects wait in the queue until it is back.',
-      svc_never: 'The takeoff PC has not checked in yet. New projects wait in the queue until it does.',
+      svc_away: 'The takeoff PC has not been in touch since {when}. New projects wait to be collected until it is back.',
+      svc_never: 'The takeoff PC has not checked in yet. New projects wait to be collected until it does.',
       svc_paused: 'Collection paused.',
       foot_for: 'Run by {provider} for {company} staff and the people they share projects with.',
 
@@ -321,7 +321,7 @@
       docs_hint: 'Optional. The takeoff team uses them to pick product specs, such as camera resolution or cable category. PDF, Word, Excel, CSV, text, PowerPoint or zip.',
       docs_pick: 'Add documents',
       draw_later: 'The drawings will follow. I will add them on the project page.',
-      draw_later_hint: 'The project is sent now and waits outside the takeoff queue. It joins the queue once the drawings are added.',
+      draw_later_hint: 'The project is sent now and waits for its drawings. Counting starts once they are added.',
       docs_later: 'Documents will follow. I will add them on the project page.',
       np_legend: 'Does the drawing set include the legend?',
       np_legend_yes: 'Yes', np_legend_no: 'No', np_legend_unsure: 'Not sure',
@@ -380,8 +380,9 @@
       p_outside_parts: 'Tick what {email} may open.',
       p_until: 'Pick an end date for {email} within {max}.',
       uploading: 'Uploading {a} of {b}',
-      sent_ok: 'Sent. {link} is in the queue. You will get an email when V1 is ready.',
-      sent_ok_later: 'Sent. {link} waits for its drawings. Add them on the project page and it joins the takeoff queue.',
+      sent_ok: 'Sent. {link} goes to the takeoff PC now. You will get an email when V1 is ready.',
+      sent_eta: 'Ready by about {time}, {span} from sending: {basis}.',
+      sent_ok_later: 'Sent. {link} waits for its drawings. Add them on the project page and counting starts.',
       sent_shares: 'Invitations sent to {list}.',
       sent_share_failed: 'The project was sent, but sharing with {email} failed: {why} Share again from the project page.',
       sent_say: 'Sent for takeoff',
@@ -406,6 +407,13 @@
       all_projects: 'All projects',
       tb_label: 'Project details', tb_no: 'Project no.', tb_client: 'Client or consultant', tb_sent_by: 'Started by',
       tb_date: 'Project date', tb_recorded: 'Sent', tb_due: 'Needed by', tb_expected: 'Expected by', tb_scope: 'Scope', tb_team: 'Collaborators',
+      eta_by: 'About {time}', eta_span_line: '{span} from sending: {basis}.', eta_small: 'under 1 MB', eta_all: 'every system the drawings show',
+      eta_collect: 'Not collected by the takeoff PC yet. This first estimate comes from the files sent.',
+      eta_start: 'Collected, but counting has not started yet, so the time moves on until it does.',
+      eta_counting: 'Counting. This first estimate comes from the files sent.', eta_read: 'Refined after the takeoff PC read the drawings.',
+      eta_asking: 'Waiting on answers to the takeoff questions, so the time moves on until they come.',
+      eta_late: 'Running past its estimate', eta_late_note: 'Still counting: {basis}.',
+      eta_check_out: 'The manual check is not included, as none has been timed yet.', eta_check_in: 'Includes {d} for the manual check.',
       tb_specs: 'Client specs', tb_products: 'Preferred products', tb_notes: 'Notes',
       tb_files: 'Drawings sent', tb_docs: 'Documents sent', files_on_pc: 'The takeoff PC collected these on {date}. They are no longer kept on the site.', files_deleted: 'Deleted from the site and from the takeoff PC when the version was confirmed, on {date}.', tb_status: 'Status', none: 'None', company_defaults: 'Company defaults',
       tb_unit: 'Team', tb_added: 'added {date} by {by}',
@@ -426,7 +434,7 @@
       ad_pick: 'Choose files or a zip', ad_types: 'ZIP, PDF, DWG, DXF, Excel, Word, CSV, text or PowerPoint.',
       ad_note: 'Note for the takeoff team (optional)', ad_note_hint: 'For example, which floors the new drawings cover. Up to {max} characters.',
       ad_send: 'Send the files', ad_empty: 'Choose at least one file.', ad_say: 'Files added',
-      ad_next: 'Adding files starts V{n}.', ad_queue: 'The project joins the takeoff queue once the drawings are in.',
+      ad_next: 'Adding files starts V{n}.', ad_start: 'Counting starts once the drawings are in.',
       ad_check: 'Files can be added again once the manual check of V{n} is done.',
       ad_docs: 'Add the RFP or specification', ad_docs_intro: 'The files go to the takeoff team as documents.',
       later_h: 'Still to come: {list}.', later_drawings: 'the drawings', later_documents: 'the documents',
@@ -577,7 +585,7 @@
       rv_released: 'Released', rv_sent_back: 'Sent back', rv_view: 'Open V{n} to check it',
 
       activity: 'Activity',
-      a_sent: 'Sent for takeoff by {by}', a_counting: 'Counting started', a_questions: '{n} questions for the team',
+      a_sent: 'Sent for takeoff by {by}', a_counting: 'Counting started', a_session: 'Counting session started', a_questions: '{n} questions for the team',
       a_sent_later: 'Sent by {by}, with the drawings to follow',
       a_edited: 'Details changed by {by}', a_edited_redo: 'Details changed by {by}, asking for a new version',
       ed_change: '{field}: {from} before, {to} now',
@@ -800,8 +808,8 @@
       theme_to_dark: 'التبديل إلى الوضع الداكن', theme_to_light: 'التبديل إلى الوضع الفاتح',
       demo_banner: 'وضع تجريبي. لا يُرفع أي ملف ترسله هنا، وما تضيفه يبقى في هذا المتصفح.',
       demo_reset: 'إعادة ضبط العرض التجريبي', demo_was_reset: 'أُعيد ضبط العرض التجريبي', signed_in_say: 'تم تسجيل الدخول.',
-      svc_away: 'لم يتصل جهاز الحصر منذ {when}. تنتظر المشاريع الجديدة في الدور حتى يعود.',
-      svc_never: 'لم يتصل جهاز الحصر بعد. تنتظر المشاريع الجديدة في الدور حتى يتصل.',
+      svc_away: 'لم يتصل جهاز الحصر منذ {when}. تنتظر المشاريع الجديدة استلامها حتى يعود.',
+      svc_never: 'لم يتصل جهاز الحصر بعد. تنتظر المشاريع الجديدة استلامها حتى يتصل.',
       svc_paused: 'الاستلام متوقف.',
       foot_for: 'تديره شركة {provider} لموظفي {company} ومن يشاركونهم المشاريع.',
 
@@ -1102,7 +1110,7 @@
       docs_hint: 'اختياري. يستخدمها فريق الحصر لاختيار مواصفات المنتجات، كدقة الكاميرا أو فئة الكابل. PDF أو Word أو Excel أو CSV أو نص أو PowerPoint أو ZIP.',
       docs_pick: 'إضافة مستندات',
       draw_later: 'ستأتي المخططات لاحقاً، وسأضيفها من صفحة المشروع.',
-      draw_later_hint: 'يُرسل المشروع الآن وينتظر خارج قائمة الحصر، ثم يدخلها حين تُضاف المخططات.',
+      draw_later_hint: 'يُرسل المشروع الآن وينتظر مخططاته، ويبدأ الحصر حين تُضاف.',
       docs_later: 'ستأتي المستندات لاحقاً، وسأضيفها من صفحة المشروع.',
       np_legend: 'هل تتضمن مجموعة المخططات مفتاح الرموز؟',
       np_legend_yes: 'نعم', np_legend_no: 'لا', np_legend_unsure: 'لست متأكداً',
@@ -1161,8 +1169,9 @@
       p_outside_parts: 'اختر ما يمكن أن يفتحه {email}.',
       p_until: 'اختر تاريخ انتهاء لـ {email} خلال {max}.',
       uploading: 'جارٍ رفع {a} من {b}',
-      sent_ok: 'تم الإرسال. المشروع {link} في قائمة الانتظار، وسيصلك بريد إلكتروني عند جاهزية V1.',
-      sent_ok_later: 'تم الإرسال. المشروع {link} بانتظار مخططاته. أضفها من صفحة المشروع ليدخل قائمة الحصر.',
+      sent_ok: 'تم الإرسال. المشروع {link} في طريقه إلى جهاز الحصر، وسيصلك بريد إلكتروني عند جاهزية V1.',
+      sent_eta: 'يكون جاهزاً نحو {time}، أي {span} من الإرسال: {basis}.',
+      sent_ok_later: 'تم الإرسال. المشروع {link} بانتظار مخططاته. أضفها من صفحة المشروع ليبدأ الحصر.',
       sent_shares: 'أُرسلت الدعوات إلى {list}.',
       sent_share_failed: 'أُرسل المشروع، لكن المشاركة مع {email} لم تنجح: {why} شارك مرة أخرى من صفحة المشروع.',
       sent_say: 'أُرسل للحصر',
@@ -1186,6 +1195,13 @@
       all_projects: 'كل المشاريع',
       tb_label: 'بيانات المشروع', tb_no: 'رقم المشروع', tb_client: 'العميل أو الاستشاري', tb_sent_by: 'بدأه',
       tb_date: 'تاريخ المشروع', tb_recorded: 'أُرسل', tb_due: 'مطلوب بتاريخ', tb_expected: 'الموعد المتوقع', tb_scope: 'نطاق العمل', tb_team: 'المشاركون',
+      eta_by: 'نحو {time}', eta_span_line: '{span} من الإرسال: {basis}.', eta_small: 'أقل من 1 MB', eta_all: 'كل الأنظمة التي تظهر في المخططات',
+      eta_collect: 'لم يستلمه جهاز الحصر بعد. هذا تقدير أول من الملفات المرسلة.',
+      eta_start: 'استلمه جهاز الحصر ولم يبدأ الحصر بعد، فيتأخر الموعد حتى يبدأ.',
+      eta_counting: 'الحصر جارٍ. هذا تقدير أول من الملفات المرسلة.', eta_read: 'قُدِّر من جديد بعد أن قرأ جهاز الحصر المخططات.',
+      eta_asking: 'بانتظار الإجابة عن أسئلة الحصر، فيتأخر الموعد حتى تصل.',
+      eta_late: 'تجاوز الوقت المقدر', eta_late_note: 'الحصر مستمر: {basis}.',
+      eta_check_out: 'لا يشمل الوقت الفحص اليدوي، لأنه لم يُقَس بعد.', eta_check_in: 'ويشمل {d} للفحص اليدوي.',
       tb_specs: 'مواصفات العميل', tb_products: 'المنتجات المفضلة', tb_notes: 'ملاحظات',
       tb_files: 'المخططات المرسلة', tb_docs: 'المستندات المرسلة', files_on_pc: 'أخذها جهاز الحصر في {date}، ولم تعد محفوظة على الموقع.', files_deleted: 'حُذفت من الموقع ومن جهاز الحصر عند تأكيد الإصدار، في {date}.', tb_status: 'الحالة', none: 'لا يوجد', company_defaults: 'القيم الافتراضية للشركة',
       tb_unit: 'الفريق', tb_added: 'أضافه {by} في {date}',
@@ -1206,7 +1222,7 @@
       ad_pick: 'اختر الملفات أو ملف zip', ad_types: 'ZIP أو PDF أو DWG أو DXF أو Excel أو Word أو CSV أو ملف نصي أو PowerPoint.',
       ad_note: 'ملاحظة لفريق الحصر (اختياري)', ad_note_hint: 'مثلاً: الطوابق التي تغطيها المخططات الجديدة. حتى {max} حرف.',
       ad_send: 'أرسل الملفات', ad_empty: 'اختر ملفاً واحداً على الأقل.', ad_say: 'أُضيفت الملفات',
-      ad_next: 'إضافة الملفات تبدأ الإصدار V{n}.', ad_queue: 'يدخل المشروع قائمة الحصر حين تصل المخططات.',
+      ad_next: 'إضافة الملفات تبدأ الإصدار V{n}.', ad_start: 'يبدأ الحصر حين تصل المخططات.',
       ad_check: 'يمكن إضافة الملفات مجدداً بعد انتهاء المراجعة اليدوية للإصدار V{n}.',
       ad_docs: 'أضف كراسة الطلب أو المواصفات', ad_docs_intro: 'تصل الملفات إلى فريق الحصر على أنها مستندات.',
       later_h: 'ما زال منتظراً: {list}.', later_drawings: 'المخططات', later_documents: 'المستندات',
@@ -1357,7 +1373,7 @@
       rv_released: 'تم الاعتماد', rv_sent_back: 'أُعيد للتعديل', rv_view: 'افتح V{n} لمراجعته',
 
       activity: 'سجل النشاط',
-      a_sent: 'أرسله {by} للحصر', a_counting: 'بدأ الحصر', a_questions: 'أسئلة للفريق ({n})',
+      a_sent: 'أرسله {by} للحصر', a_counting: 'بدأ الحصر', a_session: 'بدأت جلسة الحصر', a_questions: 'أسئلة للفريق ({n})',
       a_sent_later: 'أرسله {by}، على أن تأتي المخططات لاحقاً',
       a_edited: 'غيّر {by} البيانات', a_edited_redo: 'غيّر {by} البيانات، وهذا يطلب إصداراً جديداً',
       ed_change: '{field}: كان {from} وأصبح {to}',
@@ -1584,7 +1600,9 @@
   // BOQ lines and pages on a version, with the word that fits the number in each language.
   const COUNTS = {
     lines: { en: ['1 BOQ line', '{n} BOQ lines'], ar: ['بند واحد في جدول الكميات', 'بندان في جدول الكميات', '{n} بنود في جدول الكميات', '{n} بنداً في جدول الكميات'] },
-    pages: { en: ['1 page', '{n} pages'], ar: ['صفحة واحدة', 'صفحتان', '{n} صفحات', '{n} صفحة'] }
+    pages: { en: ['1 page', '{n} pages'], ar: ['صفحة واحدة', 'صفحتان', '{n} صفحات', '{n} صفحة'] },
+    sheets: { en: ['1 sheet to count', '{n} sheets to count'], ar: ['لوحة واحدة للحصر', 'لوحتان للحصر', '{n} لوحات للحصر', '{n} لوحة للحصر'] },
+    files: { en: ['1 drawing file', '{n} drawing files'], ar: ['ملف مخططات واحد', 'ملفا مخططات', '{n} ملفات مخططات', '{n} ملف مخططات'] }
   };
   function count(what, n) {
     const f = COUNTS[what][lang];
@@ -1606,6 +1624,26 @@
     if (h === 1) return 'ساعة واحدة';
     if (h === 2) return 'ساعتان';
     return h + (Number.isInteger(h) && h >= 3 && h <= 10 ? ' ساعات' : ' ساعة');
+  }
+
+  // How long the estimate gives, from its shortest to its longest in hours, as the backend writes it in the email:
+  // each end rounded by its own step (a quarter hour up to 1 hour, half an hour up to 3, then whole hours).
+  function span(lo, hi) {
+    const step = (h) => (h <= 1 ? 0.25 : h <= 3 ? 0.5 : 1);
+    const a = Math.max(0.25, Math.floor(lo / step(lo) + 1e-9) * step(lo));
+    let b = Math.ceil(hi / step(hi) - 1e-9) * step(hi);
+    if (b <= a) b = a + step(a);
+    const mins = (h) => Math.round(h * 60);
+    if (lang === 'ar') {
+      const hours = (h) => (h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + (Number.isInteger(h) && h >= 3 && h <= 10 ? ' ساعات' : ' ساعة'));
+      const minutes = (m) => m + (m >= 3 && m <= 10 ? ' دقائق' : ' دقيقة');
+      if (b < 1) return 'نحو ' + mins(a) + ' إلى ' + minutes(mins(b));
+      if (a < 1) return 'نحو ' + minutes(mins(a)) + ' إلى ' + hours(b);
+      return 'نحو ' + a + ' إلى ' + hours(b);
+    }
+    if (b < 1) return 'about ' + mins(a) + ' to ' + mins(b) + ' minutes';
+    if (a < 1) return 'about ' + mins(a) + ' minutes to ' + (b === 1 ? '1 hour' : b + ' hours');
+    return 'about ' + a + ' to ' + b + ' hours';
   }
 
   const pick = (group, k) => (S[lang][group] && S[lang][group][k]) || S.en[group][k] || k;
@@ -1636,6 +1674,7 @@
     axPos: (k) => pick('ax_pos', k),
     days,
     duration,
+    span,
     count,
     locale() { return lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB'; }
   };
