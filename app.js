@@ -4512,7 +4512,8 @@
       const p = pts();
       if (!p) { note.replaceChildren(); return; }
       const state = p.due ? el('p', { class: 'dp-due', role: 'status', text: t('dp_due') })
-        : boq.updatedOn ? el('p', { class: 'muted', text: t('dp_done', { when: fmtTime(boq.updatedOn) }) }) : null;
+        // A BOQ sent again only to list its cells changed nothing, so the line waits for a value the team set.
+        : boq.updatedOn && p.cells.some((c) => c.n !== undefined) ? el('p', { class: 'muted', text: t('dp_done', { when: fmtTime(boq.updatedOn) }) }) : null;
       note.replaceChildren(...[el('p', { class: 'hint', text: t(canEdit() ? 'dp_hint_edit' : 'dp_hint') }), state].filter(Boolean));
     }
 
