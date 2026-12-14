@@ -129,6 +129,7 @@
       ps_waiting: 'You asked for {want}. It is waiting for approval. You can send and work on projects in the meantime; until it is approved you see your own projects and the ones you are added to.',
       ps_change: 'You asked to change to {want}. Until it is approved your position stays {now}.',
       ps_approved: 'Approved position: {now}, since {date}.',
+      ps_reach_2: 'This position lets you open every project sent by level 1 staff in {dept}, with the same access as the sender. Staff with no approved position count as level 1.',
       ps_reach_3: 'This position lets you open every project sent by anyone in {dept}, with the same access as the sender.',
       ps_reach_4: 'This position lets you open every project in every department, with the same access as the sender.',
       ps_admin: 'You are an administrator of the site. You approve positions on the People page, and you need no position of your own.',
@@ -200,7 +201,7 @@
         { h: 'Files, access and deletion', items: [
           'Uploads and output pass through {provider}\'s Google account, which holds them for the site, and are kept on the computer that runs the counts. Files are never shared by link.',
           'The drawings and documents sent with a project leave the site once the computer that runs the counts has a checked copy. After that they cannot be downloaded from the project page or included in a share.',
-          'A project can be opened only by the person who started it, the collaborators they add, the {provider} takeoff team, the managers of the department of the person who started it and the directors of the company. Managers and directors reach projects this way only once an approver has approved their position. People outside the company see only what was shared with them.',
+          'A project can be opened only by the person who started it, the collaborators they add, the {provider} takeoff team, the managers of the department of the person who started it and the directors of the company. When the person who started it is at level 1, the level 2 staff of their department (senior engineers and team leads) can open it too. Managers, directors and level 2 staff reach projects this way only once an approver has approved their position. People outside the company see only what was shared with them.',
           'Every view and download, by anyone, is recorded and shown on the project page.',
           'The files of each released version stay on the site for 24 hours after the sender or a collaborator first opens the version or downloads one of its files, then leave it. The sender can choose 72 hours instead, when starting the project or on the project page. The BOQ workbook and the BOQ table stay until receipt is confirmed or the project is deleted. The project\'s details stay until the project is deleted.',
           'When you confirm receipt, every file still kept for the project, its BOQ among them, is deleted at once, on the site and on the computer that runs the counts. The project page stays, without files.',
@@ -505,10 +506,10 @@
       i_list: 'Issues raised',
 
       team_h: 'Collaborators', team_edit: 'Change collaborators', team_save: 'Save collaborators', team_saved: 'Collaborators saved',
-      team_only_owner: 'Only {email}, a manager of their department, a director or a reviewer can change the collaborators.',
+      team_only_owner: 'Only {email}, a reviewer or someone whose position reaches this project can change the collaborators.',
       ed_h: 'Project details', ed_btn: 'Edit details',
       ed_intro: 'Change what was sent with the project. The number, the sender and the time it was sent stay as they are. Each change goes in the activity.',
-      ed_only: 'Only {email}, a manager of their department, a director or a reviewer can edit the details.',
+      ed_only: 'Only {email}, a reviewer or someone whose position reaches this project can edit the details.',
       ed_save: 'Save changes', ed_saved: 'Changes saved', ed_same: 'Nothing was changed.',
       ed_redo: 'V{v} is out. A change to the systems, specs, products or legend answer starts V{n}.',
       ed_check: 'V{n} is waiting for the manual check. Until it is done, a change to the systems, specs, products or legend answer cannot be saved.',
@@ -553,8 +554,8 @@
 
       // people, for approvers
       pp_title: 'People',
-      pp_intro: 'Everyone who has signed in to the site. A position counts once it is approved. Level 3 positions then reach every project in their department, and level 4 positions every project in the company. You decide for people at your own level or below, and another approver decides your own position.',
-      pp_intro_top: 'Everyone who has signed in to the site. A position counts once it is approved. Level 3 positions then reach every project in their department, and level 4 positions every project in the company. You hold the highest clearance, so you decide for everyone else and need no position yourself.',
+      pp_intro: 'Everyone who has signed in to the site. A position counts once it is approved. Level 2 positions then reach the projects of level 1 staff in their department, level 3 positions every project in their department, and level 4 positions every project in the company. You decide for people at your own level or below, and another approver decides your own position.',
+      pp_intro_top: 'Everyone who has signed in to the site. A position counts once it is approved. Level 2 positions then reach the projects of level 1 staff in their department, level 3 positions every project in their department, and level 4 positions every project in the company. You hold the highest clearance, so you decide for everyone else and need no position yourself.',
       pp_show: 'Show', pp_f_pending: 'Waiting for approval', pp_f_all: 'Everyone', pp_count: '{n} of {total}',
       pp_col_person: 'Person', pp_col_dept: 'Department', pp_col_asked: 'Asked for', pp_col_approved: 'Approved position',
       pp_col_status: 'Status', pp_col_seen: 'Last sign-in', pp_col_do: 'Actions',
@@ -923,6 +924,7 @@
       ps_waiting: 'طلبت منصب {want}، وهو بانتظار الاعتماد. يمكنك في الأثناء إرسال المشاريع والعمل عليها، وإلى أن يُعتمد ترى مشاريعك والمشاريع المضاف إليها فقط.',
       ps_change: 'طلبت التغيير إلى {want}. وإلى أن يُعتمد يبقى منصبك {now}.',
       ps_approved: 'المنصب المعتمد: {now}، منذ {date}.',
+      ps_reach_2: 'يتيح لك هذا المنصب فتح كل مشروع أرسله موظفو المستوى 1 في {dept}، بنفس صلاحيات المرسل. ويُعدّ من ليس له منصب معتمد من المستوى 1.',
       ps_reach_3: 'يتيح لك هذا المنصب فتح كل مشروع أرسله أي شخص في {dept}، بنفس صلاحيات المرسل.',
       ps_reach_4: 'يتيح لك هذا المنصب فتح كل مشروع في كل الأقسام، بنفس صلاحيات المرسل.',
       ps_admin: 'أنت من مسؤولي الموقع. تعتمد المناصب من صفحة الأشخاص، ولا تحتاج إلى منصب خاص بك.',
@@ -993,7 +995,7 @@
         { h: 'الملفات والوصول والحذف', items: [
           'تمرّ الملفات المرفوعة والناتج عبر حساب Google الخاص بشركة {provider}، الذي يحفظها للموقع، وتُحفظ على الجهاز الذي يجري الحصر. ولا تُشارك الملفات أبداً عبر رابط.',
           'تغادر المخططات والمستندات المرسلة مع المشروع الموقع حين يحصل الجهاز الذي يجري الحصر على نسخة تم التحقق منها. وبعد ذلك لا يمكن تنزيلها من صفحة المشروع ولا إدراجها في مشاركة.',
-          'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر في {provider} ومديرو قسم من بدأه والمديرون التنفيذيون في الشركة. ولا يصل المديرون والمديرون التنفيذيون إلى المشاريع بهذه الطريقة إلا بعد اعتماد مناصبهم. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
+          'لا يفتح المشروع إلا من بدأه والمشاركون الذين يضيفهم وفريق الحصر في {provider} ومديرو قسم من بدأه والمديرون التنفيذيون في الشركة. وإذا كان من بدأه في المستوى 1 فيفتحه أيضًا موظفو المستوى 2 في قسمه (كبار المهندسين وقادة الفرق). ولا يصل المديرون والمديرون التنفيذيون وموظفو المستوى 2 إلى المشاريع بهذه الطريقة إلا بعد اعتماد مناصبهم. ولا يرى من هم خارج الشركة إلا ما شورك معهم.',
           'يُسجَّل كل عرض وتنزيل، أياً كان صاحبه، ويظهر في صفحة المشروع.',
           'تبقى ملفات كل إصدار معتمد على الموقع 24 ساعة بعد أن يفتحه المرسِل أو أحد المشاركين أول مرة أو ينزّل أحد ملفاته، ثم تغادره. ويمكن للمرسِل اختيار 72 ساعة بدلاً من ذلك عند بدء المشروع أو في صفحة المشروع. ويبقى ملف جدول الكميات وجدوله حتى تأكيد الاستلام أو حذف المشروع، وتبقى تفاصيل المشروع حتى يُحذف المشروع.',
           'عند تأكيد الاستلام يُحذف فوراً كل ملف ما زال محفوظاً للمشروع، ومنه جدول الكميات، على الموقع وعلى الجهاز الذي يجري الحصر. وتبقى صفحة المشروع دون ملفات.',
@@ -1294,10 +1296,10 @@
       i_list: 'الملاحظات المرسلة',
 
       team_h: 'المشاركون', team_edit: 'تعديل المشاركين', team_save: 'حفظ المشاركين', team_saved: 'حُفظ المشاركون',
-      team_only_owner: 'لا يعدّل المشاركين إلا {email} أو مدير قسمه أو مدير تنفيذي أو أحد المراجعين.',
+      team_only_owner: 'لا يعدّل المشاركين إلا {email} أو أحد المراجعين أو من يصل إلى هذا المشروع بحكم منصبه.',
       ed_h: 'بيانات المشروع', ed_btn: 'تعديل البيانات',
       ed_intro: 'غيّر ما أُرسل مع المشروع. يبقى الرقم والمرسل ووقت الإرسال كما هي، ويُسجَّل كل تغيير في سجل النشاط.',
-      ed_only: 'لا يعدّل البيانات إلا {email} أو مدير قسمه أو مدير تنفيذي أو أحد المراجعين.',
+      ed_only: 'لا يعدّل البيانات إلا {email} أو أحد المراجعين أو من يصل إلى هذا المشروع بحكم منصبه.',
       ed_save: 'احفظ التغييرات', ed_saved: 'حُفظت التغييرات', ed_same: 'لم يتغير شيء.',
       ed_redo: 'صدر الإصدار V{v}. تغيير الأنظمة أو المواصفات أو المنتجات أو إجابة مفتاح الرموز يبدأ الإصدار V{n}.',
       ed_check: 'الإصدار V{n} بانتظار المراجعة اليدوية. لا يُحفظ تغيير الأنظمة أو المواصفات أو المنتجات أو إجابة مفتاح الرموز حتى تنتهي.',
@@ -1342,8 +1344,8 @@
 
       // الموظفون، للمعتمِدين
       pp_title: 'الموظفون',
-      pp_intro: 'كل من سجّل الدخول إلى الموقع. لا يُحتسب المنصب إلا بعد اعتماده، وعندها يصل أصحاب مناصب المستوى 3 إلى كل مشاريع قسمهم، وأصحاب المستوى 4 إلى كل مشاريع الشركة. تقرّر لمن هم في مستواك أو دونه، أما منصبك أنت فيقرّره معتمِد آخر.',
-      pp_intro_top: 'كل من سجّل الدخول إلى الموقع. لا يُحتسب المنصب إلا بعد اعتماده، وعندها يصل أصحاب مناصب المستوى 3 إلى كل مشاريع قسمهم، وأصحاب المستوى 4 إلى كل مشاريع الشركة. لك أعلى صلاحية، فتقرّر لكل من سواك ولا تحتاج إلى منصب.',
+      pp_intro: 'كل من سجّل الدخول إلى الموقع. لا يُحتسب المنصب إلا بعد اعتماده، وعندها يصل أصحاب مناصب المستوى 2 إلى مشاريع موظفي المستوى 1 في قسمهم، وأصحاب المستوى 3 إلى كل مشاريع قسمهم، وأصحاب المستوى 4 إلى كل مشاريع الشركة. تقرّر لمن هم في مستواك أو دونه، أما منصبك أنت فيقرّره معتمِد آخر.',
+      pp_intro_top: 'كل من سجّل الدخول إلى الموقع. لا يُحتسب المنصب إلا بعد اعتماده، وعندها يصل أصحاب مناصب المستوى 2 إلى مشاريع موظفي المستوى 1 في قسمهم، وأصحاب المستوى 3 إلى كل مشاريع قسمهم، وأصحاب المستوى 4 إلى كل مشاريع الشركة. لك أعلى صلاحية، فتقرّر لكل من سواك ولا تحتاج إلى منصب.',
       pp_show: 'اعرض', pp_f_pending: 'بانتظار الاعتماد', pp_f_all: 'الجميع', pp_count: '{n} من {total}',
       pp_col_person: 'الشخص', pp_col_dept: 'القسم', pp_col_asked: 'المطلوب', pp_col_approved: 'المنصب المعتمد',
       pp_col_status: 'الحالة', pp_col_seen: 'آخر دخول', pp_col_do: 'الإجراءات',

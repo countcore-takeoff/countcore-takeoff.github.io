@@ -529,8 +529,8 @@
   const statusTag = (j) => el('span', { class: 'tag tag-' + (draftOut(j) ? 'ask' : STATUS_TONE[j.status] || 'wait') }, statusText(j));
   // Confirmed and closed projects are finished: no more versions, questions, marks or issues.
   const isFinished = (j) => j.status === 'confirmed' || j.status === 'closed';
-  // The sender, a reviewer, or a manager or director through a position may skip the manual check, turn it on or
-  // off, and close the project, as the backend allows.
+  // The sender, a reviewer, or someone who reaches the project through their position may skip the manual check,
+  // turn it on or off, and close the project, as the backend allows.
   const mayDecide = (j) => j.sentBy === user.email || !!user.reviewer || j.access === 'position';
   // The states a project can be closed from: once it is sent and until it is confirmed.
   const CLOSABLE = ['awaiting', 'received', 'counting', 'questions', 'checking', 'ready'];
@@ -1752,6 +1752,7 @@
       lines.push(t('ps_approved', { now, date: fmtDate(p.approvedOn) }));
       if (p.level >= 4) lines.push(t('ps_reach_4'));
       else if (p.level === 3) lines.push(t('ps_reach_3', { dept: L.dept(p.approvedDept) }));
+      else if (p.level === 2) lines.push(t('ps_reach_2', { dept: L.dept(p.approvedDept) }));
     } else if (user && user.approver) lines.push(t('ps_admin'));
     else lines.push(t('ps_none'));
     if (user && user.level >= 5) lines.push(t('ps_top'));
@@ -2835,8 +2836,9 @@
       cell(t('tb_docs'), fileLinks(j, docs, !drawings.length), 'tb-full'));
   }
 
-  // Whether a reviewer checks each version before the team gets it, with a switch for the sender, a reviewer or a
-  // manager or director, except while a version waits for the check or once the project is confirmed or closed.
+  // Whether a reviewer checks each version before the team gets it, with a switch for the sender, a reviewer or
+  // someone who reaches the project through their position, except while a version waits for the check or once the
+  // project is confirmed or closed.
   function checkCell(j, redraw) {
     const on = j.reviewCheck !== false;
     const text = el('span', { text: t(on ? 'tb_check_on' : 'tb_check_off') });

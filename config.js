@@ -56,7 +56,9 @@ window.APP_CONFIG = {
   // Positions people choose on the details form, each with its level. Management edits this list, and it
   // must stay the same as SETTINGS.positions in the backend. A new position gets a new id; an old id is
   // never reused for something else. An approver confirms each person's position before it counts.
-  //   Level 1 and 2: their own projects and the ones they are added to.
+  //   Level 1: their own projects and the ones they are added to.
+  //   Level 2: also every project started by someone at level 1 in their approved department. Someone with no
+  //            approved position counts as level 1.
   //   Level 3: also every project started by anyone in their approved department.
   //   Level 4: every project in every department.
   positions: [
