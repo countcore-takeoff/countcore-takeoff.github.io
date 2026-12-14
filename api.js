@@ -984,6 +984,11 @@
         return this.getJob(id);
       },
 
+      // The demo's versions carry no BOQ table, so no data points cell to change.
+      async setPoints() {
+        throw fail('e_state');
+      },
+
       async getSymbols(id) {
         return wait(symbolsOf(find(id)));
       },
@@ -1590,6 +1595,7 @@
       closeProject: (id, note) => call('closeProject', { id, note: note || '' }),
       getSymbols: (id, o) => call('getSymbols', { id }, q(o)),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
+      setPoints: (id, v, cells) => call('setPoints', { id, v, cells }),
       getQueries: (id, o) => call('getQueries', { id }, q(o)),
       answerQueries: (id, answers) => call('answerQueries', { id, answers }),
       setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),

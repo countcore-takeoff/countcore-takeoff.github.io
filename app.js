@@ -3957,6 +3957,12 @@
         tn('ed_change', { field: t(EDIT_LABEL[c.f] || 'none'), from: editValue(c.f, c.from), to: editValue(c.f, c.to) })))));
       return out;
     }
+    if (a.kind === 'points') {
+      const out = tn('a_points', { by: a.by ? ltr(a.by) : '', v: a.v });
+      out.push(el('ul', { class: 'log-changes' }, (a.changes || []).map((c) => el('li', null,
+        tn('dp_change_line', { label: el('bdi', { text: c.label }), was: c.was || t('dp_none'), n: c.n })))));
+      return out;
+    }
     if (a.kind === 'filesadded') {
       const out = tn(a.redo ? 'a_filesadded_redo' : 'a_filesadded', { by: a.by ? ltr(a.by) : '', names: ltr((a.names || []).join(', ')) });
       if (a.note) out.push(el('bdi', { class: 'pre log-note', text: a.note }));
@@ -4453,7 +4459,7 @@
         b.tabIndex = on ? 0 : -1;
       });
       panel.setAttribute('aria-labelledby', 'vw-tab-' + k);
-      panel.replaceChildren(k === 'boq' ? boqPanel(d.boq) : k === 'drawings' ? pagesPanel(o, d.pages, d.files) : filesPanel(o, d));
+      panel.replaceChildren(k === 'boq' ? boqPanel(d.boq, o.id ? { id: o.id, v: d.v } : null) : k === 'drawings' ? pagesPanel(o, d.pages, d.files) : filesPanel(o, d));
     }
 
     const node = el('article', { class: 'viewer', 'aria-labelledby': 'vw-h' },
@@ -4474,45 +4480,185 @@
 
   const QTY_HEAD = /^(qty|qty\.|quantity|quantities|no\. of|nos?\.?|الكمية|العدد)$/i;
   const NUM_HEAD = /qty|quantit|rate|price|amount|total|cost|الكمية|العدد|السعر|المبلغ|الإجمالي|التكلفة/i;
-  function boqPanel(boq) {
-    const sheets = boq.sheets;
+  // The takeoff's own layout: a header row of Floors, Sheet and one column per symbol.
+  const matrixHead = (r) => r.length > 2 && /^floors?$/i.test(String(r[0]).trim()) && /^sheets?$/i.test(String(r[1]).trim());
+  const DP_MAX = 99;
+  let dpSeq = 0;
+  // where: { id, v } of the version shown, so a data points cell can be changed; null for a share.
+  // The cells that say how many data points a symbol gives are highlighted: the Data points per symbol row, kept
+  // under the symbol names in the table head, and labelled "Data points per ..." inputs. Anyone on the project
+  // changes one on the latest version; the takeoff PC sets it in the workbook, recalculates every total and sends
+  // the BOQ again, and the table follows by itself.
+  function boqPanel(boq, where) {
     let at = 0;
+    let editing = '';
+    let poll = 0;
+    const mine = api;
     const wrap = el('div', { class: 'boq-wrap', tabindex: '0', role: 'region', 'aria-label': t('vw_boq') });
     const filter = el('input', { type: 'search', id: 'boq-q', dir: 'auto', placeholder: t('vw_filter'), 'aria-label': t('vw_filter') });
     const count = el('span', { class: 'count', 'aria-live': 'polite' });
-    const sheetBtns = sheets.length > 1 ? el('div', { class: 'sheet-tabs', role: 'group', 'aria-label': t('vw_sheet') },
-      sheets.map((s, i) => el('button', { type: 'button', class: 'sheet-tab', 'aria-pressed': i === 0 ? 'true' : 'false', dir: 'auto', text: s.name || String(i + 1),
-        onclick: (e) => { at = i; e.currentTarget.parentNode.querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i ? 'true' : 'false')); draw(); } }))) : null;
+    const note = el('div', { class: 'dp-note' });
+    const msg = el('div', { class: 'dp-msg' });
+    const sheetBtns = boq.sheets.length > 1 ? el('div', { class: 'sheet-tabs', role: 'group', 'aria-label': t('vw_sheet') },
+      boq.sheets.map((s, i) => el('button', { type: 'button', class: 'sheet-tab', 'aria-pressed': i === 0 ? 'true' : 'false', dir: 'auto', text: s.name || String(i + 1),
+        onclick: (e) => { at = i; editing = ''; e.currentTarget.parentNode.querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i ? 'true' : 'false')); draw(); } }))) : null;
+    const pts = () => boq.points || null;
+    const keyOf = (c) => c.sheet + '|' + c.row + '|' + c.col;
+    // The value a cell shows: the change waiting for the takeoff PC, or else the value the table has.
+    const valueOf = (c) => (c.n !== undefined && pts().due ? String(c.n) : String(c.value || ''));
+    const canEdit = () => !!(where && pts() && pts().canEdit);
 
-    function draw() {
-      const rows = sheets[at].rows || [];
-      const head = rows.findIndex((r, i) => i < 40 && r.some((c) => QTY_HEAD.test(String(c).trim())));
+    function noteDraw() {
+      const p = pts();
+      if (!p) { note.replaceChildren(); return; }
+      const state = p.due ? el('p', { class: 'dp-due', role: 'status', text: t('dp_due') })
+        : boq.updatedOn ? el('p', { class: 'muted', text: t('dp_done', { when: fmtTime(boq.updatedOn) }) }) : null;
+      note.replaceChildren(...[el('p', { class: 'hint', text: t(canEdit() ? 'dp_hint_edit' : 'dp_hint') }), state].filter(Boolean));
+    }
+
+    function pointCell(c, tag, cls) {
+      const shown = valueOf(c);
+      const changed = c.n !== undefined;
+      const title = changed && c.by ? t('dp_changed_title', { was: c.was || t('dp_none'), by: shortName(c.by) }) : null;
+      const klass = ['dp-cell', cls, changed ? 'dp-changed' : '', changed && pts().due ? 'dp-wait' : ''].filter(Boolean).join(' ');
+      if (editing === keyOf(c) && canEdit()) return el(tag, { class: klass + ' dp-editing', 'data-dp': keyOf(c) }, editForm(c));
+      const body = canEdit()
+        ? el('button', { type: 'button', class: 'dp-btn', title, 'aria-label': t('dp_change_of', { name: c.label, n: shown || t('dp_none') }),
+          onclick: () => { editing = keyOf(c); msg.replaceChildren(); draw(keyOf(c)); } },
+          el('span', { text: shown || t('dp_none') }), viewIcon('edit'))
+        : el('span', { title, text: shown });
+      return el(tag, { class: klass, 'data-dp': keyOf(c) }, body);
+    }
+
+    function editForm(c) {
+      const fid = 'dp-in-' + (++dpSeq);
+      const now = valueOf(c);
+      const input = el('input', { id: fid, class: 'dp-input', type: 'number', min: '0', max: String(DP_MAX), step: '1', inputmode: 'numeric', value: now });
+      const cancel = () => { editing = ''; msg.replaceChildren(); draw(keyOf(c)); };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } });
+      const save = el('button', { type: 'submit', class: 'btn btn-small', text: t('dp_save') });
+      const form = el('form', { class: 'dp-form', novalidate: true, onsubmit: async (ev) => {
+        ev.preventDefault();
+        const raw = input.value.trim();
+        if (!/^\d{1,2}$/.test(raw) || Number(raw) > DP_MAX) {
+          const errs = errorBox(new Error(t('dp_bad')));
+          msg.replaceChildren(errs);
+          flagFields(form, [input], errs);
+          return;
+        }
+        save.disabled = true;
+        let next;
+        try {
+          next = await mine.setPoints(where.id, where.v, [{ sheet: c.sheet, row: c.row, col: c.col, n: Number(raw) }]);
+        } catch (err) {
+          if (api !== mine) return;
+          save.disabled = false;
+          msg.replaceChildren(errorBox(err));
+          return;
+        }
+        if (api !== mine) return;
+        const changed = String(Number(raw)) !== now;
+        boq.points = next;
+        editing = '';
+        msg.replaceChildren();
+        noteDraw();
+        draw(keyOf(c));
+        say(t(changed ? 'dp_saved' : 'dp_same'));
+        watch();
+      } },
+        el('label', { for: fid, class: 'sr-only', text: t('dp_label', { name: c.label }) }),
+        input, save,
+        el('button', { type: 'button', class: 'link', text: t('dp_cancel'), onclick: cancel }));
+      return form;
+    }
+
+    function draw(focusKey) {
+      const rows = boq.sheets[at].rows || [];
+      const name = boq.sheets[at].name;
+      const cells = {};
+      if (pts()) pts().cells.forEach((c) => { if (c.sheet === name) cells[c.row + '|' + c.col] = c; });
+      let head = rows.findIndex((r, i) => i < 40 && r.some((c) => QTY_HEAD.test(String(c).trim())));
+      const matrix = head < 0 ? rows.findIndex((r, i) => i < 10 && matrixHead(r)) : -1;
+      if (matrix >= 0) head = matrix;
+      // The Data points per symbol row stays under the symbol names, whatever the filter shows.
+      const dpRow = head >= 0 && head + 1 < rows.length && rows[head + 1].some((x, c) => cells[(head + 1) + '|' + c]) ? head + 1 : -1;
       const words = filter.value.trim().toLowerCase();
-      const body = rows.slice(head + 1).filter((r) => r.some((c) => String(c).trim()));
-      const shown = words ? body.filter((r) => r.join(' ').toLowerCase().includes(words)) : body;
+      const body = rows.map((r, i) => ({ r, i })).slice((dpRow >= 0 ? dpRow : head) + 1).filter(({ r }) => r.some((c) => String(c).trim()));
+      const shown = words ? body.filter(({ r }) => r.join(' ').toLowerCase().includes(words)) : body;
       const numeric = (c) => /^-?[\d,]+(\.\d+)?$/.test(String(c).trim());
-      // Only quantity and money columns line up on the end. Item numbers such as 1.1 stay at the start.
-      const endCols = head >= 0
-        ? rows[head].map((h) => NUM_HEAD.test(String(h).trim()))
-        : (rows[0] || []).map((c, i) => i > 0);
-      const cap = head > 0 ? rows.slice(0, head).map((r) => r.filter((c) => String(c).trim()).join(' ')).filter(Boolean).join(' / ') : '';
-      const cols = Math.max(1, head >= 0 ? rows[head].filter((c) => String(c).trim()).length : body.reduce((m, r) => Math.max(m, r.length), 0));
+      // Only quantity and money columns line up on the end, and every symbol column of the takeoff's own layout.
+      // Item numbers such as 1.1 stay at the start.
+      const endCols = matrix >= 0 ? rows[head].map((h, i) => i >= 2)
+        : head >= 0 ? rows[head].map((h) => NUM_HEAD.test(String(h).trim()))
+          : (rows[0] || []).map((c, i) => i > 0);
+      // A labelled input above the header row, such as "Data points per WAP" on the Solution tab, gets a line of its
+      // own above the table instead of joining the caption.
+      const above = head > 0 ? Object.keys(cells).map((k) => cells[k]).filter((pc) => pc.row < head).sort((a, b) => a.row - b.row || a.col - b.col) : [];
+      const aboveRows = new Set(above.map((pc) => pc.row));
+      const cap = head > 0 ? rows.slice(0, head).filter((r, i) => !aboveRows.has(i)).map((r) => r.filter((c) => String(c).trim()).join(' ')).filter(Boolean).join(' / ') : '';
+      const cols = Math.max(1, head >= 0 ? rows[head].filter((c) => String(c).trim()).length : body.reduce((m, x) => Math.max(m, x.r.length), 0));
       count.textContent = t('vw_rows', { n: shown.length });
-      wrap.replaceChildren(el('table', { class: 'boq' },
+      const cell = (i, c, v, tag) => {
+        const pc = cells[i + '|' + c];
+        if (pc) return pointCell(pc, tag, endCols[c] ? 'n' : '');
+        return el(tag, { class: endCols[c] && numeric(v) ? 'n' : null, dir: 'auto', text: v });
+      };
+      const headRow = head >= 0 ? el('tr', null, rows[head].map((c, i) => el('th', { scope: 'col', class: endCols[i] ? 'n' : null, dir: 'auto', text: c }))) : null;
+      const dpTr = dpRow >= 0 ? el('tr', { class: 'dp-row' }, rows[dpRow].map((v, c) => (c === 0
+        ? el('th', { scope: 'row', dir: 'auto', text: v }) : cell(dpRow, c, v, 'td')))) : null;
+      const aboveList = above.length ? el('dl', { class: 'dp-above' }, above.map((pc) => el('div', null,
+        el('dt', { dir: 'auto', text: pc.label }), pointCell(pc, 'dd', '')))) : null;
+      wrap.replaceChildren(...[aboveList, el('table', { class: 'boq' + (matrix >= 0 ? ' boq-mx' : '') },
         cap ? el('caption', { dir: 'auto', text: cap }) : null,
-        head >= 0 ? el('thead', null, el('tr', null, rows[head].map((c, i) => el('th', { scope: 'col', class: endCols[i] ? 'n' : null, dir: 'auto', text: c })))) : null,
-        el('tbody', null, shown.map((r) => {
+        headRow ? el('thead', null, headRow, dpTr) : null,
+        el('tbody', null, shown.map(({ r, i }) => {
           const filled = r.filter((c) => String(c).trim()).length;
           // A section heading ("2 | Access control") leaves columns empty. On a sheet of two columns, such as
           // the calls made, a full row is an ordinary row.
-          return el('tr', { class: filled <= 2 && filled < cols && !r.some((c, i) => i > 0 && numeric(c)) ? 'sec' : null },
-            r.map((c, i) => el('td', { class: endCols[i] && numeric(c) ? 'n' : null, dir: 'auto', text: c })));
-        }))));
+          const sec = filled <= 2 && filled < cols && !r.some((c, k) => k > 0 && numeric(c)) && !r.some((c, k) => cells[i + '|' + k]);
+          return el('tr', { class: sec ? 'sec' : null }, r.map((c, k) => cell(i, k, c, 'td')));
+        })))].filter(Boolean));
+      // The data points row sits under the header row, both held at the top as the table scrolls.
+      if (dpTr) requestAnimationFrame(() => { const h = headRow.getBoundingClientRect().height; [...dpTr.children].forEach((n) => { n.style.top = h + 'px'; }); });
+      if (focusKey) {
+        const td = [...wrap.querySelectorAll('[data-dp]')].find((n) => n.dataset.dp === focusKey);
+        if (td) land(td.querySelector('input') || td.querySelector('button') || td);
+      }
     }
-    filter.addEventListener('input', draw);
+
+    // While a change waits for the takeoff PC, the table is read again every 20 seconds for half an hour, and takes
+    // the new workbook's values once the PC has sent them.
+    function watch() {
+      if (poll || !where || !pts() || !pts().due) return;
+      const started = Date.now();
+      const tick = async () => {
+        poll = 0;
+        if (!wrap.isConnected || api !== mine || Date.now() - started > 30 * 60000) return;
+        let d = null;
+        try { d = await mine.viewVersion(where.id, where.v); } catch (e) { d = null; }
+        if (!wrap.isConnected || api !== mine) return;
+        if (d && d.boq && d.boq.points && !d.boq.points.due) {
+          boq.sheets = d.boq.sheets;
+          boq.points = d.boq.points;
+          boq.updatedOn = d.boq.updatedOn;
+          if (at >= boq.sheets.length) at = 0;
+          noteDraw();
+          if (!editing) draw();
+          say(t('dp_updated'));
+          return;
+        }
+        poll = setTimeout(tick, 20000);
+      };
+      poll = setTimeout(tick, 20000);
+    }
+
+    filter.addEventListener('input', () => { editing = ''; draw(); });
+    noteDraw();
     draw();
+    watch();
     return el('div', { class: 'boq-panel' },
       el('div', { class: 'vw-bar' }, sheetBtns, el('div', { class: 'vw-filter' }, filter), count),
+      note, msg,
       wrap);
   }
 
@@ -4527,6 +4673,7 @@
     full: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
     fullOff: 'M9 4v5H4 M15 4v5h5 M20 15h-5v5 M4 15h5v5',
     legend: 'M4 5h5v5H4z M12 7.5h8 M4 14h5v5H4z M12 16.5h8',
+    edit: 'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',
     ask: 'M4 5h16v11h-9l-4.5 3.5V16H4z M10 8.8a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.3 M12 13.6v.1',
     side: 'M4 5h16v14H4z M14.5 5v14',
     pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
@@ -4930,7 +5077,7 @@
       }
     }, t(names[k])));
     function build(k) {
-      if (k === 'boq') return boqPanel(d.boq);
+      if (k === 'boq') return boqPanel(d.boq, { id, v: d.v });
       if (k === 'legend') return legendPanel(id, null);
       if (k === 'queries') return queriesPanel(id, null);
       if (k === 'files') return filesPanel(o, d);
@@ -4980,7 +5127,7 @@
       el('div', { class: 'ck-tools', role: 'toolbar', 'aria-label': t('ck_tools') }, legendBtn, zip, foldBtn, canFull() ? fullBtn : null));
 
     const mainArea = el('section', { class: 'ck-draw', 'aria-label': t(hasPages ? 'vw_drawings' : 'vw_boq') },
-      hasPages ? pagesPanel(o, d.pages, d.files) : hasBoq ? boqPanel(d.boq) : el('p', { class: 'empty', text: t('vw_no_pages') }));
+      hasPages ? pagesPanel(o, d.pages, d.files) : hasBoq ? boqPanel(d.boq, { id, v: d.v }) : el('p', { class: 'empty', text: t('vw_no_pages') }));
     const side = el('aside', { class: 'ck-side', id: 'ck-side', 'aria-label': t('ck_side') },
       el('div', { class: 'vw-tabs ck-tabs', role: 'tablist', 'aria-label': t('ck_side') }, tabBtns),
       sidePanel);

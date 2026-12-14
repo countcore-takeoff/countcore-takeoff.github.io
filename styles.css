@@ -1242,6 +1242,28 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .boq td.n { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .boq th.n { text-align: end; }
 .boq tr.sec td { font-weight: 650; background: var(--page); }
+/* Data points per symbol: highlighted like the workbook's input cells, and changed in place. The row stays under the
+   symbol names as the table scrolls; its offset from the top is set when the table is drawn. */
+.boq.boq-mx thead th { white-space: normal; min-width: 9ch; max-width: 24ch; }
+.boq thead .dp-row > * { position: sticky; top: 0; z-index: 1; background: var(--accent-wash); border-bottom: 1.5px solid var(--rule-strong); font-size: 13px; }
+.boq .dp-cell { background: var(--accent-wash); }
+.boq .dp-row > th { min-width: 13ch; }
+.dp-btn {
+  display: inline-flex; align-items: center; gap: 5px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink);
+  background: var(--sheet); border: 1px solid var(--accent-line); border-radius: 3px; padding: 1px 6px; cursor: pointer;
+}
+.dp-btn:hover { border-color: var(--accent-ink); }
+.dp-btn .ic { width: 14px; height: 14px; color: var(--ink-3); }
+.dp-changed .dp-btn, .dp-changed > span { font-weight: 650; }
+.dp-wait .dp-btn, .dp-wait > span { text-decoration: underline dotted; text-underline-offset: 3px; }
+.dp-form { display: flex; align-items: center; gap: 6px; }
+.dp-input { width: 6ch; padding: 2px 4px; }
+.dp-note p { margin: 0 0 8px; }
+.dp-above { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 8px 10px; background: var(--page); border-bottom: 1px solid var(--rule); }
+.dp-above > div { display: flex; align-items: center; gap: 8px; }
+.dp-above dt { font-weight: 600; font-size: 13px; }
+.dp-above dd { margin: 0; padding: 2px 4px; }
+.dp-due { border-inline-start: 3px solid var(--accent-ink); padding: 4px 10px; background: var(--accent-wash); }
 
 .pg-nav, .pg-zoom { display: flex; align-items: center; gap: 6px; }
 .pg-nav select { width: auto; max-width: 280px; }
