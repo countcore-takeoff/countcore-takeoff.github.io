@@ -89,11 +89,24 @@
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* storage blocked */ }
   }
 
-  // A drawing page for the demo viewer: a plan with each device circled and numbered in red.
-  function demoPage(label, seedText) {
+  // Where the demo page's devices are, in the page's own units (1600 by 1131): the same for the same page each time,
+  // so the demo's marks lie on the devices drawn.
+  function demoSpots(label, seedText) {
     let h = 0;
     for (const c of seedText + label) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     const rnd = () => { h = (h * 1103515245 + 12345) >>> 0; return (h >>> 8) / 16777216; };
+    const n = 9 + Math.floor(rnd() * 8);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const x = 130 + Math.round(rnd() * 970);
+      const y = 130 + Math.round(rnd() * 820);
+      out.push({ x, y });
+    }
+    return out;
+  }
+
+  // A drawing page for the demo viewer: a plan with each device circled and numbered in red.
+  function demoPage(label, seedText) {
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const parts = [];
     parts.push('<rect x="20" y="20" width="1560" height="1091" fill="#fff" stroke="#1a1b1f" stroke-width="4"/>');
@@ -106,15 +119,12 @@
     parts.push('<rect x="90" y="90" width="1050" height="900"/>');
     parts.push('<path d="M90 420H1140M90 700H1140M440 90V420M790 90V420M440 700V990M790 700V990"/>');
     parts.push('</g>');
-    const n = 9 + Math.floor(rnd() * 8);
-    for (let i = 0; i < n; i++) {
-      const x = 130 + Math.round(rnd() * 970);
-      const y = 130 + Math.round(rnd() * 820);
+    demoSpots(label, seedText).forEach(({ x, y }, i) => {
       parts.push('<path d="M' + (x - 14) + ' ' + (y - 10) + 'H' + (x + 14) + 'L' + x + ' ' + (y + 12) + 'Z" fill="#1a1b1f"/>');
       parts.push('<circle cx="' + x + '" cy="' + y + '" r="30" fill="none" stroke="#c92f26" stroke-width="4"/>');
       parts.push('<rect x="' + (x + 24) + '" y="' + (y - 52) + '" width="34" height="26" fill="#c92f26"/>');
       parts.push('<text x="' + (x + 41) + '" y="' + (y - 32) + '" font-family="Arial" font-size="19" font-weight="bold" fill="#fff" text-anchor="middle">' + (i + 1) + '</text>');
-    }
+    });
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131"><rect width="1600" height="1131" fill="#f4f6f6"/>' + parts.join('') + '</svg>';
     return new Blob([svg], { type: 'image/svg+xml' });
   }
@@ -205,7 +215,7 @@
     const pub = (j) => {
       const o = clone(j);
       delete o._acc;
-      for (const v of o.versions) { delete v.preview; delete v.pages; }
+      for (const v of o.versions) { delete v.preview; delete v.pages; delete v.markEdits; delete v.markHeld; }
       if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
       // A project waiting for its drawings has no clock running yet.
       o.timing = j.status === 'awaiting' ? { took: 0, stage: '', since: '', wait: 0, count: 0, appcheck: 0, ask: 0 } : timing(j);
@@ -456,6 +466,24 @@
       out.state = !started ? 'collect' : j.status === 'questions' ? 'asking' : Date.now() > hi ? 'late' : 'counting';
       if (out.state === 'late') return out;
       return Object.assign(out, { from: new Date(lo).toISOString(), by: new Date(hi).toISOString(), total: [(lo - sent) / HOUR, (hi - sent) / HOUR] });
+    }
+
+    // Fixes to the marks can be made on the latest version of an open project while its drawings are on the site.
+    function fixesOf(j, ver) {
+      const pages = !ver.filesGoneOn && (ver.pages || []).length > 0;
+      const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed);
+      return { has: pages, canEdit: pages && ver.v === j.versions.length && !finished(j) && j.status !== 'checking',
+        due: open.length > 0, held: ver.markHeld || null, pending: open.length, log: ver.fixes || [] };
+    }
+    function marksOf(j, ver) {
+      const s = fixesOf(j, ver);
+      return {
+        v: ver.v,
+        codes: { W01: { label: 'W', colour: '#c92f26' }, AP01: { label: 'AP', colour: '#00808c' } },
+        pages: (ver.pages || []).map((p) => ({ page: p.name, label: p.label, sheet: String(p.label).split(' ')[0], w: p.w || 1600, h: p.h || 1131,
+          marks: demoSpots(p.label, j.id + p.name).map((x, i) => ({ label: 'W-' + (i + 1), code: 'W01', x: x.x, y: x.y })) })),
+        edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, log: s.log
+      };
     }
 
     function version(j, v) {
@@ -991,6 +1019,56 @@
         throw fail('e_state');
       },
 
+      // The marks of a version's pages, as the takeoff PC sends them: in the demo, the devices drawn on each page.
+      // Fixes wait, as there is no takeoff PC to apply them.
+      async getMarks(id, v) {
+        const j = find(id);
+        if (j.filesDeletedOn) throw fail('e_gone');
+        const ver = version(j, Number(v));
+        if (!fixesOf(j, ver).has) throw fail('e_not_found');
+        return wait(marksOf(j, ver));
+      },
+
+      async fixMarks(id, v, edits) {
+        const j = find(id);
+        const ver = version(j, Number(v));
+        if (!fixesOf(j, ver).canEdit) throw fail('e_state');
+        const list = Array.isArray(edits) ? edits : [];
+        if (!list.length || list.length > 50) throw fail('e_bad_request');
+        const data = marksOf(j, ver);
+        const store = (ver.markEdits || []).slice();
+        const open = (e) => !e.done && !e.failed;
+        const made = [];
+        let undone = 0;
+        for (const g of list) {
+          if (!g || typeof g !== 'object') throw fail('e_bad_request');
+          if (g.kind === 'undo') {
+            const k = store.findIndex((e) => e.id === g.edit && open(e));
+            if (k < 0) throw fail('e_bad_request');
+            store.splice(k, 1);
+            undone++;
+            continue;
+          }
+          const p = data.pages.find((x) => x.page === g.page);
+          if (!p) throw fail('e_bad_request');
+          const base = { id: 'f' + Math.random().toString(36).slice(2, 12), v: ver.v, page: p.page, label: p.label, file: p.label, sheet: p.sheet, by: user.email, at: now() };
+          if (g.kind === 'reject') {
+            const m = p.marks.find((x) => x.label === g.mark);
+            if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && e.mark === g.mark && !e.failed)) throw fail('e_bad_request');
+            made.push(Object.assign(base, { kind: 'reject', mark: m.label, code: m.code, x: m.x, y: m.y }));
+          } else if (g.kind === 'add') {
+            if (!Object.prototype.hasOwnProperty.call(data.codes, g.code) || typeof g.x !== 'number' || typeof g.y !== 'number'
+              || !(g.x >= 0 && g.x <= p.w && g.y >= 0 && g.y <= p.h)) throw fail('e_bad_request');
+            made.push(Object.assign(base, { kind: 'add', code: g.code, x: Math.round(g.x * 100) / 100, y: Math.round(g.y * 100) / 100 }));
+          } else throw fail('e_bad_request');
+        }
+        ver.markEdits = store.concat(made);
+        act(j, { kind: 'fixes', v: ver.v, by: user.email, n: made.filter((e) => e.kind === 'add').length, m: made.filter((e) => e.kind === 'reject').length, c: undone || undefined });
+        logIt('mark fixes', j.id, 'V' + ver.v + ': ' + made.length + ' fixes');
+        commit();
+        return wait(marksOf(j, ver));
+      },
+
       // The draft count the takeoff PC sent before V1, as the backend gives it.
       async getDraft(id) {
         const j = find(id);
@@ -1144,7 +1222,7 @@
           boq: ver.preview ? { sheets: ver.preview.sheets } : null,
           pages: ver.filesGoneOn ? [] : (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
           files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || '',
-          draft: ver.draft ? true : undefined
+          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver)
         });
       },
 
@@ -1339,7 +1417,7 @@
   // a request sent a little later answers in seconds. So a read with no answer after 30 seconds is sent once
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
-    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage', 'getDraft'];
+    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage', 'getDraft', 'getMarks'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -1699,6 +1777,8 @@
       getSymbols: (id, o) => call('getSymbols', { id }, q(o)),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
       setPoints: (id, v, cells) => call('setPoints', { id, v, cells }),
+      getMarks: (id, v) => call('getMarks', { id, v }),
+      fixMarks: (id, v, edits) => call('fixMarks', { id, v, edits }),
       getQueries: (id, o) => call('getQueries', { id }, q(o)),
       answerQueries: (id, answers) => call('answerQueries', { id, answers }),
       setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),
@@ -1833,11 +1913,11 @@
   // Writes to one project, named by their first argument. They drop what was kept of that project and the lists
   // that show it.
   const PROJECT_WRITES = ['setTeam', 'editDetails', 'addFiles', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'sendBack', 'setKeepForTesting',
-    'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare'];
+    'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare', 'fixMarks'];
   const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts'];
   // Calls that change nothing kept here. A version opened for the first time is marked received on the project:
   // the project page then shows what it kept and corrects it when the new answer comes.
-  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'readBlob', 'reportError'];
+  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'getMarks', 'readBlob', 'reportError'];
 
   // An answer loaded ahead (out.ahead) is shown as it is, without asking again, when its page opens this soon after.
   const AHEAD_FRESH_MS = 10000;

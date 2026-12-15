@@ -3624,6 +3624,231 @@
     };
   }
 
+  // ---------- fixes to the marks on the drawings ----------
+
+  // With a version the takeoff PC sends the marks of its page images, in the page's points. Anyone on the project can
+  // fix them on the latest version: select a mark to say it is not a device, or choose an item and place one that was
+  // missed. A fix is saved at once and waits for the takeoff PC, which applies the fixes and sends the version again
+  // with the BOQ, the marked sheets and their pages updated, and the list of what changed. Fixes it cannot apply go
+  // into the next version. m: { id, v, fixes (from viewVersion), onApplied }.
+  let marksShown = false;
+  const MARK_REACH = 16;   // pixels on screen within which a click selects a mark
+
+  function marksTool(m, ctl) {
+    const mine = api;
+    let data = null;
+    let loading = null;
+    let chosen = '';       // the label of the mark selected on the page shown
+    let adding = '';       // the code being placed
+    let poll = 0;
+    let busy = false;
+    const msg = el('div', { class: 'mk-msg' });
+    const state = el('div', { class: 'mk-state' });
+    const pick = el('select', { id: 'mk-pick' });
+    const reject = el('button', { type: 'button', class: 'btn btn-small', text: t('mk_reject'), onclick: () => chosen && send([{ kind: 'reject', page: pageName_(), mark: chosen }]) });
+    const leave = el('button', { type: 'button', class: 'link', text: t('mk_leave'), onclick: () => select('') });
+    const codes = el('select', { id: 'mk-code' });
+    const place = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-pressed': 'false', onclick: () => setAdding(adding ? '' : codes.value) });
+    const hint = el('p', { class: 'hint mk-hint' });
+    const list = el('div', { class: 'mk-list' });
+    const pickRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-pick', text: t('mk_pick') }), pick, reject, leave);
+    const addRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-code', text: t('mk_add_label') }), codes, place);
+    const strip = el('div', { class: 'mk-strip', id: 'mk-strip', role: 'group', 'aria-labelledby': 'mk-h', hidden: true },
+      el('p', { class: 'mk-h', id: 'mk-h', text: t('mk_title') }), hint, state, pickRow, addRow, msg, list);
+    const button = el('button', { type: 'button', class: 'btn btn-quiet btn-small mk-add', 'aria-expanded': 'false', 'aria-controls': 'mk-strip',
+      onclick: () => show(!marksShown) }, viewIcon('mark'), el('span', { text: t('mk_button') }));
+    pick.addEventListener('change', () => select(pick.value));
+    codes.addEventListener('change', () => { if (adding) setAdding(codes.value); });
+
+    const pageName_ = () => (ctl.where().p || {}).name;
+    const pageOf = (name) => (data ? data.pages.find((x) => x.page === name) : null);
+    const itemName = (c) => {
+      const k = data && data.codes[c];
+      return !k || k.label === c ? c : k.label + ' (' + c + ')';
+    };
+    const open = (e) => !e.done && !e.failed;
+    const off = (page, label) => data.edits.some((e) => e.kind === 'reject' && open(e) && e.page === page && e.mark === label);
+    const canEdit = () => !!(data && data.canEdit);
+
+    async function load() {
+      if (data || loading) return loading;
+      state.replaceChildren(el('p', { class: 'muted', text: t('mk_loading') }));
+      loading = mine.getMarks(m.id, m.v).then((d) => {
+        if (api !== mine) return;
+        data = d;
+        paint();
+        ctl.redraw();
+        watch();
+      }, (err) => {
+        loading = null;
+        if (api === mine) state.replaceChildren(errorBox(err));
+      });
+      return loading;
+    }
+    function show(on) {
+      marksShown = on;
+      strip.hidden = !on;
+      button.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (!on) { chosen = ''; adding = ''; }
+      if (on) load();
+      paint();
+      ctl.redraw();
+    }
+    function select(label) {
+      chosen = label;
+      if (label) adding = '';
+      paint();
+      ctl.redraw();
+      if (label) say(t('mk_selected', { label }));
+    }
+    function setAdding(code) {
+      adding = code || '';
+      if (adding) chosen = '';
+      paint();
+      ctl.redraw();
+      if (adding) say(t('mk_hint_add', { item: itemName(adding) }));
+    }
+    function paint() {
+      if (!marksShown) return;
+      if (!data) return;
+      const p = ctl.where().p || {};
+      const dp = pageOf(p.name);
+      const marks = dp ? dp.marks.filter((x) => !off(dp.page, x.label)) : [];
+      if (chosen && !marks.some((x) => x.label === chosen)) chosen = '';
+      const pending = data.edits.filter(open).length;
+      state.replaceChildren(...[
+        data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t('mk_held_failed', { error: data.held.error || '-' }) : t('mk_held_norecipe') }) : null,
+        !data.held && data.due && pending ? el('p', { class: 'mk-due', role: 'status', text: t('mk_due', { n: pending }) }) : null].filter(Boolean));
+      hint.textContent = !canEdit() ? t('mk_read_only') : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t('mk_hint') : t('mk_none_page');
+      pickRow.hidden = !canEdit() || !dp || !marks.length;
+      pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: x.label, text: x.label + ', ' + itemName(x.code) })));
+      pick.value = chosen;
+      reject.disabled = !chosen || busy;
+      leave.hidden = !chosen;
+      addRow.hidden = !canEdit() || !dp;
+      const codeList = Object.keys(data.codes).sort();
+      if (codes.options.length !== codeList.length) codes.replaceChildren(...codeList.map((c) => el('option', { value: c, text: itemName(c) })));
+      if (adding) codes.value = adding;
+      place.textContent = t(adding ? 'mk_add_stop' : 'mk_add_start');
+      place.setAttribute('aria-pressed', adding ? 'true' : 'false');
+      place.disabled = busy || !codeList.length;
+      list.replaceChildren(...editsList(), ...logList());
+    }
+    function editsList() {
+      if (!data.edits.length) return [];
+      return [el('p', { class: 'mk-sub', text: t('mk_list_title') }), el('ul', { class: 'mk-items' }, data.edits.map((e) => {
+        const what = e.kind === 'reject' ? t('mk_edit_reject', { mark: e.mark }) : t('mk_edit_add', { item: itemName(e.code) });
+        const st = e.done ? t('mk_state_done') : e.failed ? t('mk_state_failed', { why: e.failed }) : t('mk_state_wait');
+        return el('li', null,
+          el('span', null, el('bdi', { text: what }), ' ', el('span', { class: 'muted' }, t('mk_on_page', { page: e.label || e.page }), ', ', ltr(shortName(e.by)), ', ', fmtTime(e.at), ': ', st)),
+          open(e) && canEdit() ? el('button', { type: 'button', class: 'link mk-undo', text: t('mk_undo'), 'aria-label': t('mk_undo_of', { what }), onclick: () => send([{ kind: 'undo', edit: e.id }]) }) : null);
+      }))];
+    }
+    function logList() {
+      if (!data.log || !data.log.length) return [];
+      return [el('p', { class: 'mk-sub', text: t('mk_log_title') }), el('ul', { class: 'mk-items' }, data.log.slice().reverse().map((g) => el('li', null,
+        el('span', { text: t('mk_log_line', { when: fmtTime(g.at) }) }),
+        el('ul', { class: 'log-changes' }, (g.changes || []).map((c) => el('li', null, c.kind === 'reject'
+          ? tn('mk_change_reject', { mark: el('bdi', { text: c.mark }), sheet: ltr(c.sheet || c.label || '-'), by: ltr(shortName(c.by)) })
+          : tn('mk_change_add', { item: el('bdi', { text: itemName(c.code) }), sheet: ltr(c.sheet || c.label || '-'), by: ltr(shortName(c.by)) })))))))];
+    }
+    async function send(edits) {
+      if (busy) return;
+      busy = true;
+      paint();
+      const before = data.edits.length;
+      let next;
+      try {
+        next = await mine.fixMarks(m.id, m.v, edits);
+      } catch (err) {
+        busy = false;
+        if (api !== mine) return;
+        msg.replaceChildren(errorBox(err));
+        paint();
+        return;
+      }
+      busy = false;
+      if (api !== mine) return;
+      data = next;
+      msg.replaceChildren();
+      const e = edits[0];
+      chosen = '';
+      paint();
+      ctl.redraw();
+      say(e.kind === 'undo' ? t('mk_undone') : e.kind === 'reject' ? t('mk_saved_reject', { label: e.mark }) : t('mk_saved_add', { item: itemName(e.code) }));
+      if (data.edits.length >= before) watch();
+    }
+    // While fixes wait, the change list is read again now and then; once the takeoff PC has sent the version again,
+    // the viewer opens afresh with the new pages and BOQ.
+    function watch() {
+      if (poll || !data || !data.due || data.held) return;
+      const started = Date.now();
+      const seen = (data.log || []).length;
+      const tick = async () => {
+        poll = 0;
+        if (!strip.isConnected || api !== mine || Date.now() - started > 30 * 60000) return;
+        let d = null;
+        try { d = await mine.getMarks(m.id, m.v); } catch (e) { d = null; }
+        if (!strip.isConnected || api !== mine) return;
+        if (d && (d.log || []).length > seen) {
+          say(t('mk_updated'));
+          if (m.onApplied) m.onApplied();
+          return;
+        }
+        if (d) { data = d; paint(); ctl.redraw(); }
+        if (d && (!d.due || d.held)) return;
+        poll = setTimeout(tick, 20000);
+      };
+      poll = setTimeout(tick, 20000);
+    }
+    function tap(pt) {
+      if (!data || !canEdit() || busy) return;
+      const p = ctl.where().p || {};
+      const dp = pageOf(p.name);
+      if (!dp || !dp.w || !dp.h) return;
+      if (adding) {
+        send([{ kind: 'add', page: dp.page, code: adding, x: Math.round(pt.x * dp.w * 100) / 100, y: Math.round(pt.y * dp.h * 100) / 100 }]);
+        return;
+      }
+      const { sx, sy } = ctl.spans();
+      let best = null;
+      dp.marks.forEach((x) => {
+        if (off(dp.page, x.label)) return;
+        const d = Math.hypot((x.x / dp.w - pt.x) * sx, (x.y / dp.h - pt.y) * sy);
+        if (d <= MARK_REACH && (!best || d < best.d)) best = { d, label: x.label };
+      });
+      if (best) select(best.label);
+      else say(t('mk_none_here'));
+    }
+    // Left on when the viewer opens again; the marks are drawn once they have loaded.
+    if (marksShown) {
+      strip.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      load();
+    }
+    return {
+      button, strip, tap,
+      active: () => marksShown && canEdit(),
+      pageChanged() { chosen = ''; paint(); },
+      pins(i, p) {
+        if (!marksShown || !data) return [];
+        const dp = pageOf(p.name);
+        if (!dp || !dp.w || !dp.h) return [];
+        const colour = (c) => (data.codes[c] || {}).colour || '#c92f26';
+        const out = dp.marks.map((x) => {
+          const gone = off(dp.page, x.label);
+          return { mark: true, label: x.label, x: x.x / dp.w, y: x.y / dp.h, colour: colour(x.code),
+            cls: 'mk' + (gone ? ' off' : '') + (x.label === chosen ? ' on' : ''), name: t(gone ? 'mk_name_off' : 'mk_name_mark', { label: x.label }) };
+        });
+        data.edits.filter((e) => e.kind === 'add' && open(e) && e.page === dp.page).forEach((e) => {
+          out.push({ mark: true, label: (data.codes[e.code] || {}).label || e.code, x: e.x / dp.w, y: e.y / dp.h, colour: colour(e.code),
+            cls: 'mk add', name: t('mk_name_add', { item: itemName(e.code) }) });
+        });
+        return out;
+      }
+    };
+  }
+
   // The concerns of a note sent, grouped by sheet in page order with the general ones last. A concern on a page links
   // to the viewer of its version on that page with its pin, while that version is on the site with its drawings.
   function sentConcerns(j, ref, concerns) {
@@ -4241,7 +4466,9 @@
     const note = (a.kind === 'sentback' || a.kind === 'closed') && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
     // of their own.
-    const key = a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
+    const key = a.kind === 'fixesheld' ? 'a_fixesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
+      : a.kind === 'fixes' && a.c ? 'a_fixes_c' : a.kind === 'fixesdone' && a.m ? 'a_fixesdone_m'
+      : a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
       : a.kind === 'sentback' && !a.note ? 'a_sentback_only' : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m'
       : a.kind === 'sent' && (a.later || []).includes('drawings') ? 'a_sent_later' : 'a_' + a.kind;
@@ -4681,6 +4908,8 @@
       data,
       focus,
       concerns: draft ? { draft } : null,
+      // The marks of the version, to fix while it is the latest; others show them without fixing.
+      marks: data.fixes && data.fixes.has ? { id, v, fixes: data.fixes, onApplied: () => { if (live()) render(); } } : null,
       page: (name) => api.readBlob({ id, v, part: 'page', name }),
       file: (part, name) => fetcher(id + '|' + v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v, part, name }, p, s))
     }), canIssue ? issueBlock(job, () => { location.hash = '#/job/' + id; }, true) : null));
@@ -4947,7 +5176,8 @@
     ask: 'M4 5h16v11h-9l-4.5 3.5V16H4z M10 8.8a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.3 M12 13.6v.1',
     side: 'M4 5h16v14H4z M14.5 5v14',
     pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
-    pin: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21z M12 8.2v4.6 M9.7 10.5h4.6'
+    pin: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21z M12 8.2v4.6 M9.7 10.5h4.6',
+    mark: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M8.5 12.2l2.4 2.4 4.6-4.8'
   };
   const viewIcon = (k) => svgEl('svg', { class: 'ic', viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', focusable: 'false' },
     svgEl('path', { d: VIEW_ICONS[k], fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
@@ -4984,25 +5214,31 @@
     const pdfSlot = el('span', { class: 'pg-pdf' });
     const panel = el('div', { class: 'pg-panel' });
     const ctool = o.concerns ? concernTool(o.concerns, { where: () => ({ i: at, p: pages[at] }), redraw: () => drawPins() }) : null;
+    // The marks of the version, to fix on the page: the screen size of the page as it lies tells how near a click is.
+    const mtool = o.marks ? marksTool(o.marks, { where: () => ({ i: at, p: pages[at] }), redraw: () => drawPins(),
+      spans: () => { const r = stage.getBoundingClientRect(); return turn % 2 ? { sx: r.height, sy: r.width } : { sx: r.width, sy: r.height }; } }) : null;
     // Opened from a concern sent: its page first, its pin marked, and a line saying what it was.
     const focus = o.focus || null;
     const focusAt = focus ? pages.findIndex((p) => (p.label || '') === (focus.c.label || '')) : -1;
     function drawPins() {
       const p = pages[at];
       if (!p) return;
-      const list = ctool ? ctool.pins(at, p) : [];
+      const list = (mtool ? mtool.pins(at, p) : []).concat(ctool ? ctool.pins(at, p) : []);
       if (focus) {
         focus.items.forEach(({ c, n }) => {
           if (c.x != null && (c.label || '') === (p.label || '')) list.push({ n, x: c.x, y: c.y, cls: 'sent' + (n === focus.n ? ' on' : ''), name: t('ct_on', { n, label: pageName(p) }) });
         });
       }
       pinLayer.replaceChildren(...list.map((x) => {
-        const pin = el('span', { class: 'pg-pin' + (x.cls ? ' ' + x.cls : ''), role: 'img', 'aria-label': x.name }, el('span', { class: 'pg-pin-n', 'aria-hidden': 'true', text: String(x.n) }));
+        const pin = x.mark
+          ? el('span', { class: 'pg-mk ' + x.cls, role: 'img', 'aria-label': x.name }, el('span', { class: 'pg-mk-l', 'aria-hidden': 'true', text: x.label }))
+          : el('span', { class: 'pg-pin' + (x.cls ? ' ' + x.cls : ''), role: 'img', 'aria-label': x.name }, el('span', { class: 'pg-pin-n', 'aria-hidden': 'true', text: String(x.n) }));
         pin.style.setProperty('--x', String(x.x));
         pin.style.setProperty('--y', String(x.y));
+        if (x.colour) pin.style.setProperty('--mk', x.colour);
         return pin;
       }));
-      view.classList.toggle('pinning', !!(ctool && ctool.pinning()));
+      view.classList.toggle('pinning', !!(ctool && ctool.pinning()) || !!(mtool && mtool.active()));
     }
     // A click or tap on the page as it lies, as a spot on the page itself before turning.
     function pointAt(e) {
@@ -5154,6 +5390,13 @@
         lastTap = null;
         return;
       }
+      // While the marks are being fixed, a click or tap selects a mark, or places the item chosen.
+      if (mtool && mtool.active()) {
+        const pt = pointAt(e);
+        if (pt) mtool.tap(pt);
+        lastTap = null;
+        return;
+      }
       const now = Date.now();
       const p = spot(e);
       if (lastTap && now - lastTap.at < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 24) {
@@ -5190,7 +5433,8 @@
     // A button that is about to be disabled under the keyboard hands it to its partner first.
     const handOff = (from, to, off) => { if (off && document.activeElement === from) to.focus(); from.disabled = off; };
     async function url(i) {
-      const key = o.key + '|' + pages[i].name;
+      // A page sent again with fixes to its marks has a new time, so the new picture is read.
+      const key = o.key + '|' + pages[i].name + '|' + (pages[i].at || '');
       if (!pageUrls.has(key)) pageUrls.set(key, URL.createObjectURL(await o.page(pages[i].name)));
       return pageUrls.get(key);
     }
@@ -5218,6 +5462,7 @@
       if (!quiet) say(label.textContent + ', ' + img.alt);
       if (!same) { view.scrollLeft = 0; view.scrollTop = 0; }
       if (ctool) ctool.pageChanged(i, pages[i]);
+      if (mtool) mtool.pageChanged(i, pages[i]);
       drawPins();
       status.textContent = t('vw_loading_page');
       img.classList.add('loading');
@@ -5243,8 +5488,9 @@
         el('div', { class: 'pg-nav' }, prev, el('label', { class: 'sr-only', for: 'pg-pick', text: t('vw_drawings') }), pick, next),
         label, pgName,
         el('div', { class: 'pg-zoom', role: 'toolbar', 'aria-label': t('vw_tools') }, zoomOut, level, zoomIn, fitPage, fitWidth, turnBtn, fullBtn, pdfSlot),
-        ctool ? el('div', { class: 'pg-ct' }, ctool.button) : null),
+        ctool || mtool ? el('div', { class: 'pg-ct' }, mtool ? mtool.button : null, ctool ? ctool.button : null) : null),
       focusLine,
+      mtool ? mtool.strip : null,
       ctool ? ctool.strip : null,
       view,
       el('p', { class: 'hint pg-hint', text: t(ctool ? 'vw_hint_ct' : 'vw_hint') })].filter(Boolean));

@@ -1343,7 +1343,46 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .pg-pin.on .pg-pin-n { background: #005aff; color: #ffffff; border-color: #ffffff; left: 28px; top: -18px; }
 .pg-view.pinning, .pg-view.pinning.zoomed { cursor: crosshair; }
 .pg-view.pinning.dragging { cursor: grabbing; }
-.pg-ct { display: flex; }
+.pg-ct { display: flex; gap: 8px; flex-wrap: wrap; }
+/* The marks of the count over the page, while they are being fixed: a ring in the item's colour on the spot the
+   takeoff PC marked, with its label beside it, placed like the pins. A mark said not to be a device is struck
+   through in grey, the one selected is ringed again, and one added waits with a dashed ring. */
+.pg-mk {
+  position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%);
+  width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2.5px solid var(--mk, #c92f26); border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #ffffff;
+}
+.pg-pins.t1 .pg-mk { left: calc((1 - var(--y)) * 100%); top: calc(var(--x) * 100%); }
+.pg-pins.t2 .pg-mk { left: calc((1 - var(--x)) * 100%); top: calc((1 - var(--y)) * 100%); }
+.pg-pins.t3 .pg-mk { left: calc(var(--y) * 100%); top: calc((1 - var(--x)) * 100%); }
+.pg-mk-l {
+  position: absolute; left: 15px; top: -14px; padding: 0 4px; border-radius: 3px; white-space: nowrap;
+  background: var(--mk, #c92f26); color: #ffffff; font: 700 11px/16px var(--sans); border: 1px solid #ffffff;
+}
+.pg-mk.off { border-color: #66666c; }
+.pg-mk.off .pg-mk-l { background: #ffffff; color: #4a4a4f; border-color: #66666c; text-decoration: line-through; }
+.pg-mk.on { outline: 2px solid #1f1f21; outline-offset: 3px; }
+.pg-mk.add { border-style: dashed; }
+.mk-add { display: inline-flex; align-items: center; gap: 6px; }
+.mk-add[aria-expanded=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.mk-strip {
+  margin: 0 0 12px; padding: 12px 14px; background: var(--sheet); border: 1px solid var(--rule-strong);
+  border-inline-start: 3px solid var(--markup); border-radius: var(--radius);
+}
+.mk-strip[hidden] { display: none; }
+.mk-h { font-weight: 600; margin: 0 0 4px; }
+.mk-hint { margin: 0 0 8px; max-width: 90ch; }
+.mk-state p { margin: 0 0 8px; max-width: 90ch; }
+.mk-due { color: var(--amber); }
+.mk-held { color: var(--red); }
+.mk-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 8px; }
+.mk-row[hidden] { display: none; }
+.mk-row label { font-weight: 600; font-size: 14px; }
+.mk-row select { max-width: 100%; }
+.mk-sub { font-weight: 600; font-size: 14px; margin: 10px 0 4px; }
+.mk-items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.mk-items > li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.mk-items .log-changes { flex-basis: 100%; }
 .ct-add { display: inline-flex; align-items: center; gap: 6px; }
 .ct-add[aria-expanded=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
 .ct-new, .ct-focus {
@@ -1849,7 +1888,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .pg-view { display: block !important; height: auto !important; padding: 0 !important; }
   .pg-stage { width: auto !important; height: auto !important; }
   .pg-img { position: static !important; width: 100% !important; height: auto !important; transform: none !important; }
-  .pg-level, .pg-hint, .pg-ct, .ct-new, .ct-acts { display: none !important; }
+  .pg-level, .pg-hint, .pg-ct, .ct-new, .ct-acts, .mk-strip { display: none !important; }
   /* On paper the page lies unturned, and its pins with it. */
   .pg-pins .pg-pin { left: calc(var(--x) * 100%) !important; top: calc(var(--y) * 100%) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .boq th, .boq thead th { position: static; }
