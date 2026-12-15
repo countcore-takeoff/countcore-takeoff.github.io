@@ -2781,6 +2781,7 @@
           el('p', { class: 'hint', text: t('qy_hint') }),
           asks.open.map(demote)) : null,
         versionsBlock(j, drawJob),
+        draftBlock(j),
         addBlock(j, drawJob),
         j.status === 'ready' ? receiptBlock(j, drawJob) : null,
         j.status === 'confirmed' ? deletionNote(j) : null,
@@ -3115,6 +3116,130 @@
       visible.length ? caution() : null,
       draftNow(j) && !isFinished(j) ? el('p', { class: 'hint draft-hint', text: t('v_draft_hint', { n: j.versions.length }) }) : null,
       body);
+  }
+
+  // ---------- the draft count before V1 ----------
+
+  // The first version issued after the draft count was sent, among the versions the person sees. It replaces the draft.
+  const draftReplacedBy = (j) => (j.machineDraft ? (j.versions || []).find((v) => v.issuedOn >= j.machineDraft.sentOn) || null : null);
+
+  // What the draft count is, said alike on the project page and on its own page: a first count by the machine that no
+  // one has checked, which the counting team checks before the next version; once a version came after it, that the
+  // version replaced it.
+  function draftLabel(j) {
+    const by = draftReplacedBy(j);
+    if (by) {
+      return [el('p', { class: 'md-label' }, el('span', { class: 'md-mark md-replaced', text: t('md_replaced_tag', { n: by.v }) })),
+        el('p', { class: 'hint md-why' }, tn('md_replaced', { n: by.v, when: fmtDate(by.issuedOn) }))];
+    }
+    const before = (j.versions || []).filter((v) => v.issuedOn < j.machineDraft.sentOn).length;
+    return [el('p', { class: 'md-label' }, el('span', { class: 'md-mark', text: t('md_label') })),
+      el('p', { class: 'hint md-why', text: before ? t('md_why_next', { n: before }) : t('md_why') })];
+  }
+
+  const draftSum = (d) => [t('md_sum', { marks: d.marks, families: d.families }), d.held ? t('md_held_sum', { n: d.held, marks: d.heldMarks }) : '',
+    t('md_sheets', { read: Math.max(0, d.sheets - (d.notRead || 0)), n: d.sheets })].filter(Boolean).join(' ');
+
+  // On the project page, under the versions: the draft count the takeoff PC sent, with a link to read it.
+  function draftBlock(j) {
+    const d = j.machineDraft;
+    if (!d || j.filesDeletedOn) return null;
+    return el('section', { class: 'block md-block', 'aria-labelledby': 'md-h' },
+      el('h2', { id: 'md-h', text: t('md_title') }),
+      draftLabel(j),
+      el('p', { class: 'md-sum', text: draftSum(d) }),
+      el('p', { class: 'muted md-made', text: t('md_made', { when: fmtTime(d.sentOn) }) }),
+      el('p', { class: 'send-row' }, el('a', { class: 'btn btn-quiet btn-small', href: '#/job/' + j.id + '/draft', text: t('md_open') })));
+  }
+
+  let draftTab = 'families';
+
+  // The draft count on a page of its own: the families with their pictures and counts per sheet, the held ones apart,
+  // and the marked sheets in the drawing viewer. It is no version: no number, no BOQ and no file to download.
+  async function renderDraft(id) {
+    setTitle(id + ' ' + t('md_title'));
+    const live = stillHere();
+    mount(shell('projects', el('p', { class: 'muted', text: t('loading') })));
+    let job;
+    let data;
+    try {
+      [job, data] = await Promise.all([api.getJob(id), api.getDraft(id)]);
+    } catch (err) {
+      if (live()) mount(shell('projects', backLink(), el('h1', { dir: 'ltr', text: id }), errorBox(err)));
+      return;
+    }
+    if (!live()) return;
+    setTitle(job.project + ', ' + t('md_title'));
+    const tabs = ['families'].concat(data.pages.length ? ['drawings'] : []);
+    if (!tabs.includes(draftTab)) draftTab = tabs[0];
+    const panel = el('div', { class: 'vw-panel', role: 'tabpanel', id: 'md-panel', tabindex: '0' });
+    const tabBtns = tabs.map((k) => el('button', {
+      type: 'button', role: 'tab', id: 'md-tab-' + k, class: 'vw-tab', 'aria-controls': 'md-panel',
+      onclick: () => show(k),
+      onkeydown: (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        const step = (e.key === 'ArrowRight') === (L.lang !== 'ar') ? 1 : -1;
+        const to = (tabs.indexOf(k) + step + tabs.length) % tabs.length;
+        show(tabs[to]);
+        tabBtns[to].focus();
+      }
+    }, t(k === 'families' ? 'md_tab_families' : 'md_tab_drawings')));
+    function show(k) {
+      draftTab = k;
+      tabBtns.forEach((b, i) => {
+        b.setAttribute('aria-selected', tabs[i] === k ? 'true' : 'false');
+        b.tabIndex = tabs[i] === k ? 0 : -1;
+      });
+      panel.setAttribute('aria-labelledby', 'md-tab-' + k);
+      panel.replaceChildren(k === 'families' ? draftFamilies(data)
+        : pagesPanel({ key: id + '|draft|' + data.sentOn, page: (name) => api.readBlob({ id, part: 'draft', name }) }, data.pages, []));
+    }
+    mount(shell('projects', el('article', { class: 'viewer md-view', 'aria-labelledby': 'md-title' },
+      el('p', { class: 'back' }, el('a', { href: '#/job/' + id, text: t('vw_back') })),
+      el('header', { class: 'vw-head' },
+        el('h1', { id: 'md-title' }, el('bdi', { text: job.project }), ' ', el('span', { class: 'md-h-sub', text: t('md_title') })),
+        el('p', { class: 'vw-meta' }, ltr(job.id), ', ', t('md_made', { when: fmtTime(data.sentOn) }))),
+      job.machineDraft ? el('div', { class: 'md-note', role: 'note' }, draftLabel(job), el('p', { class: 'hint', text: t('md_not_version') })) : null,
+      el('p', { class: 'md-sum', text: job.machineDraft ? draftSum(job.machineDraft) : '' }),
+      el('div', { class: 'vw-tabs', role: 'tablist', 'aria-label': t('md_title') }, tabBtns),
+      panel)));
+    show(draftTab);
+  }
+
+  // The families of the draft count in a table, each with its picture, what it looks like and its count per sheet; the
+  // families the machine held back follow under a heading of their own, with why each was held; then the sheets it
+  // could not read.
+  function draftFamilies(d) {
+    const sheet = (s) => el('bdi', { dir: 'ltr', text: s });
+    const perSheet = (f) => {
+      const keys = Object.keys(f.sheets || {});
+      return keys.length ? el('ul', { class: 'md-per' }, keys.map((s) => el('li', null, sheet(s), ': ', String(f.sheets[s])))) : el('span', { class: 'muted', text: t('none') });
+    };
+    const pic = (f) => (f.pic
+      ? el('span', { class: 'lg-pic md-pic' }, el('img', { src: f.pic, alt: t('md_pic_of', { code: f.code }) }))
+      : el('span', { class: 'lg-pic lg-nopic md-pic', text: t('lg_no_pic') }));
+    const table = (list, held) => el('table', { class: 'register md-table' },
+      el('thead', null, el('tr', null, ['md_col_pic', 'md_col_family', 'md_col_count', 'md_col_sheets'].map((h) => el('th', { scope: 'col', text: t(h) })))),
+      el('tbody', null, list.map((f) => el('tr', null,
+        el('td', { 'data-label': t('md_col_pic') }, pic(f)),
+        el('td', { 'data-label': t('md_col_family') },
+          el('p', { class: 'md-code' }, ltr(f.code)),
+          f.describe ? el('p', null, el('bdi', { text: f.describe })) : null,
+          f.title ? el('p', { class: 'muted' }, tn('md_titled', { title: f.title })) : null,
+          held && f.note ? el('p', { class: 'hint' }, el('bdi', { text: f.note })) : null),
+        el('td', { class: 'num', 'data-label': t('md_col_count') }, String(f.count)),
+        el('td', { 'data-label': t('md_col_sheets') }, perSheet(f))))));
+    const notRead = d.sheets.filter((s) => s.error);
+    return el('div', { class: 'md-panel' },
+      d.families.length ? table(d.families, false) : el('p', { class: 'empty', text: t('md_none') }),
+      d.held.length ? el('section', { class: 'md-held', 'aria-labelledby': 'md-held-h' },
+        el('h2', { id: 'md-held-h', text: t('md_held_title') }),
+        el('p', { class: 'hint', text: t('md_held_hint') }),
+        table(d.held, true)) : null,
+      notRead.length ? el('section', { class: 'md-notread', 'aria-labelledby': 'md-nr-h' },
+        el('h2', { id: 'md-nr-h', text: t('md_not_read') }),
+        el('ul', null, notRead.map((s) => el('li', null, sheet(s.id), ' (', el('bdi', { text: s.error }), ')')))) : null);
   }
 
   function dateGivenField(id) {
@@ -6161,7 +6286,7 @@
     moved = moved || (shownRoute !== null && shownRoute !== h);
     shownRoute = h;
     concernDrafts.forEach((d) => d.subs.clear());
-    if (!h.startsWith('/job/') || !h.includes('/v/')) {
+    if (!h.startsWith('/job/') || !(h.includes('/v/') || h.endsWith('/draft'))) {
       if (!h.startsWith('/shared/')) forgetPages();
     }
     // Full screen belongs to the check view: leaving it leaves full screen too.
@@ -6195,6 +6320,7 @@
       let m;
       if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)\/check$/))) renderCheckView(m[1], Number(m[2]));
       else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/v\/(\d+)(?:\/c\/([A-Za-z0-9-]+)\/(\d+))?$/))) renderViewer(m[1], Number(m[2]), m[3] ? { ref: m[3], n: Number(m[4]) } : null);
+      else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)\/draft$/))) renderDraft(m[1]);
       else if ((m = h.match(/^\/job\/([A-Za-z0-9-]+)$/))) renderJob(m[1]);
       else if (h === '/new') renderNew();
       else if (h === '/check') renderCheck();

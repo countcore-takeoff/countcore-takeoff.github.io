@@ -219,6 +219,8 @@
       o.eta = eta(j);
       delete o.queryList;
       delete o.queryAnswers;
+      // The draft count's preview is read on its own page; the project carries its summary only.
+      delete o.draftData;
       return o;
     };
     // The legend list as the backend keeps it: the entries the PC sent, and the team's marks by key.
@@ -989,6 +991,18 @@
         throw fail('e_state');
       },
 
+      // The draft count the takeoff PC sent before V1, as the backend gives it.
+      async getDraft(id) {
+        const j = find(id);
+        if (j.filesDeletedOn) throw fail('e_gone');
+        if (!j.draftData || !j.machineDraft) throw fail('e_not_found');
+        if (!db.log.some((x) => x.email === user.email && x.action === 'view' && x.job === j.id && x.detail === 'draft count')) {
+          logIt('view', j.id, 'draft count');
+          commit();
+        }
+        return wait(Object.assign(clone(j.draftData), { sentOn: j.machineDraft.sentOn }));
+      },
+
       async getSymbols(id) {
         return wait(symbolsOf(find(id)));
       },
@@ -1150,6 +1164,11 @@
           if (!x) throw fail('e_not_found');
           if (j.inputGone) throw fail('e_gone');
           size = x.size;
+        } else if (where.part === 'draft') {
+          // A page image of the draft count.
+          const p = ((j.draftData || {}).pages || []).find((y) => y.name === where.name);
+          if (!p) throw fail('e_not_found');
+          return demoPage(p.label, j.id + 'draft' + p.name);
         } else {
           const ver = version(j, where.v);
           if (where.part === 'page') {
@@ -1320,7 +1339,7 @@
   // a request sent a little later answers in seconds. So a read with no answer after 30 seconds is sent once
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
-    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage'];
+    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage', 'getDraft'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -1329,7 +1348,7 @@
 
   function repeatable(body) {
     // The first piece of a file goes in the access log, so only later pieces and page images are sent again.
-    if (body.action === 'readFile') return body.start > 0 || body.part === 'page';
+    if (body.action === 'readFile') return body.start > 0 || body.part === 'page' || body.part === 'draft';
     return READS.indexOf(body.action) >= 0;
   }
 
@@ -1686,7 +1705,8 @@
       createShare: (body) => call('createShare', body),
       revokeShare: (id, shareId) => call('revokeShare', { id, shareId }),
       viewVersion: (id, v) => call('viewVersion', { id, v }),
-      readBlob: (where, onProgress, stop) => readWhole(call, where, onProgress, where.part === 'page' ? 'image/jpeg' : '', stop),
+      getDraft: (id) => call('getDraft', { id }),
+      readBlob: (where, onProgress, stop) => readWhole(call, where, onProgress, where.part === 'page' || where.part === 'draft' ? 'image/jpeg' : '', stop),
       serviceStatus: (o) => call('serviceStatus', null, q(o)),
       staffDirectory: (o) => call('staffDirectory', null, q(o)),
       listPeople: () => call('listPeople', { filter: 'all' }),
@@ -1817,7 +1837,7 @@
   const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts'];
   // Calls that change nothing kept here. A version opened for the first time is marked received on the project:
   // the project page then shows what it kept and corrects it when the new answer comes.
-  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'readBlob', 'reportError'];
+  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'readBlob', 'reportError'];
 
   // An answer loaded ahead (out.ahead) is shown as it is, without asking again, when its page opens this soon after.
   const AHEAD_FRESH_MS = 10000;
