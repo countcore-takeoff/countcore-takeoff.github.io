@@ -1468,31 +1468,96 @@
     return new Blob(parts, { type: type || 'application/octet-stream' });
   }
 
-  // Uploads go straight to Drive in 8 MB pieces through a resumable upload link from the backend.
-  async function putFile(uploadUrl, file, onChunk) {
-    const CHUNK = 8 * 1024 * 1024;
-    if (file.size === 0) {
-      await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Range': 'bytes */0' }, credentials: 'omit' });
-      return;
-    }
+  // Uploads go straight to Drive in 8 MB pieces through a resumable upload link from the backend. A piece lost to a
+  // broken line, a server error or a busy answer (5xx, 408, 429) is tried again up to three times, after about 1, 2
+  // and 4 seconds. Before each new try the link is asked what it holds (an empty PUT with Content-Range bytes */size),
+  // as Google's own browser upload sample does, and the file carries on from there, so one dropped piece no longer
+  // fails a whole send. ask is set for a link an earlier try used: it is asked first. onChunk gets the bytes Drive
+  // holds, which go back when it kept less of a piece than was sent, so the bar shows what is really stored.
+  const UPLOAD_CHUNK = 8 * 1024 * 1024;
+  const UPLOAD_WAITS = [1000, 2000, 4000];
+  async function putFile(uploadUrl, file, onChunk, ask) {
+    const size = file.size;
+    const name = file.name;
     let start = 0;
-    while (start < file.size) {
-      const end = Math.min(start + CHUNK, file.size);
-      let res;
+    let tries = 0;
+    let asking = !!ask;
+    for (;;) {
+      // An empty file has no piece to send: asking is how it is finished.
+      if (size === 0) asking = true;
+      const end = asking ? start : Math.min(start + UPLOAD_CHUNK, size);
+      let res = null;
       try {
         res = await fetch(uploadUrl, {
           method: 'PUT',
-          headers: { 'Content-Range': 'bytes ' + start + '-' + (end - 1) + '/' + file.size },
-          body: file.slice(start, end),
+          headers: { 'Content-Range': asking ? 'bytes */' + size : 'bytes ' + start + '-' + (end - 1) + '/' + size },
+          body: asking ? undefined : file.slice(start, end),
           credentials: 'omit'
         });
       } catch (e) {
-        throw fail('e_upload', { name: file.name, s: 'offline' });
+        res = null;
       }
-      if (!(res.ok || res.status === 308)) throw fail('e_upload', { name: file.name, s: res.status });
-      start = end;
-      onChunk(end);
+      const status = res ? res.status : 0;
+      if (status === 200 || status === 201) {
+        onChunk(size);
+        return;
+      }
+      if (status === 404 || status === 410) throw fail('e_upload_gone', { name });
+      if (status === 308) {
+        const range = /^bytes=0-(\d+)$/.exec(String(res.headers.get('Range') || '').trim());
+        // An answer to the question with no range means Drive holds nothing yet. After a piece, a range the browser
+        // cannot read is taken as the whole piece kept, as the site always did.
+        const held = range ? Number(range[1]) + 1 : asking ? 0 : end;
+        if (held > size) throw fail('e_upload_server', { name });
+        const gained = held > start;
+        if (asking || gained) {
+          start = held;
+          onChunk(held);
+        }
+        // The next piece goes from there. A piece that gained nothing counts as lost, so a link that keeps none of
+        // what it is sent cannot go round for ever; so does a file held whole but not yet finished, which is asked
+        // about again.
+        if (held < size && (asking || gained)) {
+          if (!asking) tries = 0;
+          asking = false;
+          continue;
+        }
+      } else if (status !== 0 && status !== 408 && status !== 429 && status < 500) {
+        throw fail('e_upload_server', { name });
+      }
+      if (tries >= UPLOAD_WAITS.length) throw fail(status === 0 ? 'e_upload_offline' : 'e_upload_tries', { name });
+      await new Promise((r) => setTimeout(r, UPLOAD_WAITS[tries]));
+      tries++;
+      asking = true;
     }
+  }
+
+  // One file of a send or an add, with what is known of it from an earlier try kept in again.up by file: the link it
+  // went up by and whether Drive has all of it. A file stored by an earlier try is not sent again, and one cut off
+  // part way carries on by the same link from what Drive holds. to names the project or the add the link belongs to,
+  // so a link is never used for another one. open asks the backend for a new link.
+  async function upOne(again, to, file, name, open, onChunk) {
+    const was = again ? again.up.get(file) : null;
+    if (was && was.to === to && was.name === name) {
+      if (was.done) {
+        onChunk(file.size);
+        return;
+      }
+      try {
+        await putFile(was.url, file, onChunk, true);
+        was.done = true;
+        return;
+      } catch (err) {
+        if (err.key !== 'e_upload_gone') throw err;
+        // The link ran out: the file starts again on a new one. Drive drops what the old link held.
+        onChunk(0);
+      }
+    }
+    const { uploadUrl } = await open();
+    const entry = { to, name, url: uploadUrl, done: false };
+    if (again) again.up.set(file, entry);
+    await putFile(uploadUrl, file, onChunk);
+    entry.done = true;
   }
 
   function remoteApi(user) {
@@ -1543,17 +1608,24 @@
         }
         return total;
       },
-      async createJob(meta, files, onProgress) {
+      // again is the send form's memory of earlier tries: { requestId, id, up }. The backend answers the same request
+      // id with the project the first try made, so Send pressed again after a lost reply makes no second project.
+      async createJob(meta, files, onProgress, again) {
         const total = files.reduce((s, x) => s + x.file.size, 0) || 1;
-        const job = await call('createJob', { meta, files: files.map((x) => ({ name: x.file.name, size: x.file.size, type: x.file.type, kind: x.kind })) });
+        const body = { meta, files: files.map((x) => ({ name: x.file.name, size: x.file.size, type: x.file.type, kind: x.kind })) };
+        if (again) body.requestId = again.requestId;
+        const job = await call('createJob', body);
+        if (again) again.id = job.id;
+        // Sent already: an earlier try got this far and only its answer was lost.
+        if (job.status !== 'uploading') return job;
         let done = 0;
         for (let i = 0; i < files.length; i++) {
           const f = files[i].file;
           // The backend may tidy a file name, so the upload uses the name it kept.
           const name = job.files[i].name;
-          const { uploadUrl } = await call('startUpload', { id: job.id, name, size: f.size, type: f.type });
           const base = done;
-          await putFile(uploadUrl, f, (n) => onProgress && onProgress(base + n, total));
+          await upOne(again, job.id, f, name, () => call('startUpload', { id: job.id, name, size: f.size, type: f.type }),
+            (n) => onProgress && onProgress(base + n, total));
           done += f.size;
         }
         return call('submitJob', { id: job.id });
@@ -1561,17 +1633,24 @@
       setTeam: (id, team) => call('setTeam', { id, team }),
       editDetails: (id, meta) => call('editDetails', { id, meta }),
       // Files added after sending go up as the send form's do, and reach the project only once all are stored.
-      async addFiles(id, files, note, onProgress, kind) {
+      // again, when given, is the add form's memory of an earlier try of the same files: { addId, kept, up }, kept
+      // being the file list the backend answered. A try after a failure carries on in the add the first one opened,
+      // so no file goes up twice.
+      async addFiles(id, files, note, onProgress, kind, again) {
         const total = files.reduce((s, f) => s + f.size, 0) || 1;
-        const add = await call('addFiles', { id, note: note || '', files: files.map((f) => ({ name: f.name, size: f.size, type: f.type, kind: kind || undefined })) });
+        let add = again && again.addId ? { addId: again.addId, files: again.kept } : null;
+        if (!add) {
+          add = await call('addFiles', { id, note: note || '', files: files.map((f) => ({ name: f.name, size: f.size, type: f.type, kind: kind || undefined })) });
+          if (again) Object.assign(again, { addId: add.addId, kept: add.files });
+        }
         let done = 0;
         for (let i = 0; i < files.length; i++) {
           const f = files[i];
           // The backend may tidy a file name, so the upload uses the name it kept.
           const name = add.files ? add.files[i].name : f.name;
-          const { uploadUrl } = await call('startUpload', { id, add: add.addId, name, size: f.size, type: f.type });
           const base = done;
-          await putFile(uploadUrl, f, (n) => onProgress && onProgress(base + n, total));
+          await upOne(again, 'add ' + add.addId, f, name, () => call('startUpload', { id, add: add.addId, name, size: f.size, type: f.type }),
+            (n) => onProgress && onProgress(base + n, total));
           done += f.size;
         }
         return call('addFilesDone', { id, addId: add.addId });

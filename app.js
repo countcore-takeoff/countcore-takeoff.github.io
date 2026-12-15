@@ -847,6 +847,31 @@
     };
   }
 
+  // Closing or reloading the page while files go up would stop them part way, so the browser asks first. The
+  // listener is on only while an upload runs: at other times the page leaves and comes back as fast as before.
+  let uploadsRunning = 0;
+  function holdPage(e) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+  async function whileUploading(run) {
+    if (uploadsRunning++ === 0) window.addEventListener('beforeunload', holdPage);
+    try {
+      return await run();
+    } finally {
+      if (--uploadsRunning === 0) window.removeEventListener('beforeunload', holdPage);
+    }
+  }
+
+  // A request id for one send: a UUID where the browser makes one, or else the time and random hex.
+  function requestId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    return Date.now().toString(36) + '-' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
   function forgetPages() {
     for (const url of pageUrls.values()) URL.revokeObjectURL(url);
     pageUrls.clear();
@@ -2032,12 +2057,16 @@
       // Everything below belongs to the session that pressed Send. If that person signs out meanwhile, the rest is
       // dropped: no shares made with another session, no message, no move.
       const mine = api;
+      // One request id for as long as this form is open, made at the first Send. Send pressed again after a failure
+      // reuses it, so a project made by a try whose answer was lost is found and not made twice, and the files that
+      // try stored are not sent again. It is kept here only, never in the browser's storage.
+      if (!d.again) d.again = { requestId: requestId(), id: '', up: new Map() };
       let job;
       try {
-        job = await mine.createJob(meta, files, (a, b) => {
+        job = await whileUploading(() => mine.createJob(meta, files, (a, b) => {
           d.prog = [a, b];
           if (d.bar && d.bar.node.isConnected) d.bar.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) }));
-        });
+        }, d.again));
       } catch (err) {
         if (api !== mine) return;
         d.sending = false;
@@ -3423,7 +3452,7 @@
       if (bad) return;
       btn.disabled = true;
       try {
-        const next = await api.reportIssue(j.id, said, files, date.box.value, draftPayload(d));
+        const next = await whileUploading(() => api.reportIssue(j.id, said, files, date.box.value, draftPayload(d)));
         concernDrafts.delete(d.key);
         redraw(next);
         say(t('i_say'));
@@ -3573,6 +3602,8 @@
     function open(kind) {
       const types = kind === 'document' ? cfg.documentFiles : [...new Set((cfg.drawingFiles + ',' + cfg.documentFiles).split(','))].join(',');
       const files = [];
+      // What an earlier try of this form sent, while the form is open.
+      let again = null;
       const input = el('input', { type: 'file', id: 'ad-files', multiple: true, accept: types, class: 'sr-only', 'aria-describedby': 'ad-files-hint' });
       const list = el('ul', { class: 'files' });
       const fileMsg = el('div');
@@ -3608,8 +3639,14 @@
         send.disabled = true;
         cancel.disabled = true;
         const mine = api;
+        const said = note.value.trim();
+        // Pressed again after a failure with the same files and note, the add carries on where it stopped. Any change
+        // starts a new one.
+        if (!again || again.note !== said || again.list.length !== files.length || again.list.some((f, i) => f !== files[i])) {
+          again = { list: files.slice(), note: said, addId: '', kept: null, up: new Map() };
+        }
         try {
-          const next = await mine.addFiles(j.id, files, note.value.trim(), (a, b) => bar.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) })), kind || undefined);
+          const next = await whileUploading(() => mine.addFiles(j.id, files, said, (a, b) => bar.set(a, b, t('uploading', { a: fmtSize(a), b: fmtSize(b) })), kind || undefined, again));
           if (api !== mine) return;
           addedTo = j.id;
           redraw(next);
