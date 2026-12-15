@@ -1476,10 +1476,12 @@
   // holds, which go back when it kept less of a piece than was sent, so the bar shows what is really stored.
   const UPLOAD_CHUNK = 8 * 1024 * 1024;
   const UPLOAD_WAITS = [1000, 2000, 4000];
-  async function putFile(uploadUrl, file, onChunk, ask) {
+  async function putFile(uploadUrl, file, onChunk, ask, known) {
     const size = file.size;
     const name = file.name;
     let start = 0;
+    // What Drive has said it holds on this link: from an earlier try (known), then from each answer.
+    let kept = known || 0;
     let tries = 0;
     let asking = !!ask;
     for (;;) {
@@ -1505,13 +1507,16 @@
       if (status === 404 || status === 410) throw fail('e_upload_gone', { name });
       if (status === 308) {
         const range = /^bytes=0-(\d+)$/.exec(String(res.headers.get('Range') || '').trim());
-        // An answer to the question with no range means Drive holds nothing yet. After a piece, a range the browser
-        // cannot read is taken as the whole piece kept, as the site always did.
-        const held = range ? Number(range[1]) + 1 : asking ? 0 : end;
+        // Drive leaves the range out only while it holds nothing, and never forgets what it has said it holds. Whether
+        // it lets the browser read the range is not yet tried on the live service, so an answer to the question with
+        // no range is taken as what Drive last said it held (0 when it has said nothing), never as less. After a
+        // piece, a range the browser cannot read is taken as the whole piece kept, as the site always did.
+        const held = range ? Number(range[1]) + 1 : asking ? kept : end;
         if (held > size) throw fail('e_upload_server', { name });
         const gained = held > start;
         if (asking || gained) {
           start = held;
+          kept = held;
           onChunk(held);
         }
         // The next piece goes from there. A piece that gained nothing counts as lost, so a link that keeps none of
@@ -1544,7 +1549,7 @@
         return;
       }
       try {
-        await putFile(was.url, file, onChunk, true);
+        await putFile(was.url, file, (n) => { was.held = n; onChunk(n); }, true, was.held);
         was.done = true;
         return;
       } catch (err) {
@@ -1554,9 +1559,9 @@
       }
     }
     const { uploadUrl } = await open();
-    const entry = { to, name, url: uploadUrl, done: false };
+    const entry = { to, name, url: uploadUrl, done: false, held: 0 };
     if (again) again.up.set(file, entry);
-    await putFile(uploadUrl, file, onChunk);
+    await putFile(uploadUrl, file, (n) => { entry.held = n; onChunk(n); });
     entry.done = true;
   }
 
