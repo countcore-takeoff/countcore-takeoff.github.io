@@ -1970,6 +1970,70 @@
     return data;
   }
 
+  // ---------- a project sent before ----------
+
+  // A send that repeats an open project costs a whole count on the takeoff PC, so Send first looks through the open
+  // projects the person can see. Two names match when they are the same once case, accents, spaces and punctuation
+  // are set aside and revision marks are taken off the end: a bare number (2), a revision word on its own or with a
+  // number or letter (rev 2, revision B, version 3, R 2, v3, R02). A file matches when a project already holds one
+  // of the same name and size. A project reached through a position is listed without its files, so only its name
+  // is compared.
+  const REV_WORDS = new Set(['rev', 'revision', 'revised', 'ver', 'version', 'مراجعة', 'اصدار', 'نسخة']);
+  function nameKey(name) {
+    const words = String(name || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const num = (w) => /^\p{Nd}+$/u.test(w);
+    while (words.length > 1) {
+      const last = words[words.length - 1];
+      const before = words[words.length - 2];
+      if (words.length > 2 && (REV_WORDS.has(before) ? num(last) || /^\p{L}$/u.test(last) : (before === 'r' || before === 'v') && num(last))) words.splice(-2);
+      else if (num(last) || REV_WORDS.has(last) || /^(r|v|rev|ver)\p{Nd}+$/u.test(last)) words.pop();
+      else break;
+    }
+    return words.join('');
+  }
+  // A file name as the backend keeps it, which may tidy it, with its size.
+  const fileKey = (name, size) => String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 200).toLowerCase() + '|' + size;
+  // The form as it was when its sender chose to send it anyway: the same form sent again is not asked about again.
+  const sendSeen = (d) => JSON.stringify([nameKey(d.project), d.drawings.concat(d.docs).map((f) => fileKey(f.name, f.size)).sort()]);
+  // The open projects that look like the form, each with whether the name matched and the files it already holds.
+  // The project an earlier try of this form made is never one of them.
+  function lookAlikes(jobs, d) {
+    const key = nameKey(d.project);
+    const picked = new Set(d.drawings.concat(d.docs).map((f) => fileKey(f.name, f.size)));
+    const out = [];
+    for (const j of jobs || []) {
+      if (!CLOSABLE.includes(j.status) || (d.again && d.again.id === j.id)) continue;
+      const files = [];
+      for (const f of j.files || []) if (picked.has(fileKey(f.name, f.size)) && !files.includes(f.name)) files.push(f.name);
+      const named = !!key && nameKey(j.project) === key;
+      if (named || files.length) out.push({ job: j, named, files });
+    }
+    return out;
+  }
+  // The projects the person can see, read now. The answer kept from an earlier read stands in when the read fails;
+  // with neither, the send goes on unchecked.
+  async function projectsNow(mine) {
+    try { return await mine.listJobs(); } catch (err) { return (mine.kept && mine.kept('listJobs')) || null; }
+  }
+  // The warning on the send form: the projects that matched, with links, and the two choices.
+  const DUP_SHOWN = 8;
+  function dupPanel(matches, onSend, onBack) {
+    const id = 'ask-' + (++askSeq);
+    const shown = matches.slice(0, DUP_SHOWN);
+    const back = el('button', { type: 'button', class: 'link dup-back', text: t('dup_back'), onclick: onBack });
+    const panel = el('div', { class: 'ask-first dup-ask', role: 'group', 'aria-labelledby': id },
+      el('p', { id, text: t('dup_ask') }),
+      el('p', { text: t('dup_why') }),
+      el('ul', { class: 'plain dup-list' }, shown.map((m) => el('li', null,
+        el('a', { href: '#/job/' + m.job.id }, ltr(m.job.id), ' ', el('bdi', { text: m.job.project })),
+        statusTag(m.job),
+        m.named ? el('span', { class: 'sub', text: t('dup_named') }) : null,
+        m.files.length ? el('span', { class: 'sub' }, tn('dup_files', { list: el('span', null, listNodes(m.files)) })) : null))),
+      matches.length > shown.length ? el('p', { text: t('dup_more', { n: matches.length - shown.length }) }) : null,
+      el('div', { class: 'send-row' }, el('button', { type: 'button', class: 'btn dup-send', text: t('dup_send'), onclick: onSend }), back));
+    return { panel, back };
+  }
+
   function renderNew() {
     if (!draft) draft = newDraft();
     const d = draft;
@@ -1980,7 +2044,7 @@
     const back = el('button', { type: 'button', class: 'btn btn-quiet', text: t('np_back'), onclick: () => go(d.step - 1, false) });
     const next = el('button', { type: 'submit', class: 'btn', text: d.step === steps.length - 1 ? t('send_btn') : t('np_next') });
     const progress = progressBar();
-    const form = el('form', { class: 'np', novalidate: true, onsubmit: (e) => { e.preventDefault(); if (d.sending) return; d.step === steps.length - 1 ? send() : go(d.step + 1, true); } },
+    const form = el('form', { class: 'np', novalidate: true, onsubmit: (e) => { e.preventDefault(); if (d.sending || d.checking) return; d.step === steps.length - 1 ? send() : go(d.step + 1, true); } },
       body,
       msg,
       el('div', { class: 'np-actions' },
@@ -1998,12 +2062,29 @@
     // Drawn again while the files are going up (another language, or back from another page): the form stays
     // locked and the bar carries on.
     d.bar = progress;
-    if (d.sending) {
+    if (d.sending || d.checking) {
       next.disabled = true;
       back.disabled = true;
       if (d.prog) progress.set(d.prog[0], d.prog[1], t('uploading', { a: fmtSize(d.prog[0]), b: fmtSize(d.prog[1]) }));
     }
     if (d.sendError) { msg.replaceChildren(errorBox(d.sendError)); d.sendError = null; }
+    // An open project looks like this one: the warning stays, through a redraw, until the sender picks.
+    let dupFocus = null;
+    if (d.dupWarn && d.step === steps.length - 1) {
+      const { panel, back: stay } = dupPanel(d.dupWarn, () => {
+        d.dupWarn = null;
+        d.dupOk = sendSeen(d);
+        msg.replaceChildren();
+        send();
+      }, () => {
+        d.dupWarn = null;
+        msg.replaceChildren();
+        next.focus();
+      });
+      msg.replaceChildren(panel);
+      if (d.dupFocus) dupFocus = stay;
+      d.dupFocus = false;
+    }
 
     const builders = [stepPeople, stepProject, stepFiles, stepScope];
     const check = builders[d.step](d, body);
@@ -2014,7 +2095,10 @@
       flagFields(body, problems.fields, box);
     }
     function go(i, validate) {
+      // The form stays where it is while Send looks for a project like it.
+      if (d.checking) return;
       msg.replaceChildren();
+      d.dupWarn = null;
       if (validate) {
         // Every step up to the one asked for must pass.
         for (let s = d.step; s < i; s++) {
@@ -2036,6 +2120,7 @@
 
     async function send() {
       msg.replaceChildren();
+      d.dupWarn = null;
       const problems = check();
       // The earlier steps are checked again, in case anything was changed in another language or tab.
       if (!d.project.trim()) problems.push(t('p_project'));
@@ -2045,6 +2130,26 @@
       if (!d.legend) problems.push(t('p_legend'));
       if (!d.rfp) problems.push(t('p_rfp'));
       if (problems.length) { stop(problems); return; }
+      // Before anything goes up, the open projects are read now and compared with the form. A match stops here
+      // with the warning on the form; a form its sender already chose to send anyway is not asked about again.
+      if (d.dupOk !== sendSeen(d)) {
+        const asking = api;
+        next.disabled = true;
+        back.disabled = true;
+        d.checking = true;
+        let jobs;
+        try { jobs = await projectsNow(asking); } finally { d.checking = false; }
+        // Signed out, or the form cancelled, meanwhile: nothing is sent.
+        if (api !== asking || draft !== d) return;
+        const matches = lookAlikes(jobs, d);
+        if (matches.length) {
+          d.dupWarn = matches;
+          d.dupFocus = true;
+          if (draft === d && route() === '/new') renderNew();
+          else trayNote(tn('dup_away', { project: d.project.trim(), link: el('a', { href: '#/new', text: t('np_title') }) }), true);
+          return;
+        }
+      }
       const meta = Object.assign(draftMeta(d), {
         team: d.team.slice(), keepHours: keptHours(d), reviewCheck: !!d.reviewCheck,
         drawingsLater: !d.drawings.length && !!d.drawingsLater, docsLater: !d.docs.length && !!d.docsLater
@@ -2119,6 +2224,8 @@
       d.sending ? null : unitAsk(d),
       stepper,
       form));
+    // The keyboard goes to Go back when the warning first shows, so a second press of Enter sends nothing.
+    if (dupFocus) dupFocus.focus();
   }
 
   // What the send form and the edit form send about the project, from the draft: the systems, or every one when they

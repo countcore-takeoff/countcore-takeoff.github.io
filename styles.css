@@ -1005,6 +1005,10 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 .ask-first .field { margin-top: 12px; }
 .ask-first textarea { width: 100%; }
 .ask-first .send-row { margin-top: 12px; }
+/* The same box on the send form, when an open project looks like the one being sent: each project with what matched. */
+.dup-list { display: grid; gap: 10px; margin: 4px 0 0; }
+.dup-list .tag { margin-inline-start: 10px; }
+.dup-list .sub { display: block; margin-top: 2px; color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
 .keep .hint { margin-top: 2px; padding-inline-start: 25px; font-size: 13px; }
 
 .progress-track { height: 6px; background: var(--rule); border-radius: 999px; overflow: hidden; }
