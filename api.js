@@ -1370,11 +1370,12 @@
   }
 
   // quiet: a read made in the background while the page shows what it had, so it never shows the slow line.
-  async function post(body, quiet) {
+  // keep: the request goes on when the tab closes (keepalive), as Sign out does.
+  async function post(body, quiet, keep) {
     let slow = false;
     const timer = !quiet && UNSEEN.indexOf(body.action) < 0 ? setTimeout(() => { slow = true; slowBy(1); }, SLOW_MS) : 0;
     try {
-      if (!repeatable(body)) return await send(body, 0);
+      if (!repeatable(body)) return await send(body, 0, keep);
       try {
         return await send(body, FIRST_WAIT_MS);
       } catch (err) {
@@ -1388,7 +1389,7 @@
   }
 
   // One request. limit, when set, is how many milliseconds to wait for the whole answer.
-  async function send(body, limit) {
+  async function send(body, limit, keep) {
     const ctl = limit ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), limit) : 0;
     // No answer from the backend's own code: no connection, an error page from the host, or no answer in time.
@@ -1403,6 +1404,7 @@
           credentials: 'omit',
           cache: 'no-store',
           referrerPolicy: 'no-referrer',
+          keepalive: !!keep,
           signal: ctl ? ctl.signal : undefined
         });
       } catch (e) {
@@ -1431,12 +1433,13 @@
 
   function caller(user) {
     // o: { quiet } for a read in the background; { ahead } for a read made before any page asks for it, which leaves
-    // a sign-out or the details form to the page's own read and so changes nothing on the page.
+    // a sign-out or the details form to the page's own read and so changes nothing on the page; { keep } for a request
+    // that must go on if the tab closes.
     return async function call(action, body, o) {
       const ahead = !!(o && o.ahead);
       if (!user.session || (user.exp && user.exp * 1000 < Date.now() + 30000)) throw ahead ? fail('e_signed_out') : signedOut();
       try {
-        return await post(Object.assign({ action, session: user.session }, body || {}), !!(o && o.quiet));
+        return await post(Object.assign({ action, session: user.session }, body || {}), !!(o && o.quiet), !!(o && o.keep));
       } catch (err) {
         if (ahead) throw err;
         if (err.key === 'e_signed_out') throw signedOut();
@@ -1608,7 +1611,7 @@
       saveProfile: (profile) => call('saveProfile', { profile }),
       setUnit: (unit) => call('setUnit', { unit }),
       signOutAll: () => call('signOutAll'),
-      endSession: () => call('endSession', null, { quiet: true, ahead: true }),
+      endSession: () => call('endSession', null, { quiet: true, ahead: true, keep: true }),
       listJobs: (o) => call('listJobs', null, q(o)),
       getJob: (id, o) => call('getJob', { id }, q(o)),
       async getJobPage(id, o) {
@@ -1735,7 +1738,7 @@
       mode: 'remote',
       me: () => call('me'),
       signOutAll: () => call('signOutAll'),
-      endSession: () => call('endSession', null, { quiet: true, ahead: true }),
+      endSession: () => call('endSession', null, { quiet: true, ahead: true, keep: true }),
       listShared: () => call('listShared'),
       acceptShare: (shareId) => call('acceptShare', { shareId }),
       viewShared: (shareId) => call('viewVersion', { shareId }),
