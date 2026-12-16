@@ -3645,7 +3645,7 @@
     const msg = el('div', { class: 'mk-msg' });
     const state = el('div', { class: 'mk-state' });
     const pick = el('select', { id: 'mk-pick' });
-    const reject = el('button', { type: 'button', class: 'btn btn-small', text: t('mk_reject'), onclick: () => chosen && send([{ kind: 'reject', page: pageName_(), mark: chosen }]) });
+    const reject = el('button', { type: 'button', class: 'btn btn-small', text: t('mk_reject'), onclick: () => chosen && send([rejectOf(chosen)]) });
     const leave = el('button', { type: 'button', class: 'link', text: t('mk_leave'), onclick: () => select('') });
     const codes = el('select', { id: 'mk-code' });
     const place = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-pressed': 'false', onclick: () => setAdding(adding ? '' : codes.value) });
@@ -3666,7 +3666,15 @@
       const k = data && data.codes[c];
       return !k || k.label === c ? c : k.label + ' (' + c + ')';
     };
-    const open = (e) => !e.done && !e.failed;
+    const open = (e) => !e.done && !e.failed && !e.undone;
+    // A mark is named by its code and number with its label: two marks can carry one label.
+    const rejectOf = (label) => {
+      const mk = ((pageOf(pageName_()) || {}).marks || []).find((x) => x.label === label) || {};
+      return Object.assign({ kind: 'reject', page: pageName_(), mark: label }, Number.isInteger(mk.n) ? { code: mk.code, n: mk.n } : {});
+    };
+    // The name of a call that failed, used again when the same fixes are sent again, so a call whose answer was lost
+    // makes its fixes once.
+    let lastTry = null;
     const off = (page, label) => data.edits.some((e) => e.kind === 'reject' && open(e) && e.page === page && e.mark === label);
     const canEdit = () => !!(data && data.canEdit);
 
@@ -3719,7 +3727,7 @@
       state.replaceChildren(...[
         data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t('mk_held_failed', { error: data.held.error || '-' }) : t('mk_held_norecipe') }) : null,
         !data.held && data.due && pending ? el('p', { class: 'mk-due', role: 'status', text: t('mk_due', { n: pending }) }) : null].filter(Boolean));
-      hint.textContent = !canEdit() ? t('mk_read_only') : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t('mk_hint') : t('mk_none_page');
+      hint.textContent = !canEdit() ? t(data.closed === 'next' ? 'mk_closed_next' : 'mk_read_only') : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t('mk_hint') : t('mk_none_page');
       pickRow.hidden = !canEdit() || !dp || !marks.length;
       pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: x.label, text: x.label + ', ' + itemName(x.code) })));
       pick.value = chosen;
@@ -3738,10 +3746,11 @@
       if (!data.edits.length) return [];
       return [el('p', { class: 'mk-sub', text: t('mk_list_title') }), el('ul', { class: 'mk-items' }, data.edits.map((e) => {
         const what = e.kind === 'reject' ? t('mk_edit_reject', { mark: e.mark }) : t('mk_edit_add', { item: itemName(e.code) });
-        const st = e.done ? t('mk_state_done') : e.failed ? t('mk_state_failed', { why: e.failed }) : t('mk_state_wait');
+        const st = e.undone ? t('mk_state_undone') : e.done ? t('mk_state_done') : e.failed ? t('mk_state_failed', { why: e.failed })
+          : e.taken ? t('mk_state_taken') : t('mk_state_wait');
         return el('li', null,
           el('span', null, el('bdi', { text: what }), ' ', el('span', { class: 'muted' }, t('mk_on_page', { page: e.label || e.page }), ', ', ltr(shortName(e.by)), ', ', fmtTime(e.at), ': ', st)),
-          open(e) && canEdit() ? el('button', { type: 'button', class: 'link mk-undo', text: t('mk_undo'), 'aria-label': t('mk_undo_of', { what }), onclick: () => send([{ kind: 'undo', edit: e.id }]) }) : null);
+          open(e) && !e.taken && canEdit() ? el('button', { type: 'button', class: 'link mk-undo', text: t('mk_undo'), 'aria-label': t('mk_undo_of', { what }), onclick: () => send([{ kind: 'undo', edit: e.id }]) }) : null);
       }))];
     }
     function logList() {
@@ -3757,11 +3766,15 @@
       busy = true;
       paint();
       const before = data.edits.length;
+      const key = JSON.stringify(edits);
+      const rid = lastTry && lastTry.key === key ? lastTry.rid : 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
       let next;
       try {
-        next = await mine.fixMarks(m.id, m.v, edits);
+        next = await mine.fixMarks(m.id, m.v, edits, rid);
+        lastTry = null;
       } catch (err) {
         busy = false;
+        lastTry = { key, rid };
         if (api !== mine) return;
         msg.replaceChildren(errorBox(err));
         paint();
@@ -3788,7 +3801,7 @@
         poll = 0;
         if (!strip.isConnected || api !== mine || Date.now() - started > 30 * 60000) return;
         let d = null;
-        try { d = await mine.getMarks(m.id, m.v); } catch (e) { d = null; }
+        try { d = await mine.getMarks(m.id, m.v, true); } catch (e) { d = null; }
         if (!strip.isConnected || api !== mine) return;
         if (d && (d.log || []).length > seen) {
           say(t('mk_updated'));

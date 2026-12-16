@@ -471,9 +471,11 @@
     // Fixes to the marks can be made on the latest version of an open project while its drawings are on the site.
     function fixesOf(j, ver) {
       const pages = !ver.filesGoneOn && (ver.pages || []).length > 0;
-      const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed);
-      return { has: pages, canEdit: pages && ver.v === j.versions.length && !finished(j) && j.status !== 'checking',
-        due: open.length > 0, held: ver.markHeld || null, pending: open.length, log: ver.fixes || [] };
+      const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
+      // While the next version is being made the fixes close, as the backend does.
+      const next = ver.v === j.versions.length && ['received', 'counting', 'questions'].includes(j.status);
+      return { has: pages, canEdit: pages && ver.v === j.versions.length && !finished(j) && j.status !== 'checking' && !next,
+        due: open.length > 0, held: ver.markHeld || null, pending: open.length, log: ver.fixes || [], closed: next ? 'next' : '' };
     }
     function marksOf(j, ver) {
       const s = fixesOf(j, ver);
@@ -481,8 +483,8 @@
         v: ver.v,
         codes: { W01: { label: 'W', colour: '#c92f26' }, AP01: { label: 'AP', colour: '#00808c' } },
         pages: (ver.pages || []).map((p) => ({ page: p.name, label: p.label, sheet: String(p.label).split(' ')[0], w: p.w || 1600, h: p.h || 1131,
-          marks: demoSpots(p.label, j.id + p.name).map((x, i) => ({ label: 'W-' + (i + 1), code: 'W01', x: x.x, y: x.y })) })),
-        edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, log: s.log
+          marks: demoSpots(p.label, j.id + p.name).map((x, i) => ({ label: 'W-' + (i + 1), code: 'W01', n: i + 1, x: x.x, y: x.y })) })),
+        edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, log: s.log, closed: s.closed
       };
     }
 
@@ -1032,20 +1034,23 @@
       async fixMarks(id, v, edits) {
         const j = find(id);
         const ver = version(j, Number(v));
-        if (!fixesOf(j, ver).canEdit) throw fail('e_state');
+        const s0 = fixesOf(j, ver);
+        if (!s0.canEdit) throw fail(s0.closed ? 'e_fix_next' : 'e_state');
         const list = Array.isArray(edits) ? edits : [];
         if (!list.length || list.length > 50) throw fail('e_bad_request');
         const data = marksOf(j, ver);
         const store = (ver.markEdits || []).slice();
-        const open = (e) => !e.done && !e.failed;
+        const open = (e) => !e.done && !e.failed && !e.undone;
         const made = [];
         let undone = 0;
         for (const g of list) {
           if (!g || typeof g !== 'object') throw fail('e_bad_request');
           if (g.kind === 'undo') {
+            // A fix taken back stays as a record, as on the backend.
             const k = store.findIndex((e) => e.id === g.edit && open(e));
             if (k < 0) throw fail('e_bad_request');
-            store.splice(k, 1);
+            if (store[k].taken) throw fail('e_fix_taken');
+            store[k] = Object.assign({}, store[k], { undone: now(), undoneBy: user.email });
             undone++;
             continue;
           }
@@ -1053,9 +1058,9 @@
           if (!p) throw fail('e_bad_request');
           const base = { id: 'f' + Math.random().toString(36).slice(2, 12), v: ver.v, page: p.page, label: p.label, file: p.label, sheet: p.sheet, by: user.email, at: now() };
           if (g.kind === 'reject') {
-            const m = p.marks.find((x) => x.label === g.mark);
-            if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && e.mark === g.mark && !e.failed)) throw fail('e_bad_request');
-            made.push(Object.assign(base, { kind: 'reject', mark: m.label, code: m.code, x: m.x, y: m.y }));
+            const m = p.marks.find((x) => x.label === g.mark && (!Number.isInteger(g.n) || (x.n === g.n && x.code === g.code)));
+            if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && e.mark === g.mark && !e.failed && !e.undone)) throw fail('e_bad_request');
+            made.push(Object.assign(base, { kind: 'reject', mark: m.label, code: m.code, n: m.n, x: m.x, y: m.y }));
           } else if (g.kind === 'add') {
             if (!Object.prototype.hasOwnProperty.call(data.codes, g.code) || typeof g.x !== 'number' || typeof g.y !== 'number'
               || !(g.x >= 0 && g.x <= p.w && g.y >= 0 && g.y <= p.h)) throw fail('e_bad_request');
@@ -1777,8 +1782,10 @@
       getSymbols: (id, o) => call('getSymbols', { id }, q(o)),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
       setPoints: (id, v, cells) => call('setPoints', { id, v, cells }),
-      getMarks: (id, v) => call('getMarks', { id, v }),
-      fixMarks: (id, v, edits) => call('fixMarks', { id, v, edits }),
+      // poll: the drawings tab asking again while fixes wait, which the access log leaves out.
+      getMarks: (id, v, poll) => call('getMarks', poll ? { id, v, poll: true } : { id, v }),
+      // rid names the call, so one sent again after a lost answer makes its fixes once.
+      fixMarks: (id, v, edits, rid) => call('fixMarks', rid ? { id, v, edits, rid } : { id, v, edits }),
       getQueries: (id, o) => call('getQueries', { id }, q(o)),
       answerQueries: (id, answers) => call('answerQueries', { id, answers }),
       setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),
