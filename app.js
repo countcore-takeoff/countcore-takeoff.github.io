@@ -976,7 +976,12 @@
     ahead = aheadState();
     directory = null;
   }
+  // Signs out here and in every other open tab that holds the same sign-in.
   function signOut() {
+    tabs.out(user);
+    signOutHere();
+  }
+  function signOutHere() {
     const home = user && user.guest ? '/shared' : '/';
     endSession();
     wanted = null;
@@ -1040,6 +1045,83 @@
   function startDemo() {
     startSession({ email: 'demo.user' + DOMAIN, name: 'Demo user', reviewer: true, demo: true, remember: keepChoice, profile: undefined }, false);
   }
+
+  // ---------- one sign-in for the open tabs ----------
+
+  // A sign-in not kept on this device stays with the tab, so a shared computer forgets it once every tab of the site
+  // is closed. While a tab is signed in, a tab opened after it (a link in an email, say) asks it for the sign-in over
+  // a BroadcastChannel, which only this site's pages in the same browser can hear, and opens signed in too. Signing
+  // out in one tab ends that sign-in in every tab that holds it.
+  const tabs = (() => {
+    let ch = null;
+    try { if (typeof BroadcastChannel === 'function') ch = new BroadcastChannel('countcore-takeoff-tabs'); } catch (e) { ch = null; }
+    const who = (u) => (u ? { session: u.session || '', email: u.email || '', guest: !!u.guest, demo: !!u.demo } : null);
+    const same = (a, b) => !!a && !!b && (a.session || '') === (b.session || '') && (a.email || '') === (b.email || '') &&
+      !!a.guest === !!b.guest && !!a.demo === !!b.demo;
+    // A sign-in worth handing over or taking: a demo one only in the demo, a real one only while it has time left.
+    const good = (u) => !!u && typeof u === 'object' && !!u.email &&
+      (u.demo ? isDemo() : !isDemo() && !!u.session && u.exp * 1000 > Date.now() + 60000);
+    // This tab's sign-in as it saved it, while the tab is signed in with it.
+    function held() {
+      if (!user) return null;
+      for (const name of ['sessionStorage', 'localStorage']) {
+        try {
+          const u = JSON.parse(window[name].getItem(SESSION_KEY) || 'null');
+          if (good(u) && same(u, user)) return u;
+        } catch (e) { /* storage blocked */ }
+      }
+      return null;
+    }
+    let asking = null;
+    if (ch) {
+      ch.onmessage = (e) => {
+        const m = e.data || {};
+        if (m.t === 'ask') {
+          const u = held();
+          if (u) ch.postMessage({ t: 'have', id: m.id, u });
+        } else if (m.t === 'have') {
+          if (asking && m.id === asking.id) asking.take(m.u);
+        } else if (m.t === 'out') {
+          if (user && same(m.u, who(user))) signOutHere();
+        }
+      };
+    }
+    return {
+      // Asks the open tabs for their sign-in. done(u) is called with the first one that answers within waitMs, or with
+      // null. One that answers later is still taken while this tab is signed out and nobody has clicked or typed in it.
+      ask(done, waitMs) {
+        if (!ch) { done(null); return; }
+        let answered = false;
+        let touched = false;
+        const touch = () => { touched = true; };
+        const stop = () => {
+          asking = null;
+          document.removeEventListener('pointerdown', touch, true);
+          document.removeEventListener('keydown', touch, true);
+        };
+        document.addEventListener('pointerdown', touch, true);
+        document.addEventListener('keydown', touch, true);
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+        const timer = setTimeout(() => { if (!answered) { answered = true; done(null); } }, waitMs);
+        const late = setTimeout(stop, 10000);
+        asking = {
+          id,
+          take(u) {
+            if (!good(u)) return;
+            clearTimeout(late);
+            stop();
+            if (!answered) { answered = true; clearTimeout(timer); done(u); return; }
+            if (!user && !api && !touched && !msPending) done(u);
+          }
+        };
+        ch.postMessage({ t: 'ask', id });
+      },
+      // Tells the other tabs this sign-in has ended.
+      out(u) {
+        if (ch && u) ch.postMessage({ t: 'out', u: who(u) });
+      }
+    };
+  })();
 
   // ---------- Microsoft sign-in for staff ----------
 
@@ -6264,6 +6346,8 @@
   if (back) finishMicrosoft(back);
   else {
     const saved = loadSession();
-    if (saved) startSession(saved, false); else render();
+    if (saved) startSession(saved, false);
+    // With no sign-in kept here, a tab already signed in may hand over its own.
+    else tabs.ask((u) => { if (u) startSession(u, false); else render(); }, 300);
   }
 })();
