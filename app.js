@@ -4143,6 +4143,8 @@
       if (a.note) out.push(el('bdi', { class: 'pre log-note', text: a.note }));
       return out;
     }
+    // A share ended by a block typed into the Staff tab names the blocked person, not someone who ended it.
+    if (a.kind === 'unshared' && a.blocked) return tn('a_unshared_blocked', { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '' });
     // A send-back note and a closing note keep their paragraphs, on lines of their own under the entry.
     const note = (a.kind === 'sentback' || a.kind === 'closed') && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines

@@ -621,7 +621,7 @@
       a_keep: 'Marked to keep for testing', a_unkeep: 'No longer kept for testing',
       a_received: 'V{v} first opened by {by}', a_filesgone: 'Files of V{v} removed from the site. The BOQ is kept.',
       a_keephours: 'Files kept {hours} hours after opening, chosen by {by}',
-      a_shared: 'Shared with {to} by {by}', a_unshared: 'Share with {to} ended by {by}', a_team: 'Collaborators changed by {by}',
+      a_shared: 'Shared with {to} by {by}', a_unshared: 'Share with {to} ended by {by}', a_unshared_blocked: 'Share with {to} ended as {by} is blocked', a_team: 'Collaborators changed by {by}',
 
       // viewer
       vw_title: 'V{n}', vw_back: 'Back to the project', vw_boq: 'BOQ', vw_drawings: 'Completed drawings', vw_files: 'Files',
@@ -1438,7 +1438,7 @@
       a_keep: 'حُدّد للاحتفاظ به للاختبار', a_unkeep: 'أُلغي الاحتفاظ به للاختبار',
       a_received: 'فتح {by} الإصدار V{v} أول مرة', a_filesgone: 'حُذفت ملفات V{v} من الموقع، وبقي جدول الكميات.',
       a_keephours: 'اختار {by} إبقاء الملفات {hours} ساعة بعد أول فتح',
-      a_shared: 'شاركه {by} مع {to}', a_unshared: 'أنهى {by} المشاركة مع {to}', a_team: 'عدّل {by} المشاركين',
+      a_shared: 'شاركه {by} مع {to}', a_unshared: 'أنهى {by} المشاركة مع {to}', a_unshared_blocked: 'انتهت المشاركة مع {to} لأن {by} محظور', a_team: 'عدّل {by} المشاركين',
 
       vw_title: 'V{n}', vw_back: 'العودة إلى المشروع', vw_boq: 'جدول الكميات', vw_drawings: 'المخططات بعد الحصر', vw_files: 'الملفات',
       vw_filter: 'تصفية الصفوف', vw_rows: '{n} صفاً', vw_sheet: 'الورقة',
