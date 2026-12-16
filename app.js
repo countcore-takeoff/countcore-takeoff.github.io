@@ -6361,7 +6361,10 @@
   else {
     const saved = loadSession();
     if (saved) startSession(saved, false);
-    // With no sign-in kept here, a tab already signed in may hand over its own.
-    else tabs.ask((u) => { if (u) startSession(u, false); else render(); }, 300);
+    // With no sign-in kept here, a tab already signed in may hand over its own. A page that needs a sign-in, as a link
+    // in an email, waits a moment for it before showing; the public pages show at once and take a sign-in handed over
+    // a little later.
+    else if (/^\/(job\/|new$|check$|records$|products$|people$|profile$|shared\/)/.test(route())) tabs.ask((u) => { if (u) startSession(u, false); else render(); }, 300);
+    else { render(); tabs.ask((u) => { if (u) startSession(u, false); }, 0); }
   }
 })();
