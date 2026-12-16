@@ -3638,7 +3638,7 @@
     const mine = api;
     let data = null;
     let loading = null;
-    let chosen = '';       // the label of the mark selected on the page shown
+    let chosen = '';       // the key of the mark selected on the page shown (keyOf)
     let adding = '';       // the code being placed
     let poll = 0;
     let busy = false;
@@ -3667,15 +3667,20 @@
       return !k || k.label === c ? c : k.label + ' (' + c + ')';
     };
     const open = (e) => !e.done && !e.failed && !e.undone;
-    // A mark is named by its code and number with its label: two marks can carry one label.
-    const rejectOf = (label) => {
-      const mk = ((pageOf(pageName_()) || {}).marks || []).find((x) => x.label === label) || {};
-      return Object.assign({ kind: 'reject', page: pageName_(), mark: label }, Number.isInteger(mk.n) ? { code: mk.code, n: mk.n } : {});
+    // A mark is known by its code and number: two marks can carry one label. Marks sent before they had numbers are
+    // known by their label.
+    const keyOf = (x) => (Number.isInteger(x.n) ? x.code + '#' + x.n : 'label:' + x.label);
+    const markOf = (key) => ((pageOf(pageName_()) || {}).marks || []).find((x) => keyOf(x) === key) || null;
+    const rejectOf = (key) => {
+      const mk = markOf(key) || {};
+      return Object.assign({ kind: 'reject', page: pageName_(), mark: mk.label }, Number.isInteger(mk.n) ? { code: mk.code, n: mk.n } : {});
     };
     // The name of a call that failed, used again when the same fixes are sent again, so a call whose answer was lost
     // makes its fixes once.
     let lastTry = null;
-    const off = (page, label) => data.edits.some((e) => e.kind === 'reject' && open(e) && e.page === page && e.mark === label);
+    // Whether the mark x on the page has a fix taking it off.
+    const off = (page, x) => data.edits.some((e) => e.kind === 'reject' && open(e) && e.page === page
+      && (Number.isInteger(e.n) && Number.isInteger(x.n) ? e.n === x.n && e.code === x.code : e.mark === x.label));
     const canEdit = () => !!(data && data.canEdit);
 
     async function load() {
@@ -3702,12 +3707,13 @@
       paint();
       ctl.redraw();
     }
-    function select(label) {
-      chosen = label;
-      if (label) adding = '';
+    function select(key) {
+      chosen = key;
+      if (key) adding = '';
       paint();
       ctl.redraw();
-      if (label) say(t('mk_selected', { label }));
+      const mk = key ? markOf(key) : null;
+      if (mk) say(t('mk_selected', { label: mk.label }));
     }
     function setAdding(code) {
       adding = code || '';
@@ -3721,15 +3727,15 @@
       if (!data) return;
       const p = ctl.where().p || {};
       const dp = pageOf(p.name);
-      const marks = dp ? dp.marks.filter((x) => !off(dp.page, x.label)) : [];
-      if (chosen && !marks.some((x) => x.label === chosen)) chosen = '';
+      const marks = dp ? dp.marks.filter((x) => !off(dp.page, x)) : [];
+      if (chosen && !marks.some((x) => keyOf(x) === chosen)) chosen = '';
       const pending = data.edits.filter(open).length;
       state.replaceChildren(...[
         data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t('mk_held_failed', { error: data.held.error || '-' }) : t('mk_held_norecipe') }) : null,
         !data.held && data.due && pending ? el('p', { class: 'mk-due', role: 'status', text: t('mk_due', { n: pending }) }) : null].filter(Boolean));
-      hint.textContent = !canEdit() ? t(data.closed === 'next' ? 'mk_closed_next' : 'mk_read_only') : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t('mk_hint') : t('mk_none_page');
+      hint.textContent = !canEdit() ? t(data.closed === 'next' ? 'mk_closed_next' : data.closed === 'run' ? 'mk_closed_run' : 'mk_read_only') : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t('mk_hint') : t('mk_none_page');
       pickRow.hidden = !canEdit() || !dp || !marks.length;
-      pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: x.label, text: x.label + ', ' + itemName(x.code) })));
+      pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: keyOf(x), text: x.label + ', ' + itemName(x.code) })));
       pick.value = chosen;
       reject.disabled = !chosen || busy;
       leave.hidden = !chosen;
@@ -3801,7 +3807,7 @@
         poll = 0;
         if (!strip.isConnected || api !== mine || Date.now() - started > 30 * 60000) return;
         let d = null;
-        try { d = await mine.getMarks(m.id, m.v, true); } catch (e) { d = null; }
+        try { d = await mine.getMarks(m.id, m.v); } catch (e) { d = null; }
         if (!strip.isConnected || api !== mine) return;
         if (d && (d.log || []).length > seen) {
           say(t('mk_updated'));
@@ -3826,11 +3832,11 @@
       const { sx, sy } = ctl.spans();
       let best = null;
       dp.marks.forEach((x) => {
-        if (off(dp.page, x.label)) return;
+        if (off(dp.page, x)) return;
         const d = Math.hypot((x.x / dp.w - pt.x) * sx, (x.y / dp.h - pt.y) * sy);
-        if (d <= MARK_REACH && (!best || d < best.d)) best = { d, label: x.label };
+        if (d <= MARK_REACH && (!best || d < best.d)) best = { d, key: keyOf(x) };
       });
-      if (best) select(best.label);
+      if (best) select(best.key);
       else say(t('mk_none_here'));
     }
     // Left on when the viewer opens again; the marks are drawn once they have loaded.
@@ -3849,9 +3855,9 @@
         if (!dp || !dp.w || !dp.h) return [];
         const colour = (c) => (data.codes[c] || {}).colour || '#c92f26';
         const out = dp.marks.map((x) => {
-          const gone = off(dp.page, x.label);
+          const gone = off(dp.page, x);
           return { mark: true, label: x.label, x: x.x / dp.w, y: x.y / dp.h, colour: colour(x.code),
-            cls: 'mk' + (gone ? ' off' : '') + (x.label === chosen ? ' on' : ''), name: t(gone ? 'mk_name_off' : 'mk_name_mark', { label: x.label }) };
+            cls: 'mk' + (gone ? ' off' : '') + (keyOf(x) === chosen ? ' on' : ''), name: t(gone ? 'mk_name_off' : 'mk_name_mark', { label: x.label }) };
         });
         data.edits.filter((e) => e.kind === 'add' && open(e) && e.page === dp.page).forEach((e) => {
           out.push({ mark: true, label: (data.codes[e.code] || {}).label || e.code, x: e.x / dp.w, y: e.y / dp.h, colour: colour(e.code),

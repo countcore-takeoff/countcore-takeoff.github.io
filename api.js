@@ -1059,7 +1059,8 @@
           const base = { id: 'f' + Math.random().toString(36).slice(2, 12), v: ver.v, page: p.page, label: p.label, file: p.label, sheet: p.sheet, by: user.email, at: now() };
           if (g.kind === 'reject') {
             const m = p.marks.find((x) => x.label === g.mark && (!Number.isInteger(g.n) || (x.n === g.n && x.code === g.code)));
-            if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && e.mark === g.mark && !e.failed && !e.undone)) throw fail('e_bad_request');
+            const same = (e) => (Number.isInteger(e.n) && Number.isInteger(m.n) ? e.n === m.n : e.mark === m.label) && e.code === m.code;
+            if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && same(e) && !e.failed && !e.undone)) throw fail('e_bad_request');
             made.push(Object.assign(base, { kind: 'reject', mark: m.label, code: m.code, n: m.n, x: m.x, y: m.y }));
           } else if (g.kind === 'add') {
             if (!Object.prototype.hasOwnProperty.call(data.codes, g.code) || typeof g.x !== 'number' || typeof g.y !== 'number'
@@ -1782,8 +1783,7 @@
       getSymbols: (id, o) => call('getSymbols', { id }, q(o)),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
       setPoints: (id, v, cells) => call('setPoints', { id, v, cells }),
-      // poll: the drawings tab asking again while fixes wait, which the access log leaves out.
-      getMarks: (id, v, poll) => call('getMarks', poll ? { id, v, poll: true } : { id, v }),
+      getMarks: (id, v) => call('getMarks', { id, v }),
       // rid names the call, so one sent again after a lost answer makes its fixes once.
       fixMarks: (id, v, edits, rid) => call('fixMarks', rid ? { id, v, edits, rid } : { id, v, edits }),
       getQueries: (id, o) => call('getQueries', { id }, q(o)),
