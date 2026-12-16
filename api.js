@@ -66,8 +66,9 @@
   const companyEmail = (s) => String(s || '').toLowerCase().endsWith('@' + cfg.allowedDomain);
   // A personal email address, as the backend's webmail_ decides (plan row N8): only a reviewer shares with one, after
   // confirming it. Keep both lists the same as webmailDomains and webmailNames in the backend's settings.
-  const WEBMAIL_DOMAINS = ['gmail.com', 'googlemail.com', 'ymail.com', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'proton.me', 'protonmail.com', 'pm.me',
-    'mail.com', 'zoho.com', 'tutanota.com', 'fastmail.com', 'qq.com', '163.com', '126.com'];
+  const WEBMAIL_DOMAINS = ['gmail.com', 'googlemail.com', 'ymail.com', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'proton.me', 'protonmail.com',
+    'protonmail.ch', 'pm.me', 'mail.com', 'zoho.com', 'zohomail.com', 'tutanota.com', 'tuta.io', 'fastmail.com', 'rocketmail.com', 'mail.ru', 'web.de',
+    'qq.com', '163.com', '126.com'];
   const WEBMAIL_NAMES = ['yahoo', 'hotmail', 'outlook', 'live', 'aol', 'gmx', 'yandex'];
   function webmail(email) {
     const domain = String(email || '').split('@').pop().toLowerCase();
