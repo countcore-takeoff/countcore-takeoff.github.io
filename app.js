@@ -1313,11 +1313,22 @@
     return { node, play: () => { stage.play(!signPlayed); signPlayed = true; } };
   }
 
+  // The line over the sign-in form when a staff page was asked for first, which opens once signed in: the project's
+  // number for a link to a project, otherwise the page in general.
+  function wantedLine() {
+    if (user || !wanted || wanted.startsWith('/shared')) return null;
+    const m = wanted.match(/^\/job\/([A-Za-z0-9-]+)/);
+    return el('p', { class: 'lede', id: 'si-for' }, m ? tn('si_open_job', { id: ltr(m[1]) }) : t('si_open_page'));
+  }
+  // Whether the page shown is a sign-in page, so the bar leaves out its Sign in button.
+  const signInShown = () => ['/shared', '/signin'].includes(route()) || (!user && !isDemo() && !!wanted && route() === wanted);
+
   function renderSignIn() {
     setTitle(t('sign_in'));
     const scene = signScene('staff-sign', 'si-h',
       el('h1', { id: 'si-h', text: t('sign_in') }),
       el('p', { class: 'lede', text: t(openSignInOn() ? (microsoftOn() ? 'open_both' : 'open_code') : staffCodeOn() ? (microsoftOn() ? 'only_domain_both' : 'only_domain_code') : 'only_domain') }),
+      wantedLine(),
       signInBlock(null));
     mount(shell('signin', scene.node));
     scene.play();
@@ -1342,7 +1353,7 @@
       ].filter(Boolean);
     }
     let right;
-    if (!user) right = [toggles(), ['/shared', '/signin'].includes(route()) ? null : signInButton()];
+    if (!user) right = [toggles(), signInShown() ? null : signInButton()];
     else {
       right = [toggles(),
         user.guest ? el('span', { class: 'who-name', dir: 'ltr', text: user.email })
@@ -6257,6 +6268,9 @@
       // Until real sign-in is set up, Sign in opens the demo account without stopping at the sign-in page.
       // An error from a sign-in still shows on that page.
       else if (h === '/signin') { if (isDemo() && !signInError) startDemo(); else renderSignIn(); }
+      // A staff page asked for while signed out, as from a link in an email, opens the sign-in page under its own
+      // address, and the page itself once signed in. The demo has no sign-in page, so there the home page shows.
+      else if (h === wanted && !isDemo()) renderSignIn();
       // The home page, under its own address or under a staff page's address kept for after sign-in. Any other
       // address is corrected to the home page's.
       else if (h === '/' || h === '/about' || h === wanted) renderHome();

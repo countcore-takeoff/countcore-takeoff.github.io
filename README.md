@@ -9,7 +9,7 @@ The site is plain HTML, CSS and JavaScript with no build step. Serve the folder 
 For anyone:
 
 - the home page, which says what comes back, how a project runs (the five steps play in turn, each with a small drawing), which systems are covered, that the counts are a working draft with no guarantee, and how accuracy will be recorded;
-- Sign in, the staff sign-in page (`#/signin`), reached from the Sign in button in the bar and on the home page. In demo mode those buttons open the demo account instead, and the page shows only to report a sign-in error. It sits on the drafting grid beside the example sheet from the home page, as does Files shared with you;
+- Sign in, the staff sign-in page (`#/signin`), reached from the Sign in button in the bar and on the home page. In demo mode those buttons open the demo account instead, and the page shows only to report a sign-in error. A link to a staff page opened while signed out, such as a project link in an email, shows this page under that link's address with a line over the form ("Sign in to open DC-0001." for a project, "Sign in to open that page." for the others), and the page itself opens once the person is signed in; the demo shows the home page there instead. It sits on the drafting grid beside the example sheet from the home page, as does Files shared with you;
 - How to use it, the step-by-step guide;
 - Terms and rules;
 - Files shared with you, where people outside the company sign in with a code sent to their email, or with Google when the site has a Google client ID and the address the share went to is a Google account. Before the first view or download of each share they tick "I will keep these files confidential and use them only for this project".
