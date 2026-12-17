@@ -64,6 +64,18 @@
   // Same rule as the backend.
   const isEmail = (s) => String(s || '').length <= 254 && /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(s || ''));
   const companyEmail = (s) => String(s || '').toLowerCase().endsWith('@' + cfg.allowedDomain);
+  // A personal email address, as the backend's webmail_ decides (plan row N8): only a reviewer shares with one, after
+  // confirming it. Keep both lists the same as webmailDomains and webmailNames in the backend's settings.
+  const WEBMAIL_DOMAINS = ['gmail.com', 'googlemail.com', 'ymail.com', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'proton.me', 'protonmail.com',
+    'protonmail.ch', 'pm.me', 'mail.com', 'zoho.com', 'zohomail.com', 'tutanota.com', 'tuta.io', 'fastmail.com', 'rocketmail.com', 'mail.ru', 'web.de',
+    'qq.com', '163.com', '126.com'];
+  const WEBMAIL_NAMES = ['yahoo', 'hotmail', 'outlook', 'live', 'aol', 'gmx', 'yandex'];
+  function webmail(email) {
+    const domain = String(email || '').split('@').pop().toLowerCase();
+    if (WEBMAIL_DOMAINS.includes(domain)) return true;
+    const m = /^([a-z0-9-]+)\.[a-z]{2,3}(\.[a-z]{2})?$/.exec(domain);
+    return !!m && WEBMAIL_NAMES.includes(m[1]);
+  }
 
   // ---------------------------------------------------------------------------------------------
   // Demo data. The demo starts empty: no made-up projects, people or products. What someone adds stays in their
@@ -568,11 +580,20 @@
       async blockPerson(email, blocked) {
         const p = other(email);
         p.access = blocked ? 'blocked' : '';
-        db.peopleLog.push({ at: now(), by: user.email, person: email, action: blocked ? 'blocked' : 'unblocked' });
+        // Block ends the shares the person made that are still running, as on the backend (plan row N7).
+        const ending = blocked ? db.shares.filter((s) => s.by === email && !s.revoked && Date.parse(s.expires) > Date.now()) : [];
+        for (const s of ending) {
+          s.revoked = now();
+          const j = db.jobs.find((x) => x.id === s.job);
+          if (j) act(j, { kind: 'unshared', by: user.email, to: s.email });
+        }
+        db.peopleLog.push(Object.assign({ at: now(), by: user.email, person: email, action: blocked ? 'blocked' : 'unblocked' },
+          ending.length ? { detail: ending.length === 1 ? '1 share ended' : ending.length + ' shares ended' } : {}));
         commit();
         return wait(row(Object.assign({ email }, p)));
       },
       async signOutAll() { return wait({ ok: true }); },
+      async endSession() { return wait({ ok: true }); },
       // Each project as the backend lists it, with how the person reaches it: in the demo always as their own.
       async listJobs() { purge(); return wait(db.jobs.filter(canSee).map((j) => Object.assign(pub(j), { access: 'own' }))); },
       async getJob(id) {
@@ -880,6 +901,8 @@
 
       async confirmReceipt(id, date) {
         const j = find(id);
+        // Only the sender and the collaborators confirm, as on the backend (plan row F10).
+        if (j.sentBy !== user.email && !j.team.includes(user.email)) throw fail('e_not_team');
         if (j.status !== 'ready' || (j.versions[j.versions.length - 1] || {}).draft) throw fail('e_state');
         j.status = 'confirmed';
         j.confirmedOn = now();
@@ -1086,6 +1109,11 @@
         const email = String(body.email || '').trim().toLowerCase();
         if (!isEmail(email)) throw fail('e_bad_request');
         if (companyEmail(email)) throw fail('e_use_team');
+        // As the backend: a share lasts cfg.shareMaxDays at most, and a personal address needs a reviewer who confirms it.
+        const until = String(body.expires || '');
+        if (!(until > todayIso() && until <= dayIso(Date.now() + cfg.shareMaxDays * 86400000))) throw fail('e_bad_request');
+        if (webmail(email) && !user.reviewer) throw fail('e_webmail');
+        if (webmail(email) && body.webmail !== true) throw fail('e_webmail_confirm');
         const p = body.parts || {};
         const input = j.inputGone ? [] : (p.input || []).filter((n) => j.files.some((x) => x.name === n));
         let v = Number(body.v) || 0;
@@ -1110,6 +1138,8 @@
         const j = find(id);
         const s = db.shares.find((x) => x.id === shareId && x.job === j.id);
         if (!s) throw fail('e_not_found');
+        // The sender, the person who made the share and the reviewers end it, as on the backend (plan row N8).
+        if (j.sentBy !== user.email && s.by !== user.email && !user.reviewer) throw fail('e_share_end');
         s.revoked = now();
         act(j, { kind: 'unshared', by: user.email, to: s.email });
         logIt('share ended', j.id, s.email);
@@ -1208,6 +1238,7 @@
       retire() { retired = true; },
       async me() { return wait(Object.assign({}, user, { profile: null })); },
       async signOutAll() { return wait({ ok: true }); },
+      async endSession() { return wait({ ok: true }); },
       async listShared() {
         return wait(active().map((s) => {
           const j = db.jobs.find((x) => x.id === s.job);
@@ -1340,11 +1371,12 @@
   }
 
   // quiet: a read made in the background while the page shows what it had, so it never shows the slow line.
-  async function post(body, quiet) {
+  // keep: the request goes on when the tab closes (keepalive), as Sign out does.
+  async function post(body, quiet, keep) {
     let slow = false;
     const timer = !quiet && UNSEEN.indexOf(body.action) < 0 ? setTimeout(() => { slow = true; slowBy(1); }, SLOW_MS) : 0;
     try {
-      if (!repeatable(body)) return await send(body, 0);
+      if (!repeatable(body)) return await send(body, 0, keep);
       try {
         return await send(body, FIRST_WAIT_MS);
       } catch (err) {
@@ -1358,7 +1390,7 @@
   }
 
   // One request. limit, when set, is how many milliseconds to wait for the whole answer.
-  async function send(body, limit) {
+  async function send(body, limit, keep) {
     const ctl = limit ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), limit) : 0;
     // No answer from the backend's own code: no connection, an error page from the host, or no answer in time.
@@ -1373,6 +1405,7 @@
           credentials: 'omit',
           cache: 'no-store',
           referrerPolicy: 'no-referrer',
+          keepalive: !!keep,
           signal: ctl ? ctl.signal : undefined
         });
       } catch (e) {
@@ -1401,12 +1434,13 @@
 
   function caller(user) {
     // o: { quiet } for a read in the background; { ahead } for a read made before any page asks for it, which leaves
-    // a sign-out or the details form to the page's own read and so changes nothing on the page.
+    // a sign-out or the details form to the page's own read and so changes nothing on the page; { keep } for a request
+    // that must go on if the tab closes.
     return async function call(action, body, o) {
       const ahead = !!(o && o.ahead);
       if (!user.session || (user.exp && user.exp * 1000 < Date.now() + 30000)) throw ahead ? fail('e_signed_out') : signedOut();
       try {
-        return await post(Object.assign({ action, session: user.session }, body || {}), !!(o && o.quiet));
+        return await post(Object.assign({ action, session: user.session }, body || {}), !!(o && o.quiet), !!(o && o.keep));
       } catch (err) {
         if (ahead) throw err;
         if (err.key === 'e_signed_out') throw signedOut();
@@ -1578,6 +1612,7 @@
       saveProfile: (profile) => call('saveProfile', { profile }),
       setUnit: (unit) => call('setUnit', { unit }),
       signOutAll: () => call('signOutAll'),
+      endSession: () => call('endSession', null, { quiet: true, ahead: true, keep: true }),
       listJobs: (o) => call('listJobs', null, q(o)),
       getJob: (id, o) => call('getJob', { id }, q(o)),
       async getJobPage(id, o) {
@@ -1704,6 +1739,7 @@
       mode: 'remote',
       me: () => call('me'),
       signOutAll: () => call('signOutAll'),
+      endSession: () => call('endSession', null, { quiet: true, ahead: true, keep: true }),
       listShared: () => call('listShared'),
       acceptShare: (shareId) => call('acceptShare', { shareId }),
       viewShared: (shareId) => call('viewVersion', { shareId }),
@@ -1979,6 +2015,7 @@
     todayIso,
     isEmail,
     companyEmail,
+    webmail,
     cleanProduct,
     repeatedWord
   };

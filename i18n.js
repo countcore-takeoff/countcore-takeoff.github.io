@@ -253,14 +253,15 @@
           'If something is wrong, report an issue on the project page and attach a marked-up drawing. The deletion clock stops, and the fix comes back as the next version.'
         ] },
         { h: 'Confirm and close', items: [
-          'When the output is right, press Received, all good. Every file of the project, its BOQ among them, is deleted at once, from the site and from the takeoff PC, so download what you need first.',
+          'When the output is right, the person who started the project or a collaborator presses Received, all good. Every file of the project, its BOQ among them, is deleted at once, from the site and from the takeoff PC, so download what you need first.',
           'If nobody confirms, the project and its BOQ are deleted {days30} after the latest version is first opened. Reminders go out 7 days and 1 day before.',
           'The project name, the dates and the takeoff summary stay under Records.'
         ] },
         { h: 'Working with people outside the company', items: [
-          'On the project page, under Shared outside the company, enter their email, tick what they may open and set an end date.',
+          'On the project page, under Shared outside the company, enter their email, tick what they may open and set an end date. A share lasts up to {max}.',
           'Pick Always the latest released version and they get each new version as it is released, with nothing more to do.',
-          'They get an email with the link and sign in {guest_how}. End the share any time from the same place.'
+          'The person who started the project and the reviewers get an email about each share. Only a reviewer can share with a personal address, such as Gmail or Outlook.com.',
+          'They get an email with the link and sign in {guest_how}. The person who started the project, the person who made the share and the reviewers can end it any time from the same place.'
         ] },
         { h: 'Keeping files safe', items: [
           'Tick Keep me signed in only on your own device.',
@@ -532,6 +533,8 @@
       sh_end: 'End share', sh_end_q: 'End {email}\'s access now?',
       sh_state_on: 'until {date}', sh_state_ended: 'ended {date}', sh_state_ran_out: 'ran out {date}',
       sh_made: 'Shared with {email}. They have an email with the link.', sh_ended: 'Share ended',
+      sh_rules: 'A share lasts {days} unless you choose another date, {max} at most. The person who started the project and the reviewers get an email about each share. A personal address, such as Gmail or Outlook.com, needs a reviewer.',
+      sh_webmail_q: '{email} is a personal email address, not a company one. Share with it anyway?',
       sh_accepted: 'Agreed to keep the files confidential on {date}', sh_not_accepted: 'Has not agreed to the confidentiality note yet',
       sh_parts_follow: 'each released version', sh_parts_v: 'V{n}',
       sh_no_version: 'Nothing is released yet, so only the original drawings can be shared for now, or the latest version as it comes.',
@@ -579,7 +582,7 @@
       pp_reject: 'Reject', pp_reject_btn: 'Reject request', pp_reason: 'Reason for rejecting, sent to them by email',
       pp_reason_need: 'Give a reason before rejecting.',
       pp_block: 'Block', pp_unblock: 'Unblock',
-      pp_block_q: 'Block {name}? They are signed out and cannot sign in until someone unblocks them.',
+      pp_block_q: 'Block {name}? They are signed out and cannot sign in until someone unblocks them. Every share they made with people outside the company ends, and an unblock does not bring it back.',
       pp_unblock_q: 'Unblock {name}? They can sign in again.',
       pp_approved_say: 'Position approved for {name}', pp_rejected_say: 'Request from {name} rejected',
       pp_blocked_say: '{name} blocked', pp_unblocked_say: '{name} unblocked',
@@ -618,7 +621,7 @@
       a_keep: 'Marked to keep for testing', a_unkeep: 'No longer kept for testing',
       a_received: 'V{v} first opened by {by}', a_filesgone: 'Files of V{v} removed from the site. The BOQ is kept.',
       a_keephours: 'Files kept {hours} hours after opening, chosen by {by}',
-      a_shared: 'Shared with {to} by {by}', a_unshared: 'Share with {to} ended by {by}', a_team: 'Collaborators changed by {by}',
+      a_shared: 'Shared with {to} by {by}', a_unshared: 'Share with {to} ended by {by}', a_unshared_blocked: 'Share with {to} ended as {by} is blocked', a_team: 'Collaborators changed by {by}',
 
       // viewer
       vw_title: 'V{n}', vw_back: 'Back to the project', vw_boq: 'BOQ', vw_drawings: 'Completed drawings', vw_files: 'Files',
@@ -782,6 +785,10 @@
       e_ms_code: 'Microsoft did not accept the sign-in. Press Sign in with Microsoft again.',
       e_ms_not_staff: 'This Microsoft account is not a staff account here, so it cannot sign in on this page. If someone shared project files with you, sign in on Files shared with you.',
       e_use_team: 'That address is at the company. Add them as a collaborator instead.',
+      e_webmail: 'That is a personal email address, such as Gmail or Outlook.com. Only a reviewer can share with one, so ask a reviewer to share it or use the person\'s work address.',
+      e_webmail_confirm: 'That is a personal email address. Confirm it to share with it.',
+      e_share_end: 'Only the person who started the project, the person who made the share and the reviewers can end it.',
+      e_not_team: 'Only the person who started the project and its collaborators can confirm receipt.',
       e_code_wrong: 'That code is wrong or has run out. Ask for a new one.',
       e_code_locked: 'Too many wrong tries. Ask for a new code.',
       e_code_paused: 'Too many wrong codes for this address, so code sign-in for it is paused for 6 hours.',
@@ -1066,14 +1073,15 @@
           'إن وجدت خطأ فأبلغ عنه في صفحة المشروع وأرفق مخططاً عليه ملاحظاتك. يتوقف عدّ الحذف، ويعود التصحيح في الإصدار التالي.'
         ] },
         { h: 'التأكيد والإغلاق', items: [
-          'عندما يصبح الناتج سليماً اضغط «تم الاستلام، كل شيء سليم». تُحذف فوراً كل ملفات المشروع، ومنها جدول الكميات، من الموقع ومن جهاز الحصر، فنزّل ما تحتاجه أولاً.',
+          'عندما يصبح الناتج سليماً يضغط من بدأ المشروع أو أحد المشاركين فيه «تم الاستلام، كل شيء سليم». تُحذف فوراً كل ملفات المشروع، ومنها جدول الكميات، من الموقع ومن جهاز الحصر، فنزّل ما تحتاجه أولاً.',
           'إن لم يؤكد أحد يُحذف المشروع وجدول كمياته بعد {days30} من أول فتح لآخر إصدار، ويصل تذكير قبل ذلك بسبعة أيام وبيوم واحد.',
           'يبقى اسم المشروع والتواريخ وملخص الحصر في السجلات.'
         ] },
         { h: 'العمل مع من هم خارج الشركة', items: [
-          'في صفحة المشروع، تحت «المشاركة خارج الشركة»، اكتب بريدهم واختر ما يمكنهم فتحه وحدد تاريخ الانتهاء.',
+          'في صفحة المشروع، تحت «المشاركة خارج الشركة»، اكتب بريدهم واختر ما يمكنهم فتحه وحدد تاريخ الانتهاء. وتستمر المشاركة {max} على الأكثر.',
           'اختر «آخر إصدار معتمد دائماً» ليصلهم كل إصدار جديد عند اعتماده دون أي خطوة أخرى.',
-          'يصلهم بريد فيه الرابط، ويسجّلون الدخول {guest_how}. ويمكنك إنهاء المشاركة في أي وقت من المكان نفسه.'
+          'يصل بريد عن كل مشاركة إلى من بدأ المشروع وإلى المراجعين. ولا يشارك مع عنوان بريد شخصي، مثل Gmail أو Outlook.com، إلا المراجعون.',
+          'يصلهم بريد فيه الرابط، ويسجّلون الدخول {guest_how}. ويمكن لمن بدأ المشروع ولمن أجرى المشاركة وللمراجعين إنهاؤها في أي وقت من المكان نفسه.'
         ] },
         { h: 'حماية الملفات', items: [
           'لا تختر «أبقني مسجّلاً» إلا على جهازك الخاص.',
@@ -1342,6 +1350,8 @@
       sh_end: 'إنهاء المشاركة', sh_end_q: 'هل تريد إنهاء وصول {email} الآن؟',
       sh_state_on: 'حتى {date}', sh_state_ended: 'انتهت {date}', sh_state_ran_out: 'انقضت مدتها {date}',
       sh_made: 'تمت المشاركة مع {email}، ووصلهم بريد فيه الرابط.', sh_ended: 'انتهت المشاركة',
+      sh_rules: 'تستمر المشاركة {days} ما لم تختر تاريخاً آخر، و{max} على الأكثر. يصل بريد عن كل مشاركة إلى من بدأ المشروع وإلى المراجعين. ويحتاج العنوان الشخصي، مثل Gmail أو Outlook.com، إلى أحد المراجعين.',
+      sh_webmail_q: '{email} عنوان بريد شخصي وليس عنوان شركة. هل تشارك معه على أي حال؟',
       sh_accepted: 'تعهّد بسرية الملفات في {date}', sh_not_accepted: 'لم يوافق على تعهد السرية بعد',
       sh_parts_follow: 'كل إصدار معتمد', sh_parts_v: 'V{n}',
       sh_no_version: 'لم يُعتمد أي إصدار بعد، لذا لا يمكن الآن إلا مشاركة المخططات الأصلية، أو آخر إصدار عند صدوره.',
@@ -1389,7 +1399,7 @@
       pp_reject: 'رفض', pp_reject_btn: 'رفض الطلب', pp_reason: 'سبب الرفض، ويصله بالبريد الإلكتروني',
       pp_reason_need: 'اكتب السبب قبل الرفض.',
       pp_block: 'حظر', pp_unblock: 'إلغاء الحظر',
-      pp_block_q: 'حظر {name}؟ سيُخرج من الموقع ولن يستطيع الدخول حتى يُلغى الحظر.',
+      pp_block_q: 'حظر {name}؟ سيُخرج من الموقع ولن يستطيع الدخول حتى يُلغى الحظر. وتنتهي كل مشاركة أجراها مع من هم خارج الشركة، ولا يعيدها إلغاء الحظر.',
       pp_unblock_q: 'إلغاء حظر {name}؟ سيتمكن من الدخول مرة أخرى.',
       pp_approved_say: 'اعتُمد منصب {name}', pp_rejected_say: 'رُفض طلب {name}',
       pp_blocked_say: 'حُظر {name}', pp_unblocked_say: 'أُلغي حظر {name}',
@@ -1428,7 +1438,7 @@
       a_keep: 'حُدّد للاحتفاظ به للاختبار', a_unkeep: 'أُلغي الاحتفاظ به للاختبار',
       a_received: 'فتح {by} الإصدار V{v} أول مرة', a_filesgone: 'حُذفت ملفات V{v} من الموقع، وبقي جدول الكميات.',
       a_keephours: 'اختار {by} إبقاء الملفات {hours} ساعة بعد أول فتح',
-      a_shared: 'شاركه {by} مع {to}', a_unshared: 'أنهى {by} المشاركة مع {to}', a_team: 'عدّل {by} المشاركين',
+      a_shared: 'شاركه {by} مع {to}', a_unshared: 'أنهى {by} المشاركة مع {to}', a_unshared_blocked: 'انتهت المشاركة مع {to} لأن {by} محظور', a_team: 'عدّل {by} المشاركين',
 
       vw_title: 'V{n}', vw_back: 'العودة إلى المشروع', vw_boq: 'جدول الكميات', vw_drawings: 'المخططات بعد الحصر', vw_files: 'الملفات',
       vw_filter: 'تصفية الصفوف', vw_rows: '{n} صفاً', vw_sheet: 'الورقة',
@@ -1586,6 +1596,10 @@
       e_ms_code: 'لم تقبل Microsoft تسجيل الدخول. اضغط «تسجيل الدخول باستخدام Microsoft» مرة أخرى.',
       e_ms_not_staff: 'حساب Microsoft هذا ليس حساب موظف هنا، لذا لا يمكنه تسجيل الدخول من هذه الصفحة. إن شاركك أحد ملفات مشروع فسجّل الدخول من صفحة «ملفات شوركت معك».',
       e_use_team: 'هذا العنوان من الشركة، فأضفه مشاركاً بدلاً من ذلك.',
+      e_webmail: 'هذا عنوان بريد شخصي، مثل Gmail أو Outlook.com، ولا يشارك معه إلا المراجعون. اطلب من أحد المراجعين أن يشاركه، أو استخدم عنوان عمل الشخص.',
+      e_webmail_confirm: 'هذا عنوان بريد شخصي. أكّده لتشارك معه.',
+      e_share_end: 'لا ينهي المشاركة إلا من بدأ المشروع ومن أجرى المشاركة والمراجعون.',
+      e_not_team: 'لا يؤكد الاستلام إلا من بدأ المشروع والمشاركون فيه.',
       e_code_wrong: 'الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزاً جديداً.',
       e_code_locked: 'محاولات خاطئة كثيرة. اطلب رمزاً جديداً.',
       e_code_paused: 'أُدخلت رموز خاطئة كثيرة لهذا العنوان، لذا أُوقف الدخول بالرمز له لمدة 6 ساعات.',

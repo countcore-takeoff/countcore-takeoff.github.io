@@ -38,8 +38,9 @@ window.APP_CONFIG = {
   unconfirmedDeleteDays: 30,
   rememberDays: 30,
   guestRememberDays: 7,
-  shareMaxDays: 90,
-  shareDefaultDays: 30,
+  // A share lasts 14 days unless the person making it picks another date, and 30 days at most.
+  shareMaxDays: 30,
+  shareDefaultDays: 14,
   // The company's time zone. A share ends at the end of its last day here, and that day is printed in this
   // zone so everyone reads the day that was picked.
   timeZone: 'Asia/Riyadh',

@@ -532,6 +532,11 @@
   // The sender, a reviewer, or someone who reaches the project through their position may skip the manual check,
   // turn it on or off, and close the project, as the backend allows.
   const mayDecide = (j) => j.sentBy === user.email || !!user.reviewer || j.access === 'position';
+  // The sender and the collaborators, the people the output is made for: only they confirm receipt, as the backend
+  // allows. A reviewer or someone who reaches the project through their position does not see the receipt block.
+  const onProject = (j) => !!user && (j.sentBy === user.email || (j.team || []).includes(user.email));
+  // Who may end a share: the sender, the person who made it and the reviewers, as the backend allows.
+  const mayEndShare = (j, s) => !!user && (j.sentBy === user.email || s.by === user.email || !!user.reviewer);
   // The states a project can be closed from: once it is sent and until it is confirmed.
   const CLOSABLE = ['awaiting', 'received', 'counting', 'questions', 'checking', 'ready'];
   // The teams staff belong to (cfg.units), named in the page's language, and the systems each one starts a project with.
@@ -1265,7 +1270,7 @@
       right = [toggles(),
         user.guest ? el('span', { class: 'who-name', dir: 'ltr', text: user.email })
           : bare ? null : el('a', { class: 'who-name', href: '#/profile', dir: 'auto', 'aria-current': active === 'profile' ? 'page' : null, title: user.email, text: displayName() }),
-        el('button', { class: 'link', type: 'button', onclick: signOut, text: t('sign_out') })];
+        el('button', { class: 'link', type: 'button', onclick: signOutPressed, text: t('sign_out') })];
     }
 
     const brandTo = user ? (user.guest ? '#/shared' : '#/about') : '#/';
@@ -1786,6 +1791,14 @@
     return el('div', { class: settled ? 'pos-status' : 'pos-status pos-wait', role: 'status' }, lines.map((x) => el('p', { text: x })));
   }
 
+  // The Sign out button. The backend is told first, so the session stops working there too and a copy of it is no use
+  // to anyone (plan row N13). The page signs out at once without waiting for the answer; a session already ended or
+  // run out changes nothing.
+  function signOutPressed() {
+    if (api && api.endSession) api.endSession().catch(() => {});
+    signOut();
+  }
+
   async function signOutEverywhere() {
     if (!confirm(t('pf_sign_out_all_q'))) return;
     try { await api.signOutAll(); } catch (err) { /* the local sign-out still happens */ }
@@ -2190,7 +2203,7 @@
         if (api !== mine) return;
         const parts = { input: o.parts.input ? drawingNames : [], boq: o.parts.boq, drawings: o.parts.drawings, zip: o.parts.zip };
         try {
-          await mine.createShare({ id: job.id, email: o.email, follow: parts.boq || parts.drawings || parts.zip, v: 0, parts, expires: o.until, note: '', lang: L.lang });
+          await mine.createShare({ id: job.id, email: o.email, follow: parts.boq || parts.drawings || parts.zip, v: 0, parts, expires: o.until, note: '', lang: L.lang, webmail: !!o.webmail });
           shared.push(o.email);
         } catch (err) {
           failed.push([o.email, errText(err)]);
@@ -2349,6 +2362,9 @@
       else if (A.companyEmail(email)) { problems.push(t('p_outside_company', { list: email })); bad.push(oEmail); }
       if (!Object.values(parts).some(Boolean)) { problems.push(t('p_outside_parts', { email })); bad.push(partBoxes[0].box); }
       if (!(oUntil.value >= addDays(today(), 1) && oUntil.value <= addDays(today(), cfg.shareMaxDays))) { problems.push(t('p_until', { email, max: L.days(cfg.shareMaxDays) })); bad.push(oUntil); }
+      // A personal address needs a reviewer, who confirms it (plan row N8).
+      const personal = A.isEmail(email) && !A.companyEmail(email) && A.webmail(email);
+      if (personal && !user.reviewer) { problems.push(t('e_webmail')); bad.push(oEmail); }
       if (problems.length) {
         const errs = problemBox(t('before_next'), problems);
         outMsg.replaceChildren(errs);
@@ -2357,7 +2373,8 @@
         return problems;
       }
       flagFields(outPart, []);
-      d.outside = d.outside.filter((o) => o.email !== email).concat([{ email, parts, until: oUntil.value }]);
+      if (personal && !d.outside.some((o) => o.email === email) && !confirm(t('sh_webmail_q', { email }))) { oEmail.value = ''; return []; }
+      d.outside = d.outside.filter((o) => o.email !== email).concat([{ email, parts, until: oUntil.value, webmail: personal }]);
       oEmail.value = '';
       drawOut();
       return [];
@@ -2782,7 +2799,7 @@
           asks.open.map(demote)) : null,
         versionsBlock(j, drawJob),
         addBlock(j, drawJob),
-        j.status === 'ready' ? receiptBlock(j, drawJob) : null,
+        j.status === 'ready' && onProject(j) ? receiptBlock(j, drawJob) : null,
         j.status === 'confirmed' ? deletionNote(j) : null,
         j.status === 'closed' ? closedNote(j) : null,
         moreBlock(more, [
@@ -3894,6 +3911,19 @@
     return t('sh_state_on', { date: fmtEnd(s.expires) });
   }
 
+  // Makes a share. A personal email address needs a reviewer: the backend asks a reviewer to confirm the address first
+  // (e_webmail_confirm) and the page asks them; anyone else is told to ask a reviewer (plan row N8). null when the
+  // reviewer says no.
+  async function shareAsked(body) {
+    try {
+      return await api.createShare(body);
+    } catch (err) {
+      if (err.key !== 'e_webmail_confirm') throw err;
+      if (!confirm(t('sh_webmail_q', { email: body.email }))) return null;
+      return api.createShare(Object.assign({}, body, { webmail: true }));
+    }
+  }
+
   function sharesBlock(j, update) {
     const shares = j.shares || [];
     // A draft waiting on answers stays inside the company until the answers are in.
@@ -3909,7 +3939,7 @@
             el('td', { 'data-label': t('sh_what'), text: partsList(s) }),
             el('td', { 'data-label': t('sh_which'), text: s.v === -1 ? t('sh_follow') : s.v ? t('sh_only', { n: s.v }) : t('none') }),
             el('td', { 'data-label': t('sh_until'), text: shareState(s) }),
-            el('td', { class: 'v-actions' }, s.active ? el('button', { type: 'button', class: 'link', text: t('sh_end'), onclick: async () => {
+            el('td', { class: 'v-actions' }, s.active && mayEndShare(j, s) ? el('button', { type: 'button', class: 'link', text: t('sh_end'), onclick: async () => {
               if (!confirm(t('sh_end_q', { email: s.email }))) return;
               try { update(await api.revokeShare(j.id, s.id)); say(t('sh_ended')); } catch (err) { msg.replaceChildren(errorBox(err)); }
             } }) : null)))))
@@ -3951,7 +3981,8 @@
       };
       btn.disabled = true;
       try {
-        const s = await api.createShare(body);
+        const s = await shareAsked(body);
+        if (!s) { btn.disabled = false; return; }
         say(t('sh_made', { email: addr }));
         update((cur) => cur.filter((x) => x.id !== s.id).concat([s]));
       } catch (err) {
@@ -3972,7 +4003,7 @@
 
     return el('section', { class: 'block', 'aria-labelledby': 'sh-h' },
       el('h2', { id: 'sh-h', text: t('sh_h') }),
-      el('p', { class: 'hint lede-hint', text: t('sh_intro', { guest_how: guestHow() }) }),
+      el('p', { class: 'hint lede-hint', text: t('sh_intro', { guest_how: guestHow() }) + ' ' + t('sh_rules', { days: L.days(cfg.shareDefaultDays), max: L.days(cfg.shareMaxDays) }) }),
       listNode,
       isFinished(j) ? null : form);
   }
@@ -4112,6 +4143,8 @@
       if (a.note) out.push(el('bdi', { class: 'pre log-note', text: a.note }));
       return out;
     }
+    // A share ended by a block typed into the Staff tab names the blocked person, not someone who ended it.
+    if (a.kind === 'unshared' && a.blocked) return tn('a_unshared_blocked', { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '' });
     // A send-back note and a closing note keep their paragraphs, on lines of their own under the entry.
     const note = (a.kind === 'sentback' || a.kind === 'closed') && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
