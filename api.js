@@ -230,7 +230,12 @@
       const o = clone(j);
       delete o._acc;
       for (const v of o.versions) { delete v.preview; delete v.pages; delete v.markEdits; delete v.markHeld; }
-      if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
+      // As in the backend: the sender has the version waiting for the manual check, marked as not checked yet; the
+      // others on the project see it once it is released.
+      if (o.status === 'checking' && !user.reviewer) {
+        if (j.sentBy === user.email && o.versions.length) o.versions[o.versions.length - 1].unchecked = true;
+        else o.versions = o.versions.slice(0, -1);
+      }
       // A project waiting for its drawings has no clock running yet.
       o.timing = j.status === 'awaiting' ? { took: 0, stage: '', since: '', wait: 0, count: 0, appcheck: 0, ask: 0 } : timing(j);
       // Projects from before the choice were always checked.
@@ -505,7 +510,7 @@
     function version(j, v) {
       const ver = j.versions.find((x) => x.v === v);
       if (!ver) throw fail('e_not_found');
-      if (j.status === 'checking' && v === j.versions.length && !user.reviewer) throw fail('e_not_found');
+      if (j.status === 'checking' && v === j.versions.length && !user.reviewer && j.sentBy !== user.email) throw fail('e_not_found');
       return ver;
     }
 
@@ -1263,7 +1268,8 @@
           boq: ver.preview ? { sheets: ver.preview.sheets } : null,
           pages: ver.filesGoneOn ? [] : (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
           files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || '',
-          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver)
+          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver),
+          unchecked: j.status === 'checking' && ver.v === j.versions.length && !user.reviewer ? true : undefined
         });
       },
 
