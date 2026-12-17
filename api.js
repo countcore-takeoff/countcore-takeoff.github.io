@@ -571,12 +571,13 @@
       return {
         canEdit: !!ver.preview && linesOf(ver).length > 0 && ver.v === j.versions.length && !finished(j) && j.status !== 'checking' && !next,
         due: edits.some(lineOpen) || ups.some((u) => u.state === 'due'), held: ver.linesHeld || null, pending: edits.filter(lineOpen).length,
-        edits: clone(edits), uploads: clone(ups), log: clone(ver.lineLog || []), closed: next ? 'next' : ''
+        edits: clone(edits), uploads: clone(ups), log: clone(ver.lineLog || []),
+        closed: ver.v !== j.versions.length || finished(j) ? '' : j.status === 'checking' ? 'check' : next ? 'next' : ''
       };
     }
     function mustMarkLines(j, ver) {
       const c = checkOf(j, ver);
-      if (!c.canEdit) throw fail(c.closed ? 'e_fix_next' : 'e_state');
+      if (!c.canEdit) throw fail(c.closed === 'next' ? 'e_fix_next' : 'e_state');
     }
     // A version's typed count block: in the demo, rows an example gives its version (ver.counts).
     const countRows = (ver) => (ver.counts && Array.isArray(ver.counts.rows) ? ver.counts.rows : null);

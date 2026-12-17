@@ -5428,7 +5428,7 @@
       const pending = data.edits.filter(lineOpen).length;
       sum.textContent = t('ln_sum', { n: num(all.length), r: num(right), w: num(pending) });
       state.replaceChildren(...[
-        !canEdit() ? el('p', { class: 'hint', text: t(data.closed === 'next' ? 'ln_closed_next' : data.closed === 'run' ? 'ln_closed_run' : 'ln_read_only') }) : null,
+        !canEdit() ? el('p', { class: 'hint', text: t(data.closed === 'next' ? 'ln_closed_next' : data.closed === 'run' ? 'ln_closed_run' : data.closed === 'check' ? 'ln_closed_check' : 'ln_read_only') }) : null,
         data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t('ln_held_failed', { error: data.held.error || '-' }) : t('ln_held_norecipe') }) : null,
         !data.held && data.due ? el('p', { class: 'dp-due ln-due', role: 'status', text: pending ? t('ln_due', { n: num(pending) }) : t('ln_due_up') }) : null,
         !data.held && data.due ? pcOffLine('p', 'ln-pc-off warn-line', ['ln_pc_off', 'pc_off_ask']) : null].filter(Boolean));
