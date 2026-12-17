@@ -241,7 +241,9 @@
             sheets: new Set(rows.map((r) => r.sheet)).size, systems: Object.keys(by).sort().map((k) => by[k]) };
         }
       }
-      if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
+      // As in the backend: staff who can see the project have the version waiting for the manual check, marked as
+      // not checked yet; shares outside the company reach it once it is released.
+      if (o.status === 'checking' && !user.reviewer && o.versions.length) o.versions[o.versions.length - 1].unchecked = true;
       // A project waiting for its drawings has no clock running yet.
       o.timing = j.status === 'awaiting' ? { took: 0, stage: '', since: '', wait: 0, count: 0, appcheck: 0, ask: 0 } : timing(j);
       // Projects from before the choice were always checked.
@@ -582,7 +584,6 @@
     function version(j, v) {
       const ver = j.versions.find((x) => x.v === v);
       if (!ver) throw fail('e_not_found');
-      if (j.status === 'checking' && v === j.versions.length && !user.reviewer) throw fail('e_not_found');
       return ver;
     }
 
@@ -1469,7 +1470,8 @@
             check: checkOf(j, ver) } : null,
           pages: ver.filesGoneOn ? [] : (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
           files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || '',
-          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver), counts: !!countRows(ver) && !ver.filesGoneOn, changes: ver.v > 1
+          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver), counts: !!countRows(ver) && !ver.filesGoneOn, changes: ver.v > 1,
+          unchecked: j.status === 'checking' && ver.v === j.versions.length && !user.reviewer ? true : undefined
         });
       },
 

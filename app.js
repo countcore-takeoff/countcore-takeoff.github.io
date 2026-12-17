@@ -506,6 +506,15 @@
   // before then keeps it, worded for what happened.
   const draftMark = (j) => el('span', { class: 'draft-mark', text: t(j && isFinished(j) ? 'v_draft_closed' : 'v_draft') });
   const draftNow = (j) => { const last = (j.versions || [])[j.versions.length - 1]; return !!(last && last.draft); };
+  // A version staff have while the manual check is still open: the reviewer may still release it or send it back.
+  // Reviewers see the version to check as before, with no mark.
+  const uncheckedFor = (v) => !!(v && v.unchecked) && !user.reviewer;
+  const uncheckedMark = () => el('span', { class: 'unchecked-mark', text: t('v_unchecked') });
+  const uncheckedLine = (cls) => el('p', { class: 'unchecked-why ' + (cls || 'hint'), text: t('v_unchecked_why') });
+  // Whether this person sees the version waiting for the manual check: a reviewer, or staff on the project, marked.
+  const seesCheck = (j) => j.status === 'checking' && (!!user.reviewer || uncheckedFor((j.versions || [])[j.versions.length - 1]));
+  // The name of the zip of a version's files, marked while the version is not checked yet.
+  const zipNameOf = (project, v) => project + ' V' + v.v + (uncheckedFor(v) ? ' ' + t('v_unchecked_zip') : '');
   // After a row is taken off a list, the keyboard goes to the same place in the list, or to the box for adding.
   function refocus(list, sel, i, fallback) {
     const all = list.querySelectorAll(sel);
@@ -3239,24 +3248,25 @@
     const body = visible.length
       ? el('table', { class: 'revs' },
           el('thead', null, el('tr', null, ['v_col', 'v_issued', 'v_files', 'v_note'].map((h) => el('th', { scope: 'col', text: t(h) })), el('th', { scope: 'col', class: 'sr-col' }, el('span', { class: 'sr-only', text: t('v_view') })))),
-          el('tbody', null, visible.slice().reverse().map((v) => el('tr', { class: unreleased(v) ? 'row-check' : null },
-            el('td', { class: 'rev-cell', 'data-label': t('v_col') }, revMark(v.v), v.draft ? draftMark(j) : null),
+          el('tbody', null, visible.slice().reverse().map((v) => el('tr', { class: unreleased(v) ? 'row-check' : uncheckedFor(v) ? 'row-unchecked' : null },
+            el('td', { class: 'rev-cell', 'data-label': t('v_col') }, revMark(v.v), v.draft ? draftMark(j) : null, uncheckedFor(v) ? uncheckedMark() : null),
             el('td', { 'data-label': t('v_issued'), text: fmtDate(v.issuedOn) }),
             el('td', { 'data-label': t('v_files') },
               contents(v).length ? el('p', { class: 'v-contents', text: listJoin(contents(v)) }) : null,
               el('details', { class: 'v-files' },
                 el('summary', { text: t('v_files') + ' (' + v.files.length + ')' }),
                 el('ul', { class: 'dl' }, v.files.map((f) => fileRow(f, fetchFor(v)(f))))),
-              unreleased(v) ? null : keptLine(j, v, redraw)),
+              unreleased(v) ? null : uncheckedFor(v) ? uncheckedLine('hint v-kept') : keptLine(j, v, redraw)),
             el('td', { 'data-label': t('v_note') }, v.note ? el('bdi', { text: v.note }) : ''),
             el('td', { class: 'v-actions' },
               j.filesDeletedOn ? null : el('a', { class: 'btn btn-small', href: '#/job/' + j.id + '/v/' + v.v + (unreleased(v) ? '/check' : ''), text: unreleased(v) ? t('rv_view', { n: v.v }) : t('v_view') }),
-              left(v).length > 1 ? allButton(left(v), fetchFor(v), 'btn btn-quiet btn-small', j.project + ' V' + v.v) : null)))))
+              left(v).length > 1 ? allButton(left(v), fetchFor(v), 'btn btn-quiet btn-small', zipNameOf(j.project, v)) : null)))))
       : el('p', { class: 'empty', text: j.status === 'checking' ? t('v_checking') : t('v_none') });
     return el('section', { class: 'block', 'aria-labelledby': 'v-h' },
       el('h2', { id: 'v-h', text: t('versions') }),
       visible.length ? caution() : null,
       draftNow(j) && !isFinished(j) ? el('p', { class: 'hint draft-hint', text: t('v_draft_hint', { n: j.versions.length }) }) : null,
+      uncheckedFor(visible[visible.length - 1]) ? el('p', { class: 'hint unchecked-hint', text: t('v_unchecked_hint', { n: visible[visible.length - 1].v }) }) : null,
       body);
   }
 
@@ -3517,8 +3527,8 @@
   }
 
   // The manual check under More: the switch that asks for it or stops asking, and, for the sender, a manager or a
-  // director while a version waits for the check they cannot see yet, the skip. A reviewer has the same skip beside
-  // release and send back.
+  // director while a version waits for the check, the skip. Staff on the project already have that version, marked as
+  // not checked yet; shares outside the company do not. A reviewer has the same skip beside release and send back.
   function checkBlock(j, redraw) {
     if (mayDecide(j) && j.status !== 'checking' && !isFinished(j)) {
       return el('section', { class: 'block', 'aria-labelledby': 'mc-h' },
@@ -3530,7 +3540,7 @@
 
   function skipBlock(j, redraw) {
     if (j.status !== 'checking' || user.reviewer || !mayDecide(j)) return null;
-    const n = j.versions.length + 1;
+    const n = seesCheck(j) ? j.versions.length : j.versions.length + 1;
     return el('section', { class: 'block', 'aria-labelledby': 'sk-h' },
       el('h2', { id: 'sk-h', text: t('sk_title') }),
       el('p', { class: 'hint', text: t('sk_wait', { n }) }),
@@ -3541,8 +3551,9 @@
   function closeBlock(j, redraw) {
     if (!CLOSABLE.includes(j.status) || !mayDecide(j)) return null;
     const slot = el('div', { class: 'ask-slot' });
-    // The version the others will have. One waiting for the check goes to them on closing; only a reviewer sees it now.
-    const n = j.status === 'checking' && !user.reviewer ? j.versions.length + 1 : j.versions.length;
+    // The version the others will have. One waiting for the check goes to them on closing; staff who see it now have
+    // it marked as not checked yet.
+    const n = j.status === 'checking' && !seesCheck(j) ? j.versions.length + 1 : j.versions.length;
     const btn = el('button', { type: 'button', class: 'btn btn-quiet', text: t('cl_btn'), onclick: () => {
       const date = fmtDate(new Date(Date.now() + cfg.deleteAfterDays * DAY).toISOString());
       const note = el('textarea', { id: 'close-note', rows: '3', dir: 'auto', maxlength: String(CLOSE_NOTE_MAX), 'aria-describedby': 'close-note-hint' });
@@ -4130,7 +4141,7 @@
       const sets = setAsks(d, () => { if (so.specs) so.specs(); });
       setBody.replaceChildren(el('h3', { text: t('ed_set_h') }), sets.legendAsk, sets.legendNote, sets.rfpAsk, sets.rfpNote);
       const n = j.versions.length;
-      const note = j.status === 'checking' ? t('ed_check', { n: user.reviewer ? n : n + 1 })
+      const note = j.status === 'checking' ? t('ed_check', { n: seesCheck(j) ? n : n + 1 })
         : j.status === 'ready' && n ? t('ed_redo', { v: n, n: n + 1 }) : '';
       const save = el('button', { type: 'submit', class: 'btn', text: t('ed_save') });
       const key = (v) => (v == null ? '' : Array.isArray(v) ? JSON.stringify(v.map(String).sort())
@@ -4204,7 +4215,7 @@
       later.length ? el('p', { class: 'later-line' }, t('later_h', { list: listJoin(later.map((x) => t('later_' + x))) })) : null
     ];
     if (j.status === 'checking') {
-      const n = user.reviewer ? j.versions.length : j.versions.length + 1;
+      const n = seesCheck(j) ? j.versions.length : j.versions.length + 1;
       return el('section', { class: 'block ad-block', 'aria-labelledby': 'ad-h' }, head, el('p', { class: 'hint', text: t('ad_check', { n }) }));
     }
     const slot = el('div', { id: 'ad-slot' });
@@ -4421,8 +4432,9 @@
 
   function sharesBlock(j, update) {
     const shares = j.shares || [];
-    // A draft waiting on answers stays inside the company until the answers are in.
-    const released = j.versions.filter((v) => !v.draft && !(user.reviewer && j.status === 'checking' && v.v === j.versions.length));
+    // A draft waiting on answers stays inside the company until the answers are in, and a version waiting for the
+    // manual check until it is released.
+    const released = j.versions.filter((v) => !v.draft && !(seesCheck(j) && v.v === j.versions.length));
     const msg = el('div');
     const listNode = shares.length
       ? el('table', { class: 'register shares' },
@@ -5147,8 +5159,10 @@
     const node = el('article', { class: 'viewer', 'aria-labelledby': 'vw-h' },
       el('p', { class: 'back' }, o.back),
       el('header', { class: 'vw-head' },
-        el('h1', { id: 'vw-h' }, el('bdi', { text: o.project }), ' ', revMark(d.v), d.draft ? ' ' : null, d.draft ? draftMark(o.job) : null),
+        el('h1', { id: 'vw-h' }, el('bdi', { text: o.project }), ' ', revMark(d.v), d.draft ? ' ' : null, d.draft ? draftMark(o.job) : null,
+          uncheckedFor(d) ? ' ' : null, uncheckedFor(d) ? uncheckedMark() : null),
         el('p', { class: 'vw-meta' }, o.id ? ltr(o.id) : null, o.id ? ', ' : null, t('v_issued') + ' ' + fmtDate(d.issuedOn)),
+        uncheckedFor(d) ? uncheckedLine('vw-unchecked') : null,
         d.note ? el('p', { class: 'vw-note' }, el('bdi', { text: d.note })) : null,
         o.check ? el('p', { class: 'vw-acts' },
           el('a', { class: 'btn btn-small vw-check', href: o.check }, viewIcon('full'), el('span', { text: t('ck_open') })),
@@ -6167,7 +6181,8 @@
   function filesPanel(o, d) {
     const left = d.files.filter((f) => !f.gone);
     return el('div', { class: 'files-panel' },
-      left.length > 1 ? el('p', { class: 'send-row' }, allButton(left, (f) => o.file('file', f.name), 'btn', o.project + ' V' + d.v)) : null,
+      uncheckedFor(d) ? uncheckedLine('hint files-unchecked') : null,
+      left.length > 1 ? el('p', { class: 'send-row' }, allButton(left, (f) => o.file('file', f.name), 'btn', zipNameOf(o.project, d))) : null,
       left.length > 1 ? el('p', { class: 'hint', text: t('v_all_hint') }) : null,
       d.files.length ? el('ul', { class: 'dl dl-big' }, d.files.map((f) => fileRow(f, o.file('file', f.name)))) : el('p', { class: 'empty', text: t('none') }),
       d.filesGoneOn ? el('p', { class: 'hint', text: t('v_files_gone', { date: fmtDate(d.filesGoneOn) }) }) : null);
@@ -6296,14 +6311,15 @@
       show('legend');
       tabBtns[sides.indexOf('legend')].focus();
     } }, legendIcon(), el('span', { text: t('lg_title') })) : null;
-    const zip = left.length > 1 ? allButton(left, (f) => o.file('file', f.name), 'btn btn-quiet btn-small', j.project + ' V' + d.v)
+    const zip = left.length > 1 ? allButton(left, (f) => o.file('file', f.name), 'btn btn-quiet btn-small', zipNameOf(j.project, d))
       : left.length === 1 ? dlButton(t('ck_download_one'), left[0].name, o.file('file', left[0].name), 'btn btn-quiet btn-small') : null;
     const bar = el('header', { class: 'ck-bar' },
       el('div', { class: 'ck-ways' },
         el('a', { class: 'btn btn-quiet btn-small ck-leave', href: '#/job/' + id + '/v/' + d.v, text: t('ck_leave') }),
         el('a', { class: 'btn btn-quiet btn-small ck-home', href: '#/', text: t('all_projects') })),
       el('div', { class: 'ck-name' },
-        el('h1', { class: 'ck-title' }, el('bdi', { text: j.project }), ' ', revMark(d.v), d.draft ? ' ' : null, d.draft ? draftMark(j) : null),
+        el('h1', { class: 'ck-title' }, el('bdi', { text: j.project }), ' ', revMark(d.v), d.draft ? ' ' : null, d.draft ? draftMark(j) : null,
+          uncheckedFor(d) ? ' ' : null, uncheckedFor(d) ? uncheckedMark() : null),
         statusTag(j),
         isDemo() ? el('span', { class: 'brand-demo', text: t('demo_tag') }) : null),
       el('div', { class: 'ck-tools', role: 'toolbar', 'aria-label': t('ck_tools') }, legendBtn, zip, foldBtn, canFull() ? fullBtn : null));
