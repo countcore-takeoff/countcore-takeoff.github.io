@@ -229,7 +229,18 @@
     const pub = (j) => {
       const o = clone(j);
       delete o._acc;
-      for (const v of o.versions) { delete v.preview; delete v.pages; delete v.markEdits; delete v.markHeld; }
+      for (const v of o.versions) {
+        delete v.preview; delete v.pages; delete v.markEdits; delete v.markHeld;
+        delete v.lineEdits; delete v.lineUploads; delete v.lineLog; delete v.linesHeld;
+        // A version keeps the summary of its typed count block, as the backend's version.counts.
+        if (v.counts) {
+          const rows = v.counts.rows || [];
+          const by = {};
+          rows.forEach((r) => { const s = by[r.system || ''] || (by[r.system || ''] = { system: r.system || '', n: 0, dup: 0 }); s.n += r.count; s.dup += r.dup || 0; });
+          v.counts = { n: rows.reduce((t, r) => t + r.count, 0), dup: rows.reduce((t, r) => t + (r.dup || 0), 0),
+            sheets: new Set(rows.map((r) => r.sheet)).size, systems: Object.keys(by).sort().map((k) => by[k]) };
+        }
+      }
       if (o.status === 'checking' && !user.reviewer) o.versions = o.versions.slice(0, -1);
       // A project waiting for its drawings has no clock running yet.
       o.timing = j.status === 'awaiting' ? { took: 0, stage: '', since: '', wait: 0, count: 0, appcheck: 0, ask: 0 } : timing(j);
@@ -501,6 +512,72 @@
         edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, log: s.log, closed: s.closed
       };
     }
+
+    // The count lines of a demo BOQ table, read as the takeoff PC reads them (plan row M18): the takeoff's own layout
+    // gives a line per device column from its TOTAL row, and a tab with a quantity column a line per row with a number,
+    // under the section above it. Lines on a solution, rack, price, summary or calls tab are not counts, and a key two
+    // lines share is left out, as on the backend.
+    const lineKey = (section, item) => (String(section || '') + '|' + String(item || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+    const QTY_COL = /^(qty|qty\.|quantity|quantities|total qty|الكمية)$/i;
+    function demoLines(preview) {
+      const out = [];
+      ((preview && preview.sheets) || []).forEach((s) => {
+        const rows = s.rows || [];
+        const cell = (r, c) => String((r || [])[c] == null ? '' : r[c]).trim();
+        const head = rows.findIndex((r, i) => i < 10 && r.length > 2 && /^floors?$/i.test(cell(r, 0)) && /^sheets?$/i.test(cell(r, 1)));
+        if (head >= 0) {
+          const total = rows.findIndex((r, i) => i > head && /^total/i.test(cell(r, 0)));
+          if (total < 0) return;
+          rows[head].forEach((h, c) => {
+            const q = Number(cell(rows[total], c).replace(/,/g, ''));
+            if (c >= 2 && cell(rows[head], c) && !/^total/i.test(cell(rows[head], c)) && q) out.push({ section: s.name, item: cell(rows[head], c), unit: '', qty: q });
+          });
+          return;
+        }
+        if (/solution|rack|price|cost|summary|calls/i.test(s.name || '')) return;
+        const qh = rows.findIndex((r, i) => i < 40 && r.some((c) => QTY_COL.test(String(c).trim())));
+        if (qh < 0) return;
+        const qc = rows[qh].findIndex((c) => QTY_COL.test(String(c).trim()));
+        let dc = rows[qh].findIndex((c) => /description|البند|الوصف/i.test(String(c)));
+        if (dc < 0) dc = rows[qh].findIndex((c) => /item/i.test(String(c)));
+        if (dc < 0) dc = Math.max(0, qc - 2);
+        const uc = rows[qh].findIndex((c) => /^(unit|uom|الوحدة)$/i.test(String(c).trim()));
+        let section = s.name;
+        rows.slice(qh + 1).forEach((r) => {
+          const desc = cell(r, dc);
+          const raw = cell(r, qc).replace(/,/g, '');
+          const q = raw === '' ? NaN : Number(raw);
+          if (desc && Number.isNaN(q)) section = (s.name + ' / ' + desc).slice(0, 200);
+          else if (desc && q) out.push({ section, item: desc, unit: uc >= 0 ? cell(r, uc) : '', qty: q });
+        });
+      });
+      return out;
+    }
+    function linesOf(ver) {
+      const lines = demoLines(ver.preview);
+      const seen = {};
+      lines.forEach((l) => { const k = lineKey(l.section, l.item); seen[k] = (seen[k] || 0) + 1; });
+      return lines.filter((l) => seen[lineKey(l.section, l.item)] === 1).map((l) => Object.assign({ key: lineKey(l.section, l.item) }, l));
+    }
+    const lineOpen = (e) => e.kind !== 'right' && !e.done && !e.failed && !e.undone;
+    // The marks on a version's count lines, as the backend's linesSummary_ gives them. The demo has no takeoff PC, so
+    // the marks and the corrected BOQs wait.
+    function checkOf(j, ver) {
+      const edits = ver.lineEdits || [];
+      const ups = ver.lineUploads || [];
+      const next = ver.v === j.versions.length && ['received', 'counting', 'questions'].includes(j.status);
+      return {
+        canEdit: !!ver.preview && linesOf(ver).length > 0 && ver.v === j.versions.length && !finished(j) && j.status !== 'checking' && !next,
+        due: edits.some(lineOpen) || ups.some((u) => u.state === 'due'), held: ver.linesHeld || null, pending: edits.filter(lineOpen).length,
+        edits: clone(edits), uploads: clone(ups), log: clone(ver.lineLog || []), closed: next ? 'next' : ''
+      };
+    }
+    function mustMarkLines(j, ver) {
+      const c = checkOf(j, ver);
+      if (!c.canEdit) throw fail(c.closed ? 'e_fix_next' : 'e_state');
+    }
+    // A version's typed count block: in the demo, rows an example gives its version (ver.counts).
+    const countRows = (ver) => (ver.counts && Array.isArray(ver.counts.rows) ? ver.counts.rows : null);
 
     function version(j, v) {
       const ver = j.versions.find((x) => x.v === v);
@@ -1100,6 +1177,133 @@
         return wait(marksOf(j, ver));
       },
 
+      // The BOQ lines the team marks (plan row M18): right, the number it should be, or a missing line, as the
+      // backend's markLines_ takes them. The demo has no takeoff PC, so they wait.
+      async markLines(id, v, edits) {
+        const j = find(id);
+        const ver = version(j, Number(v));
+        mustMarkLines(j, ver);
+        const list = Array.isArray(edits) ? edits : [];
+        if (!list.length || list.length > 50) throw fail('e_bad_request');
+        const byKey = {};
+        linesOf(ver).forEach((l) => { byKey[l.key] = l; });
+        const store = (ver.lineEdits || []).slice();
+        const made = [];
+        const keys = {};
+        let undone = 0;
+        const whole = (n, lo) => Number.isInteger(n) && n >= lo && n <= 1000000;
+        for (const g of list) {
+          if (!g || typeof g !== 'object') throw fail('e_bad_request');
+          if (g.kind === 'undo') {
+            const k = store.findIndex((e) => e.id === g.edit && !e.undone && !e.done && !e.failed);
+            if (k < 0) throw fail('e_bad_request');
+            if (store[k].taken) throw fail('e_fix_taken');
+            store[k] = Object.assign({}, store[k], { undone: now(), undoneBy: user.email });
+            undone++;
+            continue;
+          }
+          const base = { id: 'l' + Math.random().toString(36).slice(2, 12), v: ver.v, by: user.email, at: now() };
+          if (g.kind === 'right' || g.kind === 'qty') {
+            const l = Object.prototype.hasOwnProperty.call(byKey, String(g.line)) ? byKey[String(g.line)] : null;
+            if (!l || keys[l.key] || (g.kind === 'qty' && (!whole(g.n, 0) || g.n === l.qty))) throw fail('e_bad_request');
+            keys[l.key] = true;
+            store.forEach((e, k) => {
+              if (e.kind === 'missing' || e.key !== l.key || e.undone || e.done || e.failed) return;
+              if (e.taken) throw fail('e_fix_taken');
+              store[k] = Object.assign({}, e, { undone: now(), undoneBy: user.email });
+            });
+            made.push(Object.assign(base, { kind: g.kind, key: l.key, section: l.section, item: l.item, unit: l.unit, was: l.qty }, g.kind === 'qty' ? { n: g.n } : {}));
+          } else if (g.kind === 'missing') {
+            const item = String(g.item || '').trim().slice(0, 200);
+            const section = String(g.section || '').trim().slice(0, 120);
+            if (!item || !whole(g.n, 1)) throw fail('e_bad_request');
+            made.push(Object.assign(base, { kind: 'missing', key: lineKey(section, item), section, item, n: g.n }));
+          } else throw fail('e_bad_request');
+        }
+        ver.lineEdits = store.concat(made);
+        const count = (k) => made.filter((e) => e.kind === k).length;
+        act(j, { kind: 'lines', v: ver.v, by: user.email, r: count('right'), n: count('qty'), m: count('missing'), c: undone || undefined });
+        logIt('boq lines', j.id, 'V' + ver.v + ': ' + made.length + ' marks');
+        commit();
+        return wait(checkOf(j, ver));
+      },
+
+      // A corrected BOQ for the takeoff PC to compare with the version. The demo keeps its name only.
+      async checkBoq(id, v, file, onProgress) {
+        const j = find(id);
+        const ver = version(j, Number(v));
+        mustMarkLines(j, ver);
+        if (!file || !/\.(xlsx|xlsm)$/i.test(file.name || '') || !(file.size > 0) || file.size > 25 * 1024 * 1024) throw fail('e_bad_request');
+        await pretendRead(file.size, onProgress);
+        ver.lineUploads = (ver.lineUploads || []).concat([{ id: 'u' + Math.random().toString(36).slice(2, 12), name: file.name, size: file.size,
+          by: user.email, at: now(), state: 'due', n: 0, left: 0, gone: 0, error: '' }]);
+        act(j, { kind: 'boqcheck', v: ver.v, by: user.email });
+        logIt('corrected boq', j.id, 'V' + ver.v + ': ' + file.name);
+        commit();
+        return wait(checkOf(j, ver));
+      },
+
+      // A version's typed count block, for the sheet list of the drawings tab (plan row N18).
+      async getCounts(id, v) {
+        const j = find(id);
+        if (j.filesDeletedOn) throw fail('e_gone');
+        const ver = version(j, Number(v));
+        const rows = countRows(ver);
+        if (!rows) throw fail('e_not_found');
+        return wait({ v: ver.v, rows, pages: ver.counts.pages || {}, summary: null });
+      },
+
+      // What moved since the version before (plan row L25), as the backend's getChanges_ works it out.
+      async getChanges(id, v) {
+        const j = find(id);
+        if (j.filesDeletedOn) throw fail('e_gone');
+        const ver = version(j, Number(v));
+        if (ver.v < 2) throw fail('e_not_found');
+        const before = version(j, ver.v - 1);
+        const out = { v: ver.v, from: ver.v - 1, has: { lines: false, counts: false }, lines: [], codes: [], sheets: [], systems: [] };
+        const moved = (a, b) => [...new Set(Object.keys(a).concat(Object.keys(b)))].filter((k) => (a[k] || 0) !== (b[k] || 0)).sort();
+        if (before.preview && ver.preview) {
+          out.has.lines = true;
+          const names = {};
+          const sum = (list) => {
+            const o = {};
+            list.forEach((l) => { const k = lineKey(l.section, l.item); o[k] = (o[k] || 0) + l.qty; if (!names[k]) names[k] = { section: l.section, item: l.item }; });
+            return o;
+          };
+          const a = sum(demoLines(before.preview));
+          const b = sum(demoLines(ver.preview));
+          out.lines = moved(a, b).map((k) => Object.assign({ was: k in a ? a[k] : null, now: k in b ? b[k] : null }, names[k]));
+        }
+        const r0 = countRows(before);
+        const r1 = countRows(ver);
+        if (r0 && r1) {
+          out.has.counts = true;
+          const info = {};
+          const total = (rows, key) => {
+            const o = {};
+            rows.forEach((r) => { const k = key(r); o[k] = (o[k] || 0) + r.count; if (!info[r.code]) info[r.code] = { name: r.name || '', system: r.system || '' }; });
+            return o;
+          };
+          const c0 = total(r0, (r) => r.code);
+          const c1 = total(r1, (r) => r.code);
+          out.codes = moved(c0, c1).map((k) => ({ code: k, name: info[k].name, system: info[k].system, was: c0[k] || 0, now: c1[k] || 0 }));
+          const s0 = total(r0, (r) => r.sheet);
+          const s1 = total(r1, (r) => r.sheet);
+          const x0 = total(r0, (r) => r.sheet + '\u0000' + r.code);
+          const x1 = total(r1, (r) => r.sheet + '\u0000' + r.code);
+          const per = {};
+          moved(x0, x1).forEach((k) => {
+            const [sheet, code] = k.split('\u0000');
+            (per[sheet] = per[sheet] || []).push({ code, name: info[code].name, was: x0[k] || 0, now: x1[k] || 0 });
+          });
+          out.sheets = Object.keys(per).sort().map((s) => ({ sheet: s, was: s0[s] || 0, now: s1[s] || 0, codes: per[s] }));
+          const y0 = total(r0, (r) => r.system || '');
+          const y1 = total(r1, (r) => r.system || '');
+          out.systems = [...new Set(Object.keys(y0).concat(Object.keys(y1)))].sort().map((k) => ({ system: k, was: y0[k] || 0, now: y1[k] || 0 }));
+        }
+        return wait(out);
+      },
+
       // The draft count the takeoff PC sent before V1, as the backend gives it.
       async getDraft(id) {
         const j = find(id);
@@ -1260,10 +1464,12 @@
         commit();
         return wait({
           v: ver.v, issuedOn: ver.issuedOn, note: ver.note,
-          boq: ver.preview ? { sheets: ver.preview.sheets } : null,
+          // The count lines the team may mark, and the marks on them, come with the table as on the backend.
+          boq: ver.preview ? { sheets: ver.preview.sheets, lines: linesOf(ver).map((l) => ({ key: l.key, section: l.section, item: l.item, unit: l.unit, qty: l.qty })),
+            check: checkOf(j, ver) } : null,
           pages: ver.filesGoneOn ? [] : (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
           files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || '',
-          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver)
+          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver), counts: !!countRows(ver) && !ver.filesGoneOn, changes: ver.v > 1
         });
       },
 
@@ -1459,7 +1665,8 @@
   // a request sent a little later answers in seconds. So a read with no answer after 30 seconds is sent once
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
-    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage', 'getDraft', 'getMarks'];
+    'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage', 'getDraft', 'getMarks',
+    'getCounts', 'getChanges'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -1826,6 +2033,15 @@
       getMarks: (id, v) => call('getMarks', { id, v }),
       // rid names the call, so one sent again after a lost answer makes its fixes once.
       fixMarks: (id, v, edits, rid) => call('fixMarks', rid ? { id, v, edits, rid } : { id, v, edits }),
+      markLines: (id, v, edits, rid) => call('markLines', rid ? { id, v, edits, rid } : { id, v, edits }),
+      // A corrected BOQ goes straight to Drive by its own link; the finish tells the backend it is all there.
+      async checkBoq(id, v, file, onProgress) {
+        const start = await call('startBoqCheck', { id, v, name: file.name, size: file.size, type: file.type });
+        await putFile(start.uploadUrl, file, (n) => onProgress && onProgress(n, file.size));
+        return call('finishBoqCheck', { id, v, upload: start.upload });
+      },
+      getCounts: (id, v) => call('getCounts', { id, v }),
+      getChanges: (id, v) => call('getChanges', { id, v }),
       getQueries: (id, o) => call('getQueries', { id }, q(o)),
       answerQueries: (id, answers) => call('answerQueries', { id, answers }),
       setKeepHours: (id, v, hours) => call('setKeepHours', { id, v, hours }),
@@ -1961,11 +2177,11 @@
   // Writes to one project, named by their first argument. They drop what was kept of that project and the lists
   // that show it.
   const PROJECT_WRITES = ['setTeam', 'editDetails', 'addFiles', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'sendBack', 'setKeepForTesting',
-    'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare', 'fixMarks'];
+    'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare', 'fixMarks', 'markLines', 'checkBoq'];
   const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts'];
   // Calls that change nothing kept here. A version opened for the first time is marked received on the project:
   // the project page then shows what it kept and corrects it when the new answer comes.
-  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'getMarks', 'readBlob', 'reportError'];
+  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'getMarks', 'getCounts', 'getChanges', 'readBlob', 'reportError'];
 
   // An answer loaded ahead (out.ahead) is shown as it is, without asking again, when its page opens this soon after.
   const AHEAD_FRESH_MS = 10000;

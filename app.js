@@ -4646,11 +4646,13 @@
     // of their own.
     const key = a.kind === 'fixesheld' ? 'a_fixesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
       : a.kind === 'fixes' && a.c ? 'a_fixes_c' : a.kind === 'fixesdone' && a.m ? 'a_fixesdone_m'
+      : a.kind === 'linesheld' ? 'a_linesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
+      : a.kind === 'lines' && a.c ? 'a_lines_c' : a.kind === 'linesdone' && a.m ? 'a_linesdone_m' : a.kind === 'boqcompared' && a.m ? 'a_boqcompared_m'
       : a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
       : a.kind === 'sentback' && !a.note ? 'a_sentback_only' : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m'
       : a.kind === 'sent' && (a.later || []).includes('drawings') ? 'a_sent_later' : 'a_' + a.kind;
-    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, note, hours: a.hours });
+    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
@@ -5088,6 +5090,9 @@
       concerns: draft ? { draft } : null,
       // The marks of the version, to fix while it is the latest; others show them without fixing.
       marks: data.fixes && data.fixes.has ? { id, v, fixes: data.fixes, onApplied: () => { if (live()) render(); } } : null,
+      // The typed count block, for the sheet list of the drawings; a backend from before it says nothing of it.
+      counts: data.counts ? () => api.getCounts(id, v) : null,
+      onApplied: () => { if (live()) render(); },
       page: (name) => api.readBlob({ id, v, part: 'page', name }),
       file: (part, name) => fetcher(id + '|' + v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v, part, name }, p, s))
     }), canIssue ? issueBlock(job, () => { location.hash = '#/job/' + id; }, true) : null));
@@ -5135,7 +5140,8 @@
         b.tabIndex = on ? 0 : -1;
       });
       panel.setAttribute('aria-labelledby', 'vw-tab-' + k);
-      panel.replaceChildren(k === 'boq' ? boqPanel(d.boq, o.id ? { id: o.id, v: d.v } : null) : k === 'drawings' ? pagesPanel(o, d.pages, d.files) : filesPanel(o, d));
+      panel.replaceChildren(k === 'boq' ? boqPanel(d.boq, o.id ? { id: o.id, v: d.v, changes: !!d.changes, applied: o.onApplied || null } : null)
+        : k === 'drawings' ? pagesPanel(o, d.pages, d.files) : filesPanel(o, d));
     }
 
     const node = el('article', { class: 'viewer', 'aria-labelledby': 'vw-h' },
@@ -5152,6 +5158,468 @@
       panel);
     show(viewerTab);
     return node;
+  }
+
+  // ---------- the count lines of a BOQ, the changes from the version before, and the sheets of the drawings ----------
+
+  // As the backend's maxLineQty and maxBoqCheckBytes.
+  const LINE_MAX = 1000000;
+  const BOQ_CHECK_MB = 25;
+  // A long table shows this many count lines; the search finds the others.
+  const LINES_SHOWN = 200;
+  let lineSeq = 0;
+  const lineOpen = (e) => e.kind !== 'right' && !e.done && !e.failed && !e.undone;
+  // The refusals a line mark can meet are named for the marks on the drawings; here they say it of the lines.
+  const LINE_ERR = { e_fix_taken: 'ln_e_taken', e_fix_next: 'ln_closed_next', e_fix_run: 'ln_closed_run' };
+  const lineError = (err) => errorBox(err && LINE_ERR[err.key] ? new Error(t(LINE_ERR[err.key])) : err);
+  const num = (n) => Number(n || 0).toLocaleString(L.locale());
+  // A change in a count, with its sign: +2 or −3 (the minus sign, not a hyphen).
+  const signed = (d) => (d > 0 ? '+' : d < 0 ? '−' : '') + num(Math.abs(d));
+
+  // The count lines of a version's BOQ, for anyone on the project to check (plan row M18): each line right or with
+  // the number it should be, a line the count missed, and a corrected BOQ for the takeoff PC to compare line by line.
+  // Counts only. The PC sets the numbers in this version's workbook and sends it again, as it does with the fixes to
+  // the marks; a missing line goes into the next version. applied(d) takes the version the PC sent again.
+  function linesBlock(boq, where, applied) {
+    const mine = api;
+    let data = boq.check;
+    let editing = '';
+    let busy = false;
+    let lastTry = null;
+    let poll = 0;
+    const seq = ++lineSeq;
+    // The number typed for a line, kept while the table is drawn again.
+    const typed = new Map();
+    const lines = () => boq.lines || [];
+    const canEdit = () => !!(data && data.canEdit);
+    const msg = el('div', { class: 'ln-msg' });
+    const state = el('div', { class: 'ln-state' });
+    const sum = el('span', { class: 'ln-sum' });
+    const find = el('input', { type: 'search', id: 'ln-q-' + seq, dir: 'auto', placeholder: t('ln_find'), 'aria-label': t('ln_find') });
+    const table = el('div', { class: 'ln-wrap', tabindex: '0', role: 'region', 'aria-label': t('ln_title') });
+    const more = el('p', { class: 'hint ln-more' });
+    const missing = el('div', { class: 'ln-missing' });
+    const ups = el('div', { class: 'ln-ups' });
+    const log = el('div', { class: 'ln-log' });
+
+    // The mark a line has now: the newest one not taken back, right or a wrong number.
+    const markOf = (key) => data.edits.filter((e) => e.kind !== 'missing' && e.key === key && !e.undone).pop() || null;
+    const stateWord = (e) => (e.undone ? t('mk_state_undone') : e.done ? t('mk_state_done')
+      : e.failed ? (e.kind === 'missing' ? t('ln_state_next') : t('mk_state_failed', { why: e.failed })) : e.taken ? t('mk_state_taken') : t('mk_state_wait'));
+    const stateOf = (e) => (e.kind === 'right' ? tn('ln_state_right', { by: ltr(shortName(e.by)) })
+      : tn('ln_state_qty', { n: num(e.n), by: ltr(shortName(e.by)), state: stateWord(e) }));
+
+    async function send(edits, said, focusKey) {
+      if (busy) return;
+      busy = true;
+      paint();
+      const key = JSON.stringify(edits);
+      // rid names the call, so one sent again after a lost answer makes its marks once.
+      const rid = lastTry && lastTry.key === key ? lastTry.rid : 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      let next;
+      try {
+        next = await mine.markLines(where.id, where.v, edits, rid);
+        lastTry = null;
+      } catch (err) {
+        busy = false;
+        lastTry = { key, rid };
+        if (api !== mine) return false;
+        msg.replaceChildren(lineError(err));
+        paint(focusKey);
+        return false;
+      }
+      busy = false;
+      if (api !== mine) return false;
+      data = next;
+      boq.check = next;
+      editing = '';
+      typed.clear();
+      msg.replaceChildren();
+      paint(focusKey);
+      say(said);
+      watch();
+      return true;
+    }
+
+    function qtyForm(l) {
+      const fid = 'ln-n-' + seq;
+      const input = el('input', { id: fid, class: 'dp-input ln-input', type: 'number', min: '0', max: String(LINE_MAX), step: '1', inputmode: 'numeric',
+        value: typed.has(l.key) ? typed.get(l.key) : String(l.qty) });
+      input.addEventListener('input', () => typed.set(l.key, input.value));
+      const cancel = () => { editing = ''; typed.delete(l.key); msg.replaceChildren(); drawTable(l.key); };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } });
+      const form = el('form', { class: 'dp-form ln-form', novalidate: true, onsubmit: (ev) => {
+        ev.preventDefault();
+        const raw = input.value.trim();
+        const n = Number(raw);
+        const bad = !/^\d{1,7}$/.test(raw) || n > LINE_MAX ? t('ln_bad', { max: num(LINE_MAX) }) : n === l.qty ? t('ln_same') : '';
+        if (bad) {
+          const errs = errorBox(new Error(bad));
+          msg.replaceChildren(errs);
+          flagFields(form, [input], errs);
+          return;
+        }
+        send([{ kind: 'qty', line: l.key, n }], t('ln_saved_qty', { item: l.item, n: num(n) }), l.key);
+      } },
+        el('label', { for: fid, class: 'sr-only', text: t('ln_should_of', { item: l.item }) }),
+        input,
+        el('button', { type: 'submit', class: 'btn btn-small', disabled: busy, text: t('dp_save') }),
+        el('button', { type: 'button', class: 'link', text: t('dp_cancel'), onclick: cancel }));
+      return form;
+    }
+
+    function row(l) {
+      const e = markOf(l.key);
+      // A mark the takeoff PC has not taken can be taken back; a line marked right is a record and waits for nothing.
+      const back = e && !e.taken && (e.kind === 'right' || lineOpen(e));
+      const mark = editing === l.key && canEdit() ? qtyForm(l) : el('div', { class: 'ln-mark' },
+        e ? el('span', { class: 'ln-st' }, stateOf(e)) : null,
+        canEdit() ? el('span', { class: 'ln-acts' },
+          el('button', { type: 'button', class: 'btn btn-quiet btn-small ln-right', 'aria-pressed': e && e.kind === 'right' ? 'true' : 'false',
+            disabled: busy || !!(e && e.kind === 'right'), 'aria-label': t('ln_right_of', { item: l.item }), text: t('ln_right'),
+            onclick: () => send([{ kind: 'right', line: l.key }], t('ln_saved_right', { item: l.item }), l.key) }),
+          el('button', { type: 'button', class: 'btn btn-quiet btn-small ln-wrong', disabled: busy, 'aria-label': t('ln_wrong_of', { item: l.item, n: num(l.qty) }), text: t('ln_wrong'),
+            onclick: () => { editing = l.key; msg.replaceChildren(); drawTable(l.key); } }),
+          back ? el('button', { type: 'button', class: 'link ln-undo', disabled: busy, 'aria-label': t('ln_undo_of', { item: l.item }), text: t('mk_undo'),
+            onclick: () => send([{ kind: 'undo', edit: e.id }], t('ln_undone'), l.key) }) : null) : null);
+      const cls = e ? (e.kind === 'right' ? 'ln-ok' : lineOpen(e) ? 'ln-wait' : '') : '';
+      return el('tr', { 'data-key': l.key, class: cls || null },
+        el('td', null, el('bdi', { class: 'ln-item', text: l.item }), l.section ? el('span', { class: 'ln-sec', dir: 'auto', text: l.section }) : null),
+        el('td', { class: 'n' }, num(l.qty), l.unit ? el('span', { class: 'ln-unit', dir: 'auto', text: ' ' + l.unit }) : null),
+        el('td', { class: 'ln-td' }, mark));
+    }
+
+    function drawTable(focusKey) {
+      const words = find.value.trim().toLowerCase();
+      const all = lines();
+      const hits = words ? all.filter((l) => (l.item + ' ' + l.section).toLowerCase().includes(words)) : all;
+      const shown = hits.slice(0, LINES_SHOWN);
+      more.textContent = hits.length > shown.length ? t('ln_more', { n: num(shown.length), all: num(hits.length) }) : words && !hits.length ? t('ln_none_find') : '';
+      more.hidden = !more.textContent;
+      table.replaceChildren(el('table', { class: 'boq ln-table' },
+        el('thead', null, el('tr', null, el('th', { scope: 'col', text: t('ln_col_line') }), el('th', { scope: 'col', class: 'n', text: t('ln_col_qty') }),
+          el('th', { scope: 'col', text: t('ln_col_mark') }))),
+        el('tbody', null, shown.map(row))));
+      if (focusKey) {
+        const tr = [...table.querySelectorAll('tr[data-key]')].find((n) => n.dataset.key === focusKey);
+        if (tr) land(tr.querySelector('input') || tr.querySelector('button:not([disabled])') || tr);
+      }
+    }
+
+    // A line the count left out, with its number. It goes into the next version.
+    const mSec = el('input', { id: 'ln-ms-' + seq, type: 'text', dir: 'auto', maxlength: '120', autocomplete: 'off', list: 'ln-ml-' + seq });
+    const mItem = el('input', { id: 'ln-mi-' + seq, type: 'text', dir: 'auto', maxlength: '200', autocomplete: 'off' });
+    const mN = el('input', { id: 'ln-mn-' + seq, type: 'number', min: '1', max: String(LINE_MAX), step: '1', inputmode: 'numeric' });
+    const addForm = el('form', { class: 'ln-add', novalidate: true, onsubmit: async (ev) => {
+      ev.preventDefault();
+      const item = mItem.value.trim();
+      const raw = mN.value.trim();
+      const n = Number(raw);
+      const bad = [];
+      const said = [];
+      if (!item) { bad.push(mItem); said.push(t('ln_m_bad_item')); }
+      if (!/^\d{1,7}$/.test(raw) || n < 1 || n > LINE_MAX) { bad.push(mN); said.push(t('ln_m_bad_n', { max: num(LINE_MAX) })); }
+      if (bad.length) {
+        const errs = errorBox(new Error(said.join(' ')));
+        msg.replaceChildren(errs);
+        flagFields(addForm, bad, errs);
+        return;
+      }
+      flagFields(addForm, []);
+      if (await send([{ kind: 'missing', section: mSec.value.trim(), item, n }], t('ln_saved_missing', { item }))) {
+        mItem.value = '';
+        mN.value = '';
+      }
+    } },
+      el('p', { class: 'ln-sub', text: t('ln_missing_title') }),
+      el('p', { class: 'hint', text: t('ln_missing_hint') }),
+      el('div', { class: 'ln-fields' },
+        el('div', { class: 'ln-f' }, el('label', { for: 'ln-ms-' + seq, text: t('ln_m_section') }), mSec,
+          el('datalist', { id: 'ln-ml-' + seq }, [...new Set(lines().map((l) => l.section).filter(Boolean))].slice(0, 200).map((s) => el('option', { value: s })))),
+        el('div', { class: 'ln-f ln-f-item' }, el('label', { for: 'ln-mi-' + seq, text: t('ln_m_item') }), mItem),
+        el('div', { class: 'ln-f ln-f-n' }, el('label', { for: 'ln-mn-' + seq, text: t('ln_m_n') }), mN),
+        el('button', { type: 'submit', class: 'btn btn-small', text: t('ln_m_add') })));
+
+    function missingList() {
+      const list = data.edits.filter((e) => e.kind === 'missing');
+      if (!list.length) return [];
+      return [el('p', { class: 'ln-sub', text: t('ln_missing_list') }), el('ul', { class: 'mk-items' }, list.map((e) => el('li', null,
+        el('span', null, el('bdi', { text: e.item }), e.section ? el('span', { class: 'muted', dir: 'auto', text: ' (' + e.section + ')' }) : null, ': ', num(e.n), ' ',
+          el('span', { class: 'muted' }, ltr(shortName(e.by)), ', ', fmtTime(e.at), ': ', stateWord(e))),
+        canEdit() && !e.taken && lineOpen(e) ? el('button', { type: 'button', class: 'link ln-undo', disabled: busy, 'aria-label': t('ln_undo_of', { item: e.item }), text: t('mk_undo'),
+          onclick: () => send([{ kind: 'undo', edit: e.id }], t('ln_undone')) }) : null)))];
+    }
+
+    // A corrected BOQ: the takeoff PC compares it with this version and marks the lines that differ.
+    const upInput = el('input', { type: 'file', id: 'ln-up-' + seq, class: 'sr-only', accept: '.xlsx,.xlsm' });
+    const upGoing = el('span', { class: 'ln-going muted', role: 'status' });
+    const upRow = el('div', { class: 'ln-up' },
+      el('p', { class: 'ln-sub', text: t('ln_up_title') }),
+      el('p', { class: 'hint', text: t('ln_up_hint', { mb: BOQ_CHECK_MB }) }),
+      el('div', { class: 'file-pick' }, upInput, el('label', { class: 'btn btn-quiet btn-small file-btn', for: 'ln-up-' + seq, text: t('ln_up_pick') }), upGoing));
+    upInput.addEventListener('change', async () => {
+      const f = upInput.files[0];
+      upInput.value = '';
+      if (!f || busy) return;
+      if (!/\.(xlsx|xlsm)$/i.test(f.name) || f.size < 1 || f.size > BOQ_CHECK_MB * 1024 * 1024) {
+        msg.replaceChildren(errorBox(new Error(t('ln_up_bad', { mb: BOQ_CHECK_MB }))));
+        return;
+      }
+      busy = true;
+      msg.replaceChildren();
+      paint();
+      upGoing.textContent = t('ln_up_going', { name: f.name, pct: 0 });
+      let next;
+      try {
+        next = await mine.checkBoq(where.id, where.v, f, (n, total) => { upGoing.textContent = t('ln_up_going', { name: f.name, pct: Math.floor((n / (total || 1)) * 100) }); });
+      } catch (err) {
+        busy = false;
+        upGoing.textContent = '';
+        if (api !== mine) return;
+        msg.replaceChildren(lineError(err));
+        paint();
+        return;
+      }
+      busy = false;
+      upGoing.textContent = '';
+      if (api !== mine) return;
+      data = next;
+      boq.check = next;
+      paint();
+      say(t('ln_up_saved', { name: f.name }));
+      watch();
+    });
+    function upsList() {
+      if (!data.uploads || !data.uploads.length) return [];
+      return [el('ul', { class: 'mk-items ln-up-list' }, data.uploads.map((u) => {
+        const st = u.state === 'due' ? [t('ln_up_due')]
+          : u.state === 'compared' ? [t('ln_up_compared', { n: num(u.n) })].concat(u.left ? [t('ln_up_left', { n: num(u.left) })] : [], u.gone ? [t('ln_up_lacks', { n: num(u.gone) })] : [])
+            : u.state === 'failed' ? [t('ln_up_failed', { error: u.error || '-' })] : u.state === 'next' ? [t('ln_up_next')] : [t('ln_up_gone')];
+        return el('li', null, el('span', null, el('bdi', { text: u.name }), ' ', el('span', { class: 'muted' }, ltr(shortName(u.by)), ', ', fmtTime(u.at), ': ', st.join('; '))));
+      }))];
+    }
+
+    function logList() {
+      if (!data.log || !data.log.length) return [];
+      return [el('p', { class: 'ln-sub', text: t('mk_log_title') }), el('ul', { class: 'mk-items' }, data.log.slice().reverse().map((g) => el('li', null,
+        el('span', { text: t('ln_log_line', { when: fmtTime(g.at) }) }),
+        el('ul', { class: 'log-changes' }, (g.changes || []).map((c) => el('li', null, c.kind === 'missing'
+          ? tn('ln_change_missing', { item: el('bdi', { text: c.item }), n: num(c.n), by: ltr(shortName(c.by)) })
+          : tn('ln_change_qty', { item: el('bdi', { text: c.item }), was: num(c.was), n: num(c.n), by: ltr(shortName(c.by)) })))))))];
+    }
+
+    function paint(focusKey) {
+      const all = lines();
+      const right = all.filter((l) => { const e = markOf(l.key); return e && e.kind === 'right'; }).length;
+      const pending = data.edits.filter(lineOpen).length;
+      sum.textContent = t('ln_sum', { n: num(all.length), r: num(right), w: num(pending) });
+      state.replaceChildren(...[
+        !canEdit() ? el('p', { class: 'hint', text: t(data.closed === 'next' ? 'ln_closed_next' : data.closed === 'run' ? 'ln_closed_run' : 'ln_read_only') }) : null,
+        data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t('ln_held_failed', { error: data.held.error || '-' }) : t('ln_held_norecipe') }) : null,
+        !data.held && data.due ? el('p', { class: 'dp-due ln-due', role: 'status', text: pending ? t('ln_due', { n: num(pending) }) : t('ln_due_up') }) : null,
+        !data.held && data.due ? pcOffLine('p', 'ln-pc-off warn-line', ['ln_pc_off', 'pc_off_ask']) : null].filter(Boolean));
+      if (editing && !canEdit()) editing = '';
+      drawTable(focusKey);
+      missing.replaceChildren(...missingList());
+      addForm.hidden = !canEdit();
+      addForm.querySelectorAll('button, input').forEach((n) => { n.disabled = busy; });
+      upRow.hidden = !canEdit();
+      upInput.disabled = busy;
+      ups.replaceChildren(...upsList());
+      log.replaceChildren(...logList());
+    }
+
+    // While marks wait, the version is read again now and then; once the takeoff PC has sent it again with them,
+    // the BOQ is shown afresh.
+    function watch() {
+      if (poll || !data || !data.due || data.held) return;
+      const started = Date.now();
+      const seen = (data.log || []).length;
+      const tick = async () => {
+        poll = 0;
+        if (!box.isConnected || api !== mine || Date.now() - started > 30 * 60000) return;
+        let d = null;
+        try { d = await mine.viewVersion(where.id, where.v); } catch (e) { d = null; }
+        if (!box.isConnected || api !== mine) return;
+        const c = d && d.boq && d.boq.check;
+        if (c && (c.log || []).length > seen) {
+          say(t('ln_updated'));
+          applied(d);
+          if (box.isConnected) { data = boq.check || c; paint(); }
+          return;
+        }
+        if (c) { data = c; boq.check = c; paint(); }
+        if (c && (!c.due || c.held)) return;
+        poll = setTimeout(tick, 20000);
+      };
+      poll = setTimeout(tick, 20000);
+    }
+
+    find.addEventListener('input', () => { editing = ''; drawTable(); });
+    const box = el('details', { class: 'ln-block' },
+      el('summary', null, el('span', { class: 'ln-h', text: t('ln_title') }), ' ', sum),
+      el('div', { class: 'ln-in' },
+        el('p', { class: 'hint', text: t('ln_hint') }), state, msg,
+        el('div', { class: 'vw-filter ln-find' }, find), more, table,
+        missing, addForm, upRow, ups, log));
+    paint();
+    watch();
+    return box;
+  }
+
+  // What moved since the version before (plan row L25): the BOQ lines, and from the typed count blocks the systems,
+  // the items and the sheets. It is read when it is opened.
+  function changesBlock(where) {
+    const from = where.v - 1;
+    const body = el('div', { class: 'chg-in' });
+    let loaded = false;
+    const box = el('details', { class: 'chg-block' }, el('summary', null, el('span', { class: 'chg-h', text: t('chg_title', { v: from }) })), body);
+    const head = (k) => el('th', { scope: 'col', class: 'n', text: t('vw_title', { n: k }) });
+    const diffCell = (was, now) => el('td', { class: 'n' }, was == null ? t('chg_new') : now == null ? t('chg_gone') : ltr(signed(now - was)));
+    const moveText = (was, now) => tn('chg_move', { was: num(was), now: num(now), diff: ltr(signed(now - was)) });
+    function draw(d) {
+      if (!d.has.lines && !d.has.counts) return [el('p', { class: 'hint', text: t('chg_none_data', { v: d.from }) })];
+      const out = [];
+      if (d.has.counts) {
+        out.push(el('p', { class: 'ln-sub', text: t('chg_systems') }), el('div', { class: 'chg-wrap' }, el('table', { class: 'boq chg-table' },
+          el('thead', null, el('tr', null, el('th', { scope: 'col', text: t('chg_col_system') }), head(d.from), head(d.v), el('th', { scope: 'col', class: 'n', text: t('chg_col_diff') }))),
+          el('tbody', null, d.systems.map((s) => el('tr', { class: s.was !== s.now ? 'chg-moved' : null },
+            el('td', null, s.system ? el('bdi', { text: s.system }) : t('chg_no_system')), el('td', { class: 'n', text: num(s.was) }), el('td', { class: 'n', text: num(s.now) }),
+            diffCell(s.was, s.now)))))));
+      }
+      if (d.has.lines) {
+        out.push(el('p', { class: 'ln-sub', text: t('chg_lines') }));
+        out.push(d.lines.length ? el('div', { class: 'chg-wrap' }, el('table', { class: 'boq chg-table' },
+          el('thead', null, el('tr', null, el('th', { scope: 'col', text: t('ln_col_line') }), head(d.from), head(d.v), el('th', { scope: 'col', class: 'n', text: t('chg_col_diff') }))),
+          el('tbody', null, d.lines.map((l) => el('tr', null,
+            el('td', null, el('bdi', { class: 'ln-item', text: l.item }), l.section ? el('span', { class: 'ln-sec', dir: 'auto', text: l.section }) : null),
+            el('td', { class: 'n', text: l.was == null ? '' : num(l.was) }), el('td', { class: 'n', text: l.now == null ? '' : num(l.now) }), diffCell(l.was, l.now))))))
+          : el('p', { class: 'muted', text: t('chg_lines_same') }));
+      }
+      if (d.has.counts) {
+        out.push(el('p', { class: 'ln-sub', text: t('chg_sheets') }));
+        out.push(d.sheets.length ? el('ul', { class: 'mk-items chg-sheets' }, d.sheets.map((s) => el('li', null,
+          el('span', null, el('strong', { dir: 'ltr', text: s.sheet }), ': ', ...moveText(s.was, s.now)),
+          el('ul', { class: 'log-changes' }, s.codes.map((c) => el('li', null, el('bdi', { text: c.name && c.name !== c.code ? c.code + ' ' + c.name : c.code }), ': ', ...moveText(c.was, c.now)))))))
+          : el('p', { class: 'muted', text: t('chg_sheets_same') }));
+      }
+      return out;
+    }
+    box.addEventListener('toggle', async () => {
+      if (!box.open || loaded) return;
+      loaded = true;
+      body.replaceChildren(el('p', { class: 'muted', role: 'status', text: t('loading') }));
+      let d;
+      try {
+        d = await api.getChanges(where.id, where.v);
+      } catch (err) {
+        loaded = false;
+        body.replaceChildren(errorBox(err));
+        return;
+      }
+      body.replaceChildren(...draw(d));
+    });
+    return box;
+  }
+
+  // The sheets of a version with the count on each from its typed count block (plan row N18), and a search by sheet
+  // number; a sheet with a page opens it. Without a block the pages are listed by their labels.
+  let sheetSeq = 0;
+  const sheetKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '');
+  function sheetsTool(o, pages, goTo) {
+    const seq = ++sheetSeq;
+    let rows = pages.map((p, i) => ({ sheet: '', label: p.label || p.name, i, n: null, dup: 0, items: [] }));
+    let counted = false;
+    let total = 0;
+    let at = 0;
+    let loadText = '';
+    const find = el('input', { type: 'search', id: 'sl-q-' + seq, class: 'sl-find', dir: 'auto', autocomplete: 'off', placeholder: t('sl_find'), 'aria-label': t('sl_find') });
+    const sum = el('span', { class: 'sl-sum' });
+    const msg = el('p', { class: 'muted sl-msg', role: 'status' });
+    const list = el('ul', { class: 'sl-list' });
+    const hits = () => {
+      const q = sheetKey(find.value);
+      return q ? rows.filter((r) => sheetKey(r.sheet).includes(q) || (!r.sheet && sheetKey(r.label).includes(q))) : rows;
+    };
+    function draw() {
+      sum.textContent = counted ? t('sl_sum', { n: num(rows.filter((r) => r.sheet).length), total: num(total) }) : t('sl_sum_pages', { n: num(pages.length) });
+      const shown = hits();
+      msg.textContent = find.value.trim() && !shown.length ? t('sl_none', { q: find.value.trim() }) : loadText;
+      msg.hidden = !msg.textContent;
+      list.replaceChildren(...shown.map((r) => {
+        const parts = [
+          el('span', { class: 'sl-no', dir: 'ltr', text: r.sheet || t('vw_page', { i: r.i + 1, n: pages.length }) }),
+          r.sheet && r.label && r.label !== r.sheet ? el('span', { class: 'sl-label', dir: 'auto', text: r.label }) : !r.sheet ? el('span', { class: 'sl-label', dir: 'auto', text: r.label }) : null,
+          r.n == null ? null : el('span', { class: 'sl-n', text: t('sl_n', { n: num(r.n) }) })];
+        const items = r.items.length ? el('span', { class: 'sl-items' }, el('bdi', { text: r.items.slice(0, 6).map((x) => x.code + ' ' + num(x.n)).join(', ') }),
+          r.items.length > 6 ? ' ' + t('sl_more', { n: num(r.items.length - 6) }) : null) : null;
+        const dup = r.dup ? el('span', { class: 'sl-items', text: t('sl_dup', { n: num(r.dup) }) }) : null;
+        return el('li', { 'data-i': String(r.i), 'aria-current': r.i >= 0 && r.i === at ? 'true' : null },
+          r.i >= 0 ? el('button', { type: 'button', class: 'sl-go', onclick: () => goTo(r.i) }, parts)
+            : el('div', { class: 'sl-go sl-nopage' }, parts, el('span', { class: 'sl-items', text: t('sl_no_page') })),
+          items, dup);
+      }));
+    }
+    function apply(c) {
+      const by = new Map();
+      (c.rows || []).forEach((r) => {
+        const s = by.get(r.sheet) || { sheet: r.sheet, n: 0, dup: 0, items: new Map() };
+        s.n += r.count;
+        s.dup += r.dup || 0;
+        const it = s.items.get(r.code) || { code: r.code, n: 0 };
+        it.n += r.count;
+        s.items.set(r.code, it);
+        by.set(r.sheet, s);
+      });
+      const pageOf = (sheet) => {
+        const name = c.pages && c.pages[sheet];
+        const i = name ? pages.findIndex((p) => p.name === name) : -1;
+        return i >= 0 ? i : pages.findIndex((p) => sheetKey(String(p.label || '').split(/[\s,]+/)[0]) === sheetKey(sheet));
+      };
+      const used = new Set();
+      const out = [...by.values()].map((s) => {
+        const i = pageOf(s.sheet);
+        if (i >= 0) used.add(i);
+        return { sheet: s.sheet, label: i >= 0 ? pages[i].label || '' : '', i, n: s.n, dup: s.dup, items: [...s.items.values()].filter((x) => x.n).sort((a, b) => b.n - a.n || a.code.localeCompare(b.code)) };
+      });
+      pages.forEach((p, i) => { if (!used.has(i)) out.push({ sheet: '', label: p.label || p.name, i, n: 0, dup: 0, items: [] }); });
+      out.sort((a, b) => (a.i < 0) - (b.i < 0) || a.i - b.i || a.sheet.localeCompare(b.sheet));
+      rows = out;
+      counted = true;
+      total = out.reduce((s, r) => s + (r.n || 0), 0);
+    }
+    find.addEventListener('input', draw);
+    find.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const r = hits().find((x) => x.i >= 0);
+      if (r) goTo(r.i);
+    });
+    const node = el('details', { class: 'sl-block' }, el('summary', null, el('span', { class: 'sl-h', text: t('sl_title') }), ' ', sum),
+      el('div', { class: 'sl-in' }, el('div', { class: 'vw-filter sl-search' }, find), msg, list));
+    if (o.counts) {
+      loadText = t('sl_loading');
+      o.counts().then((c) => {
+        apply(c);
+        loadText = '';
+        draw();
+      }, (err) => {
+        loadText = errText(err);
+        draw();
+      });
+    }
+    draw();
+    return {
+      node,
+      // The sheet of the page shown is marked without drawing the list again, so a sheet chosen keeps the keyboard.
+      pageChanged(i) {
+        at = i;
+        list.querySelectorAll('li').forEach((li) => {
+          if (li.dataset.i === String(i)) li.setAttribute('aria-current', 'true');
+          else li.removeAttribute('aria-current');
+        });
+      }
+    };
   }
 
   const QTY_HEAD = /^(qty|qty\.|quantity|quantities|no\. of|nos?\.?|الكمية|العدد)$/i;
@@ -5334,9 +5802,22 @@
     noteDraw();
     draw();
     watch();
+    // The version the takeoff PC sent again with the team's line marks, taken in place where the page is not opened
+    // afresh.
+    const refresh = (d) => {
+      if (!d.boq) return;
+      Object.assign(boq, { sheets: d.boq.sheets, points: d.boq.points, updatedOn: d.boq.updatedOn, lines: d.boq.lines, check: d.boq.check });
+      if (at >= boq.sheets.length) at = 0;
+      noteDraw();
+      if (!editing) draw();
+    };
+    // A backend from before these says nothing of them, and they are left out.
+    const changes = where && where.changes ? changesBlock(where) : null;
+    const lineBox = where && boq.check && (boq.lines || []).length ? linesBlock(boq, where, where.applied || refresh) : null;
     return el('div', { class: 'boq-panel' },
       el('div', { class: 'vw-bar' }, sheetBtns, el('div', { class: 'vw-filter' }, filter), count),
       note, msg,
+      changes || lineBox ? el('div', { class: 'boq-more' }, changes, lineBox) : null,
       wrap);
   }
 
@@ -5398,6 +5879,8 @@
       spans: () => { const r = stage.getBoundingClientRect(); return turn % 2 ? { sx: r.height, sy: r.width } : { sx: r.width, sy: r.height }; } }) : null;
     // Opened from a concern sent: its page first, its pin marked, and a line saying what it was.
     const focus = o.focus || null;
+    // The sheet list, on a version's drawings: with the counts of its typed count block, or else the page labels.
+    const sheets = o.counts !== undefined && (o.counts || pages.length > 1) ? sheetsTool(o, pages, (i) => go(i)) : null;
     const focusAt = focus ? pages.findIndex((p) => (p.label || '') === (focus.c.label || '')) : -1;
     function drawPins() {
       const p = pages[at];
@@ -5642,6 +6125,7 @@
       if (!same) { view.scrollLeft = 0; view.scrollTop = 0; }
       if (ctool) ctool.pageChanged(i, pages[i]);
       if (mtool) mtool.pageChanged(i, pages[i]);
+      if (sheets) sheets.pageChanged(i);
       drawPins();
       status.textContent = t('vw_loading_page');
       img.classList.add('loading');
@@ -5653,8 +6137,9 @@
         img.src = u;
         status.textContent = '';
         img.classList.remove('loading');
-        // The next page loads in the background so paging feels quick.
+        // The next and the previous page load in the background so paging either way feels quick.
         if (i + 1 < pages.length) url(i + 1).catch(() => {});
+        if (i > 0) url(i - 1).catch(() => {});
       } catch (err) {
         if (at === i) status.textContent = errText(err);
       }
@@ -5669,6 +6154,7 @@
         el('div', { class: 'pg-zoom', role: 'toolbar', 'aria-label': t('vw_tools') }, zoomOut, level, zoomIn, fitPage, fitWidth, turnBtn, fullBtn, pdfSlot),
         ctool || mtool ? el('div', { class: 'pg-ct' }, mtool ? mtool.button : null, ctool ? ctool.button : null) : null),
       focusLine,
+      sheets ? sheets.node : null,
       mtool ? mtool.strip : null,
       ctool ? ctool.strip : null,
       view,
@@ -5738,6 +6224,7 @@
     const id = j.id;
     const o = {
       key: id + '|' + d.v, project: j.project, id, data: d, onFull: toggleCheckFull,
+      counts: d.counts ? () => api.getCounts(id, d.v) : null,
       page: (name) => api.readBlob({ id, v: d.v, part: 'page', name }),
       file: (part, name) => fetcher(id + '|' + d.v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v: d.v, part, name }, p, s))
     };
@@ -5772,7 +6259,7 @@
       }
     }, t(names[k])));
     function build(k) {
-      if (k === 'boq') return boqPanel(d.boq, { id, v: d.v });
+      if (k === 'boq') return boqPanel(d.boq, { id, v: d.v, changes: !!d.changes });
       if (k === 'legend') return legendPanel(id, null);
       if (k === 'queries') return queriesPanel(id, null);
       if (k === 'files') return filesPanel(o, d);
@@ -5822,7 +6309,7 @@
       el('div', { class: 'ck-tools', role: 'toolbar', 'aria-label': t('ck_tools') }, legendBtn, zip, foldBtn, canFull() ? fullBtn : null));
 
     const mainArea = el('section', { class: 'ck-draw', 'aria-label': t(hasPages ? 'vw_drawings' : 'vw_boq') },
-      hasPages ? pagesPanel(o, d.pages, d.files) : hasBoq ? boqPanel(d.boq, { id, v: d.v }) : el('p', { class: 'empty', text: t('vw_no_pages') }));
+      hasPages ? pagesPanel(o, d.pages, d.files) : hasBoq ? boqPanel(d.boq, { id, v: d.v, changes: !!d.changes }) : el('p', { class: 'empty', text: t('vw_no_pages') }));
     const side = el('aside', { class: 'ck-side', id: 'ck-side', 'aria-label': t('ck_side') },
       el('div', { class: 'vw-tabs ck-tabs', role: 'tablist', 'aria-label': t('ck_side') }, tabBtns),
       sidePanel);

@@ -1287,6 +1287,62 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .dp-above dd { margin: 0; padding: 2px 4px; }
 .dp-due { border-inline-start: 3px solid var(--accent-ink); padding: 4px 10px; background: var(--accent-wash); }
 
+/* The changes from the version before, the check of the count lines and the sheet list: folded sections above the
+   table or the drawing, each opened when it is wanted. */
+.boq-more { display: grid; gap: 8px; margin: 0 0 12px; }
+.chg-block, .ln-block, .sl-block { border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--sheet); }
+.sl-block { margin: 0 0 12px; }
+.chg-block > summary, .ln-block > summary, .sl-block > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; font-size: 15px; }
+.chg-block[open] > summary, .ln-block[open] > summary, .sl-block[open] > summary { border-bottom: 1px solid var(--rule); }
+.ln-sum, .sl-sum { font-weight: 400; color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+.chg-in, .ln-in, .sl-in { padding: 10px 12px 12px; }
+.ln-in > .hint, .ln-state p, .ln-up .hint, .ln-add .hint { margin: 0 0 8px; max-width: 90ch; }
+.ln-sub { font-weight: 600; font-size: 14px; margin: 14px 0 4px; }
+.chg-in > .ln-sub:first-child { margin-top: 0; }
+.ln-find, .sl-search { margin: 0 0 8px; }
+.ln-more:empty, .ln-more[hidden] { display: none; }
+.ln-more { margin: 0 0 6px; }
+.ln-wrap, .chg-wrap { overflow: auto; max-height: 55vh; border: 1px solid var(--rule); border-radius: var(--radius); }
+.ln-table td, .chg-table td { max-width: none; }
+.ln-item { display: block; }
+.ln-sec { display: block; color: var(--ink-3); font-size: 12.5px; }
+.ln-unit { color: var(--ink-3); }
+.ln-td { min-width: 16ch; }
+.ln-mark { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ln-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ln-st { font-size: 13px; color: var(--ink-2); }
+.ln-right[aria-pressed=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.boq tr.ln-ok > td:first-child { border-inline-start: 3px solid var(--ink-3); }
+.boq tr.ln-wait > td { background: var(--amber-wash); }
+.boq tr.ln-wait > td:first-child { border-inline-start: 3px solid var(--amber-line); }
+.ln-form .dp-input { width: 10ch; }
+.ln-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.ln-f { display: grid; gap: 4px; flex: 1 1 160px; min-width: 0; }
+.ln-f label { font-weight: 600; font-size: 14px; }
+.ln-f-item { flex-basis: 240px; }
+.ln-f-n { flex: 0 1 120px; }
+.ln-up .file-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ln-going { font-size: 14px; }
+.ln-up-list { margin-top: 8px; }
+.chg-table tr.chg-moved > td { font-weight: 600; }
+.chg-sheets strong { font-weight: 650; }
+.sl-msg[hidden] { display: none; }
+.sl-msg { margin: 0 0 8px; }
+.sl-list { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; border-top: 1px solid var(--rule); }
+.sl-list > li { border-bottom: 1px solid var(--rule); }
+.sl-list > li[aria-current=true] { background: var(--accent-wash); }
+.sl-go {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; width: 100%; text-align: start; font: inherit; font-size: 14px;
+  color: var(--ink); background: none; border: 0; padding: 7px 8px; cursor: pointer;
+}
+button.sl-go:hover { background: var(--row-hover); }
+.sl-list > li[aria-current=true] button.sl-go:hover { background: var(--accent-wash); }
+.sl-no { font-weight: 650; font-variant-numeric: tabular-nums; }
+.sl-label { color: var(--ink-2); flex: 1 1 12ch; min-width: 0; overflow-wrap: anywhere; }
+.sl-n { margin-inline-start: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sl-items { display: block; padding: 0 8px 7px; color: var(--ink-3); font-size: 12.5px; flex-basis: 100%; }
+.sl-nopage { cursor: default; }
+
 .pg-nav, .pg-zoom { display: flex; align-items: center; gap: 6px; }
 .pg-nav select { width: auto; max-width: 280px; }
 .pg-zoom { margin-inline-start: auto; flex-wrap: wrap; }
