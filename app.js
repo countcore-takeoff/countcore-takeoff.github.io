@@ -4659,12 +4659,13 @@
     const key = a.kind === 'fixesheld' ? 'a_fixesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
       : a.kind === 'fixes' && a.c ? 'a_fixes_c' : a.kind === 'fixesdone' && a.m ? 'a_fixesdone_m'
       : a.kind === 'linesheld' ? 'a_linesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
-      : a.kind === 'lines' && a.c ? 'a_lines_c' : a.kind === 'linesdone' && a.m ? 'a_linesdone_m' : a.kind === 'boqcompared' && a.m ? 'a_boqcompared_m'
+      : a.kind === 'lines' && a.c ? 'a_lines_c' : a.kind === 'linesdone' && a.h ? (a.m ? 'a_linesdone_hm' : 'a_linesdone_h')
+      : a.kind === 'linesdone' && a.m ? 'a_linesdone_m' : a.kind === 'boqcompared' && a.m ? 'a_boqcompared_m'
       : a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
       : a.kind === 'sentback' && !a.note ? 'a_sentback_only' : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m'
       : a.kind === 'sent' && (a.later || []).includes('drawings') ? 'a_sent_later' : 'a_' + a.kind;
-    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, note, hours: a.hours });
+    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, h: a.h, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
@@ -5218,8 +5219,10 @@
 
     // The mark a line has now: the newest one not taken back, right or a wrong number.
     const markOf = (key) => data.edits.filter((e) => e.kind !== 'missing' && e.key === key && !e.undone).pop() || null;
-    const stateWord = (e) => (e.undone ? t('mk_state_undone') : e.done ? t('mk_state_done')
-      : e.failed ? (e.kind === 'missing' ? t('ln_state_next') : t('mk_state_failed', { why: e.failed })) : e.taken ? t('mk_state_taken') : t('mk_state_wait'));
+    // A line the PC cannot make by itself waits for a hand fix on the takeoff PC, in this version.
+    const stateWord = (e) => (e.undone ? t('mk_state_undone') : e.done ? t(e.kind === 'missing' ? 'ln_state_added' : 'mk_state_done')
+      : e.hand ? t('ln_state_hand', { why: e.failed || '-' }) : e.next ? t('ln_state_next')
+      : e.failed ? t('mk_state_failed', { why: e.failed }) : e.taken ? t('mk_state_taken') : t('mk_state_wait'));
     const stateOf = (e) => (e.kind === 'right' ? tn('ln_state_right', { by: ltr(shortName(e.by)) })
       : tn('ln_state_qty', { n: num(e.n), by: ltr(shortName(e.by)), state: stateWord(e) }));
 
@@ -5502,13 +5505,18 @@
             diffCell(s.was, s.now)))))));
       }
       if (d.has.lines) {
-        out.push(el('p', { class: 'ln-sub', text: t('chg_lines') }));
-        out.push(d.lines.length ? el('div', { class: 'chg-wrap' }, el('table', { class: 'boq chg-table' },
+        // The count lines first; the solution and the other lines under their own heading. A backend from before
+        // says nothing of either, and its lines are all shown as count lines.
+        const lineTable = (list, cls) => el('div', { class: 'chg-wrap' }, el('table', { class: 'boq chg-table ' + cls },
           el('thead', null, el('tr', null, el('th', { scope: 'col', text: t('ln_col_line') }), head(d.from), head(d.v), el('th', { scope: 'col', class: 'n', text: t('chg_col_diff') }))),
-          el('tbody', null, d.lines.map((l) => el('tr', null,
+          el('tbody', null, list.map((l) => el('tr', null,
             el('td', null, el('bdi', { class: 'ln-item', text: l.item }), l.section ? el('span', { class: 'ln-sec', dir: 'auto', text: l.section }) : null),
-            el('td', { class: 'n', text: l.was == null ? '' : num(l.was) }), el('td', { class: 'n', text: l.now == null ? '' : num(l.now) }), diffCell(l.was, l.now))))))
-          : el('p', { class: 'muted', text: t('chg_lines_same') }));
+            el('td', { class: 'n', text: l.was == null ? '' : num(l.was) }), el('td', { class: 'n', text: l.now == null ? '' : num(l.now) }), diffCell(l.was, l.now))))));
+        const counted = d.lines.filter((l) => l.count !== false);
+        const other = d.lines.filter((l) => l.count === false);
+        out.push(el('p', { class: 'ln-sub', text: t('chg_lines') }));
+        out.push(counted.length ? lineTable(counted, 'chg-count') : el('p', { class: 'muted', text: t('chg_lines_same') }));
+        if (other.length) out.push(el('p', { class: 'ln-sub', text: t('chg_lines_other') }), lineTable(other, 'chg-other'));
       }
       if (d.has.counts) {
         out.push(el('p', { class: 'ln-sub', text: t('chg_sheets') }));

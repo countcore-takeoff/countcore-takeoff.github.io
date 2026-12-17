@@ -521,7 +521,7 @@
     // lines share is left out, as on the backend.
     const lineKey = (section, item) => (String(section || '') + '|' + String(item || '')).toLowerCase().replace(/\s+/g, ' ').trim();
     const QTY_COL = /^(qty|qty\.|quantity|quantities|total qty|الكمية)$/i;
-    function demoLines(preview) {
+    function demoLines(preview, all) {
       const out = [];
       ((preview && preview.sheets) || []).forEach((s) => {
         const rows = s.rows || [];
@@ -532,11 +532,13 @@
           if (total < 0) return;
           rows[head].forEach((h, c) => {
             const q = Number(cell(rows[total], c).replace(/,/g, ''));
-            if (c >= 2 && cell(rows[head], c) && !/^total/i.test(cell(rows[head], c)) && q) out.push({ section: s.name, item: cell(rows[head], c), unit: '', qty: q });
+            if (c >= 2 && cell(rows[head], c) && !/^total/i.test(cell(rows[head], c)) && q) out.push({ section: s.name, item: cell(rows[head], c), unit: '', qty: q, count: true });
           });
           return;
         }
-        if (/solution|rack|price|cost|summary|calls/i.test(s.name || '')) return;
+        // all: the lines of the other tabs too, marked as no count, for the changes from the version before.
+        const counts = !/solution|rack|price|cost|summary|calls/i.test(s.name || '');
+        if (!counts && !all) return;
         const qh = rows.findIndex((r, i) => i < 40 && r.some((c) => QTY_COL.test(String(c).trim())));
         if (qh < 0) return;
         const qc = rows[qh].findIndex((c) => QTY_COL.test(String(c).trim()));
@@ -550,7 +552,7 @@
           const raw = cell(r, qc).replace(/,/g, '');
           const q = raw === '' ? NaN : Number(raw);
           if (desc && Number.isNaN(q)) section = (s.name + ' / ' + desc).slice(0, 200);
-          else if (desc && q) out.push({ section, item: desc, unit: uc >= 0 ? cell(r, uc) : '', qty: q });
+          else if (desc && q) out.push({ section, item: desc, unit: uc >= 0 ? cell(r, uc) : '', qty: q, count: counts });
         });
       });
       return out;
@@ -1272,9 +1274,13 @@
             list.forEach((l) => { const k = lineKey(l.section, l.item); o[k] = (o[k] || 0) + l.qty; if (!names[k]) names[k] = { section: l.section, item: l.item }; });
             return o;
           };
-          const a = sum(demoLines(before.preview));
-          const b = sum(demoLines(ver.preview));
-          out.lines = moved(a, b).map((k) => Object.assign({ was: k in a ? a[k] : null, now: k in b ? b[k] : null }, names[k]));
+          const all0 = demoLines(before.preview, true);
+          const all1 = demoLines(ver.preview, true);
+          const counted = {};
+          all0.concat(all1).forEach((l) => { if (l.count) counted[lineKey(l.section, l.item)] = true; });
+          const a = sum(all0);
+          const b = sum(all1);
+          out.lines = moved(a, b).map((k) => Object.assign({ was: k in a ? a[k] : null, now: k in b ? b[k] : null, count: !!counted[k] }, names[k]));
         }
         const r0 = countRows(before);
         const r1 = countRows(ver);
