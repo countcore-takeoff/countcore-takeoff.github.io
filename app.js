@@ -981,7 +981,12 @@
     ahead = aheadState();
     directory = null;
   }
+  // Signs out here and in every other open tab that holds the same sign-in.
   function signOut() {
+    tabs.out(user);
+    signOutHere();
+  }
+  function signOutHere() {
     const home = user && user.guest ? '/shared' : '/';
     endSession();
     wanted = null;
@@ -1045,6 +1050,83 @@
   function startDemo() {
     startSession({ email: 'demo.user' + DOMAIN, name: 'Demo user', reviewer: true, demo: true, remember: keepChoice, profile: undefined }, false);
   }
+
+  // ---------- one sign-in for the open tabs ----------
+
+  // A sign-in not kept on this device stays with the tab, so a shared computer forgets it once every tab of the site
+  // is closed. While a tab is signed in, a tab opened after it (a link in an email, say) asks it for the sign-in over
+  // a BroadcastChannel, which only this site's pages in the same browser can hear, and opens signed in too. Signing
+  // out in one tab ends that sign-in in every tab that holds it.
+  const tabs = (() => {
+    let ch = null;
+    try { if (typeof BroadcastChannel === 'function') ch = new BroadcastChannel('countcore-takeoff-tabs'); } catch (e) { ch = null; }
+    const who = (u) => (u ? { session: u.session || '', email: u.email || '', guest: !!u.guest, demo: !!u.demo } : null);
+    const same = (a, b) => !!a && !!b && (a.session || '') === (b.session || '') && (a.email || '') === (b.email || '') &&
+      !!a.guest === !!b.guest && !!a.demo === !!b.demo;
+    // A sign-in worth handing over or taking: a demo one only in the demo, a real one only while it has time left.
+    const good = (u) => !!u && typeof u === 'object' && !!u.email &&
+      (u.demo ? isDemo() : !isDemo() && !!u.session && u.exp * 1000 > Date.now() + 60000);
+    // This tab's sign-in as it saved it, while the tab is signed in with it.
+    function held() {
+      if (!user) return null;
+      for (const name of ['sessionStorage', 'localStorage']) {
+        try {
+          const u = JSON.parse(window[name].getItem(SESSION_KEY) || 'null');
+          if (good(u) && same(u, user)) return u;
+        } catch (e) { /* storage blocked */ }
+      }
+      return null;
+    }
+    let asking = null;
+    if (ch) {
+      ch.onmessage = (e) => {
+        const m = e.data || {};
+        if (m.t === 'ask') {
+          const u = held();
+          if (u) ch.postMessage({ t: 'have', id: m.id, u });
+        } else if (m.t === 'have') {
+          if (asking && m.id === asking.id) asking.take(m.u);
+        } else if (m.t === 'out') {
+          if (user && same(m.u, who(user))) signOutHere();
+        }
+      };
+    }
+    return {
+      // Asks the open tabs for their sign-in. done(u) is called with the first one that answers within waitMs, or with
+      // null. One that answers later is still taken while this tab is signed out and nobody has clicked or typed in it.
+      ask(done, waitMs) {
+        if (!ch) { done(null); return; }
+        let answered = false;
+        let touched = false;
+        const touch = () => { touched = true; };
+        const stop = () => {
+          asking = null;
+          document.removeEventListener('pointerdown', touch, true);
+          document.removeEventListener('keydown', touch, true);
+        };
+        document.addEventListener('pointerdown', touch, true);
+        document.addEventListener('keydown', touch, true);
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+        const timer = setTimeout(() => { if (!answered) { answered = true; done(null); } }, waitMs);
+        const late = setTimeout(stop, 10000);
+        asking = {
+          id,
+          take(u) {
+            if (!good(u)) return;
+            clearTimeout(late);
+            stop();
+            if (!answered) { answered = true; clearTimeout(timer); done(u); return; }
+            if (!user && !api && !touched && !msPending) done(u);
+          }
+        };
+        ch.postMessage({ t: 'ask', id });
+      },
+      // Tells the other tabs this sign-in has ended.
+      out(u) {
+        if (ch && u) ch.postMessage({ t: 'out', u: who(u) });
+      }
+    };
+  })();
 
   // ---------- Microsoft sign-in for staff ----------
 
@@ -1236,11 +1318,22 @@
     return { node, play: () => { stage.play(!signPlayed); signPlayed = true; } };
   }
 
+  // The line over the sign-in form when a staff page was asked for first, which opens once signed in: the project's
+  // number for a link to a project, otherwise the page in general.
+  function wantedLine() {
+    if (user || !wanted || wanted.startsWith('/shared')) return null;
+    const m = wanted.match(/^\/job\/([A-Za-z0-9-]+)/);
+    return el('p', { class: 'lede', id: 'si-for' }, m ? tn('si_open_job', { id: ltr(m[1]) }) : t('si_open_page'));
+  }
+  // Whether the page shown is a sign-in page, so the bar leaves out its Sign in button.
+  const signInShown = () => ['/shared', '/signin'].includes(route()) || (!user && !isDemo() && !!wanted && route() === wanted);
+
   function renderSignIn() {
     setTitle(t('sign_in'));
     const scene = signScene('staff-sign', 'si-h',
       el('h1', { id: 'si-h', text: t('sign_in') }),
       el('p', { class: 'lede', text: t(openSignInOn() ? (microsoftOn() ? 'open_both' : 'open_code') : staffCodeOn() ? (microsoftOn() ? 'only_domain_both' : 'only_domain_code') : 'only_domain') }),
+      wantedLine(),
       signInBlock(null));
     mount(shell('signin', scene.node));
     scene.play();
@@ -1265,7 +1358,7 @@
       ].filter(Boolean);
     }
     let right;
-    if (!user) right = [toggles(), ['/shared', '/signin'].includes(route()) ? null : signInButton()];
+    if (!user) right = [toggles(), signInShown() ? null : signInButton()];
     else {
       right = [toggles(),
         user.guest ? el('span', { class: 'who-name', dir: 'ltr', text: user.email })
@@ -6598,6 +6691,9 @@
       // Until real sign-in is set up, Sign in opens the demo account without stopping at the sign-in page.
       // An error from a sign-in still shows on that page.
       else if (h === '/signin') { if (isDemo() && !signInError) startDemo(); else renderSignIn(); }
+      // A staff page asked for while signed out, as from a link in an email, opens the sign-in page under its own
+      // address, and the page itself once signed in. The demo has no sign-in page, so there the home page shows.
+      else if (h === wanted && !isDemo()) renderSignIn();
       // The home page, under its own address or under a staff page's address kept for after sign-in. Any other
       // address is corrected to the home page's.
       else if (h === '/' || h === '/about' || h === wanted) renderHome();
@@ -6688,6 +6784,11 @@
   if (back) finishMicrosoft(back);
   else {
     const saved = loadSession();
-    if (saved) startSession(saved, false); else render();
+    if (saved) startSession(saved, false);
+    // With no sign-in kept here, a tab already signed in may hand over its own. A page that needs a sign-in, as a link
+    // in an email, waits a moment for it before showing; the public pages show at once and take a sign-in handed over
+    // a little later.
+    else if (/^\/(job\/|new$|check$|records$|products$|people$|profile$|shared\/)/.test(route())) tabs.ask((u) => { if (u) startSession(u, false); else render(); }, 300);
+    else { render(); tabs.ask((u) => { if (u) startSession(u, false); }, 0); }
   }
 })();
