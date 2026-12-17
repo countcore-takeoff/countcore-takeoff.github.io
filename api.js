@@ -41,6 +41,8 @@
   // As on the backend: the states in which the first version is still with the takeoff PC, and the default figures of
   // its time estimate (SETTINGS.estimate). The demo has no PC to read the drawings, so its estimates are never refined.
   const AT_PC = ['received', 'counting', 'questions'];
+  // As the backend's sharesPerPersonPerDay: the shares one person may make in a day.
+  const SHARES_PER_DAY = 10;
   const ESTIMATE = { baseHours: 0.78, sheetHours: 0.0057, pdfSheets: 2.65, zipMbPerSheet: 1.02, dwgSheets: 5, countShare: 0.46, sendLow: 0.47,
     sendHigh: 2.76, collectHours: 0.25, readHoursPerSheet: 0.005, startWaitHours: 0.25 };
 
@@ -1212,6 +1214,9 @@
         if (!(until > todayIso() && until <= dayIso(Date.now() + cfg.shareMaxDays * 86400000))) throw fail('e_bad_request');
         if (webmail(email) && !user.reviewer) throw fail('e_webmail');
         if (webmail(email) && body.webmail !== true) throw fail('e_webmail_confirm');
+        if (db.shares.filter((x) => x.by === user.email && dayIso(Date.parse(x.on)) === todayIso()).length >= SHARES_PER_DAY) {
+          throw fail('e_too_many', { what: 'shares', n: SHARES_PER_DAY });
+        }
         const p = body.parts || {};
         const input = j.inputGone ? [] : (p.input || []).filter((n) => j.files.some((x) => x.name === n));
         let v = Number(body.v) || 0;

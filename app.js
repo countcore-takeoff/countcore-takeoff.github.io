@@ -469,6 +469,8 @@
     if (err && err.key && L.has(err.key)) {
       const params = Object.assign({}, err.params);
       if (err.key === 'e_product' && params.why) params.why = t(params.why);
+      // e_too_many also refuses a share past the day's limit for one person; that one has a message of its own.
+      if (err.key === 'e_too_many' && params.what === 'shares') return t('e_too_many_shares', params);
       // Where Google sign-in is offered to people outside the company, a few messages also point to it.
       return t(guestGoogleOn() && L.has(err.key + '_google') ? err.key + '_google' : err.key, params);
     }
