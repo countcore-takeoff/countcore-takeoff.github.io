@@ -506,12 +506,12 @@
   // before then keeps it, worded for what happened.
   const draftMark = (j) => el('span', { class: 'draft-mark', text: t(j && isFinished(j) ? 'v_draft_closed' : 'v_draft') });
   const draftNow = (j) => { const last = (j.versions || [])[j.versions.length - 1]; return !!(last && last.draft); };
-  // A version its sender has while the manual check is still open: the reviewer may still release it or send it back.
+  // A version staff have while the manual check is still open: the reviewer may still release it or send it back.
   // Reviewers see the version to check as before, with no mark.
   const uncheckedFor = (v) => !!(v && v.unchecked) && !user.reviewer;
   const uncheckedMark = () => el('span', { class: 'unchecked-mark', text: t('v_unchecked') });
   const uncheckedLine = (cls) => el('p', { class: 'unchecked-why ' + (cls || 'hint'), text: t('v_unchecked_why') });
-  // Whether this person sees the version waiting for the manual check: a reviewer, or the sender, marked.
+  // Whether this person sees the version waiting for the manual check: a reviewer, or staff on the project, marked.
   const seesCheck = (j) => j.status === 'checking' && (!!user.reviewer || uncheckedFor((j.versions || [])[j.versions.length - 1]));
   // The name of the zip of a version's files, marked while the version is not checked yet.
   const zipNameOf = (project, v) => project + ' V' + v.v + (uncheckedFor(v) ? ' ' + t('v_unchecked_zip') : '');
@@ -3527,8 +3527,8 @@
   }
 
   // The manual check under More: the switch that asks for it or stops asking, and, for the sender, a manager or a
-  // director while a version waits for the check, the skip. The sender already has that version, marked as not checked
-  // yet; the others on the project do not. A reviewer has the same skip beside release and send back.
+  // director while a version waits for the check, the skip. Staff on the project already have that version, marked as
+  // not checked yet; shares outside the company do not. A reviewer has the same skip beside release and send back.
   function checkBlock(j, redraw) {
     if (mayDecide(j) && j.status !== 'checking' && !isFinished(j)) {
       return el('section', { class: 'block', 'aria-labelledby': 'mc-h' },
@@ -3551,8 +3551,8 @@
   function closeBlock(j, redraw) {
     if (!CLOSABLE.includes(j.status) || !mayDecide(j)) return null;
     const slot = el('div', { class: 'ask-slot' });
-    // The version the others will have. One waiting for the check goes to them on closing; only a reviewer and the
-    // sender see it now.
+    // The version the others will have. One waiting for the check goes to them on closing; staff who see it now have
+    // it marked as not checked yet.
     const n = j.status === 'checking' && !seesCheck(j) ? j.versions.length + 1 : j.versions.length;
     const btn = el('button', { type: 'button', class: 'btn btn-quiet', text: t('cl_btn'), onclick: () => {
       const date = fmtDate(new Date(Date.now() + cfg.deleteAfterDays * DAY).toISOString());

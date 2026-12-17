@@ -230,12 +230,9 @@
       const o = clone(j);
       delete o._acc;
       for (const v of o.versions) { delete v.preview; delete v.pages; delete v.markEdits; delete v.markHeld; }
-      // As in the backend: the sender has the version waiting for the manual check, marked as not checked yet; the
-      // others on the project see it once it is released.
-      if (o.status === 'checking' && !user.reviewer) {
-        if (j.sentBy === user.email && o.versions.length) o.versions[o.versions.length - 1].unchecked = true;
-        else o.versions = o.versions.slice(0, -1);
-      }
+      // As in the backend: staff who can see the project have the version waiting for the manual check, marked as
+      // not checked yet; shares outside the company reach it once it is released.
+      if (o.status === 'checking' && !user.reviewer && o.versions.length) o.versions[o.versions.length - 1].unchecked = true;
       // A project waiting for its drawings has no clock running yet.
       o.timing = j.status === 'awaiting' ? { took: 0, stage: '', since: '', wait: 0, count: 0, appcheck: 0, ask: 0 } : timing(j);
       // Projects from before the choice were always checked.
@@ -510,7 +507,6 @@
     function version(j, v) {
       const ver = j.versions.find((x) => x.v === v);
       if (!ver) throw fail('e_not_found');
-      if (j.status === 'checking' && v === j.versions.length && !user.reviewer && j.sentBy !== user.email) throw fail('e_not_found');
       return ver;
     }
 
