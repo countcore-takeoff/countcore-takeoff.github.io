@@ -1352,14 +1352,23 @@
   function serviceLine() {
     if (!api || !api.serviceStatus) return null;
     const slot = el('div');
-    const paint = () => {
-      const w = service && service.worker;
-      // Paused: the PC has been silent for a while and a project waits to be collected, before it counts as away.
-      slot.replaceChildren(w && (w.stale || w.paused) ? el('div', { class: 'svc', role: 'status' }, el('p', { class: 'svc-in' },
+    withService((w) => {
+      // Off: no word from the PC for a few minutes (workerOffMinutes), so new projects and counts wait for it. A
+      // backend from before that setting never says off, and the older lines show as before. Paused: the PC has been
+      // silent for a while and a project waits to be collected, before it counts as away.
+      slot.replaceChildren(w && (w.off || w.stale || w.paused) ? el('div', { class: 'svc', role: 'status' }, el('p', { class: 'svc-in' },
         w.paused ? el('strong', { class: 'svc-paused', text: t('svc_paused') }) : null, w.paused ? ' ' : null,
-        w.seenOn ? t('svc_away', { when: fmtTime(w.seenOn) }) : t('svc_never'))) : '');
-    };
-    if (service && Date.now() - service.at < 5 * 60000) { paint(); return slot; }
+        w.off ? (w.seenOn ? t('svc_off', { when: fmtTime(w.seenOn) }) : t('svc_off_never')) + ' ' + t('pc_off_ask')
+          : w.seenOn ? t('svc_away', { when: fmtTime(w.seenOn) }) : t('svc_never'))) : '');
+    });
+    return slot;
+  }
+
+  // The takeoff PC's state, for paint: at once from the answer kept, or when the one asked for comes. Only signed-in
+  // staff ask; the lines that need it on one page share one request.
+  function withService(paint) {
+    if (!api || !api.serviceStatus || !user || user.guest) return;
+    if (service && Date.now() - service.at < 5 * 60000) { paint(service.worker); return; }
     if (!servicePending) {
       const mine = api;
       // The first answer may be on its way already, asked for with the check of the saved sign-in.
@@ -1370,8 +1379,18 @@
         .catch(() => { if (api === mine) service = { at: Date.now(), worker: null }; })
         .then(() => { servicePending = null; });
     }
-    servicePending.then(paint);
-    return slot;
+    servicePending.then(() => paint(service && service.worker));
+  }
+
+  // A line that shows only while the takeoff PC is off, made of the sentences named by keys.
+  function pcOffLine(tag, cls, keys) {
+    const line = el(tag, { class: cls, hidden: true });
+    withService((w) => {
+      if (!w || !w.off) return;
+      line.textContent = keys.map((k) => t(k)).join(' ');
+      line.hidden = false;
+    });
+    return line;
   }
 
   function footer(bare) {
@@ -2060,6 +2079,8 @@
     const form = el('form', { class: 'np', novalidate: true, onsubmit: (e) => { e.preventDefault(); if (d.sending || d.checking) return; d.step === steps.length - 1 ? send() : go(d.step + 1, true); } },
       body,
       msg,
+      // Before Send, while the takeoff PC is off: sending still works and the project waits for it.
+      d.step === steps.length - 1 ? pcOffLine('p', 'warn np-pc-off', ['np_pc_off', 'pc_off_ask']) : null,
       el('div', { class: 'np-actions' },
         d.step > 0 ? back : el('a', { class: 'btn btn-quiet', href: '#/', onclick: () => { if (!d.sending) draft = null; }, text: t('np_cancel') }),
         next,
@@ -2945,10 +2966,12 @@
       : note(e.read ? 'eta_read' : 'eta_counting');
     const check = e.state === 'check' || e.state === 'late' ? null
       : e.check === 'out' ? note('eta_check_out') : e.check === 'in' ? note('eta_check_in', { d: L.duration(e.checkHours) }) : null;
+    // While the project waits on the takeoff PC (to collect it, to start or while counting) and the PC is off.
+    const off = ['collect', 'start', 'counting'].includes(e.state) ? pcOffLine('span', 'tb-eta-note tb-eta-off warn-line', ['eta_pc_off']) : null;
     return tbCell(t('tb_expected'), el('span', { class: 'tb-eta' },
       el('span', { class: 'tb-eta-by', text: head }),
       e.total ? note('eta_span_line', { span: L.span(e.total[0], e.total[1]), basis: etaBasis(e) }) : null,
-      where, check), 'tb-expected');
+      where, off, check), 'tb-expected');
   }
 
   // The top of the project page: the name and number, the client, the status, the date it is needed by, and when it
@@ -2963,7 +2986,14 @@
         tbCell(t('tb_client'), j.client ? el('bdi', { text: j.client }) : null),
         tbCell(t('tb_status'), statusTag(j)),
         tbCell(t('tb_due'), fmtDue(j.due)),
-        hasEta(j) ? etaCell(j) : tbCell(t('tb_time'), tookLine(j), 'tb-took')));
+        hasEta(j) ? etaCell(j) : tookCell(j)));
+  }
+  // The time taken, for a project with no estimate shown. A project that waits on the takeoff PC (sent, or counting
+  // a later version) says so while the PC is off.
+  function tookCell(j) {
+    const took = tookLine(j);
+    const off = took && ['received', 'counting'].includes(j.status) ? pcOffLine('span', 'tb-eta-note tb-took-off warn-line', ['job_pc_off']) : null;
+    return tbCell(t('tb_time'), took ? [took, off] : null, 'tb-took');
   }
 
   // The rest of what was sent and what happened to it, at the top of More, in the title block's cells.
@@ -3749,7 +3779,8 @@
       const pending = data.edits.filter(open).length;
       state.replaceChildren(...[
         data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t('mk_held_failed', { error: data.held.error || '-' }) : t('mk_held_norecipe') }) : null,
-        !data.held && data.due && pending ? el('p', { class: 'mk-due', role: 'status', text: t('mk_due', { n: pending }) }) : null].filter(Boolean));
+        !data.held && data.due && pending ? el('p', { class: 'mk-due', role: 'status', text: t('mk_due', { n: pending }) }) : null,
+        !data.held && data.due && pending ? pcOffLine('p', 'mk-pc-off warn-line', ['mk_pc_off', 'pc_off_ask']) : null].filter(Boolean));
       hint.textContent = !canEdit() ? t(data.closed === 'next' ? 'mk_closed_next' : data.closed === 'run' ? 'mk_closed_run' : 'mk_read_only') : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t('mk_hint') : t('mk_none_page');
       pickRow.hidden = !canEdit() || !dp || !marks.length;
       pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: keyOf(x), text: x.label + ', ' + itemName(x.code) })));
@@ -5064,7 +5095,8 @@
       const state = p.due ? el('p', { class: 'dp-due', role: 'status', text: t('dp_due') })
         // A BOQ sent again only to list its cells changed nothing, so the line waits for a value the team set.
         : boq.updatedOn && p.cells.some((c) => c.n !== undefined) ? el('p', { class: 'muted', text: t('dp_done', { when: fmtTime(boq.updatedOn) }) }) : null;
-      note.replaceChildren(...[el('p', { class: 'hint', text: t(canEdit() ? 'dp_hint_edit' : 'dp_hint') }), state].filter(Boolean));
+      note.replaceChildren(...[el('p', { class: 'hint', text: t(canEdit() ? 'dp_hint_edit' : 'dp_hint') }), state,
+        p.due ? pcOffLine('p', 'dp-pc-off warn-line', ['dp_pc_off', 'pc_off_ask']) : null].filter(Boolean));
     }
 
     function pointCell(c, tag, cls) {

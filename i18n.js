@@ -15,6 +15,15 @@
       svc_away: 'The takeoff PC has not been in touch since {when}. New projects wait to be collected until it is back.',
       svc_never: 'The takeoff PC has not checked in yet. New projects wait to be collected until it does.',
       svc_paused: 'Collection paused.',
+      // While the takeoff PC is off: the line at the top of staff pages, and the lines where someone waits on it.
+      svc_off: 'The takeoff PC has been off since {when}. New projects and counts wait until it is back on.',
+      svc_off_never: 'The takeoff PC is off and has not checked in yet. New projects and counts wait until it is on.',
+      pc_off_ask: 'To have it turned on, contact the administrator.',
+      np_pc_off: 'The takeoff PC is off. Sending still works, and the project waits in the queue until the PC is back on.',
+      eta_pc_off: 'This estimate is paused while the takeoff PC is off.',
+      job_pc_off: 'The takeoff PC is off, so this project waits until it is back on.',
+      dp_pc_off: 'The takeoff PC is off, so this update waits until it is back on.',
+      mk_pc_off: 'The takeoff PC is off, so these fixes wait until it is back on.',
       foot_for: 'Run by {provider} for {company} staff and the people they share projects with.',
 
       // home page
@@ -888,6 +897,14 @@
       svc_away: 'لم يتصل جهاز الحصر منذ {when}. تنتظر المشاريع الجديدة استلامها حتى يعود.',
       svc_never: 'لم يتصل جهاز الحصر بعد. تنتظر المشاريع الجديدة استلامها حتى يتصل.',
       svc_paused: 'الاستلام متوقف.',
+      svc_off: 'جهاز الحصر مطفأ منذ {when}. تنتظر المشاريع الجديدة وعمليات الحصر حتى يعود للعمل.',
+      svc_off_never: 'جهاز الحصر مطفأ ولم يتصل بعد. تنتظر المشاريع الجديدة وعمليات الحصر حتى يعمل.',
+      pc_off_ask: 'لتشغيله تواصل مع مسؤول الموقع.',
+      np_pc_off: 'جهاز الحصر مطفأ. ما زال الإرسال متاحاً، وينتظر المشروع في قائمة الانتظار حتى يعود الجهاز للعمل.',
+      eta_pc_off: 'هذا التقدير متوقف ما دام جهاز الحصر مطفأً.',
+      job_pc_off: 'جهاز الحصر مطفأ، فينتظر هذا المشروع حتى يعود للعمل.',
+      dp_pc_off: 'جهاز الحصر مطفأ، فينتظر هذا التحديث حتى يعود للعمل.',
+      mk_pc_off: 'جهاز الحصر مطفأ، فتنتظر هذه التصحيحات حتى يعود للعمل.',
       foot_for: 'تديره شركة {provider} لموظفي {company} ومن يشاركونهم المشاريع.',
 
       h_title: 'حصر الأجهزة وجداول الكميات من مخططات التيار الخفيف',
