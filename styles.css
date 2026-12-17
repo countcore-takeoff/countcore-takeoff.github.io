@@ -912,13 +912,31 @@ span.clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .np-later .hint { margin-inline-start: 25px; max-width: 70ch; }
 
 /* A version sent while questions wait for answers. Dashed, as a drawing not yet issued for construction. */
-.draft-mark {
+.draft-mark, .md-mark {
   display: inline-block; vertical-align: middle; padding: 2px 6px; font: 600 12.5px/1.3 var(--sans);
   color: var(--amber); border: 1.5px dashed var(--amber-line); border-radius: var(--radius-s);
 }
 .rev-cell .draft-mark { display: block; width: fit-content; min-width: 7.5em; margin-top: 6px; }
 .register .sub.draft-line { color: var(--amber); }
 .draft-hint { color: var(--amber); font-size: 14px; max-width: 80ch; margin: 0 0 14px; }
+/* The draft count before V1: a first machine count no one has checked, dashed like a draft and never shown as a
+   version. Once a version replaces it, its mark turns grey. */
+.md-label { margin: 0 0 6px; }
+.md-why { max-width: 80ch; margin: 0 0 10px; }
+.md-mark.md-replaced { color: var(--ink-2); border-color: var(--rule-strong); }
+.md-sum { max-width: 80ch; margin: 0 0 4px; }
+.md-made { font-size: 13px; margin: 0 0 12px; }
+.md-note { border-inline-start: 3px dashed var(--amber-line); padding-inline-start: 14px; margin: 0 0 14px; }
+.md-note .hint { margin: 0 0 6px; }
+.md-h-sub { font-weight: 500; color: var(--ink-2); }
+.md-table { margin-bottom: 18px; }
+.md-table td:first-child { width: 112px; }
+.md-table p { margin: 0 0 4px; }
+.md-pic { cursor: default; }
+.md-code { font-weight: 600; }
+.md-per { list-style: none; margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
+.md-held, .md-notread { margin-top: 22px; }
+.md-held h2, .md-notread h2 { font-size: 18px; margin: 0 0 6px; }
 
 .block-receipt p { max-width: 70ch; margin-bottom: 14px; }
 .clock { color: var(--ink-2); }
@@ -1325,7 +1343,46 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
 .pg-pin.on .pg-pin-n { background: #005aff; color: #ffffff; border-color: #ffffff; left: 28px; top: -18px; }
 .pg-view.pinning, .pg-view.pinning.zoomed { cursor: crosshair; }
 .pg-view.pinning.dragging { cursor: grabbing; }
-.pg-ct { display: flex; }
+.pg-ct { display: flex; gap: 8px; flex-wrap: wrap; }
+/* The marks of the count over the page, while they are being fixed: a ring in the item's colour on the spot the
+   takeoff PC marked, with its label beside it, placed like the pins. A mark said not to be a device is struck
+   through in grey, the one selected is ringed again, and one added waits with a dashed ring. */
+.pg-mk {
+  position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%);
+  width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2.5px solid var(--mk, #c92f26); border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #ffffff;
+}
+.pg-pins.t1 .pg-mk { left: calc((1 - var(--y)) * 100%); top: calc(var(--x) * 100%); }
+.pg-pins.t2 .pg-mk { left: calc((1 - var(--x)) * 100%); top: calc((1 - var(--y)) * 100%); }
+.pg-pins.t3 .pg-mk { left: calc(var(--y) * 100%); top: calc((1 - var(--x)) * 100%); }
+.pg-mk-l {
+  position: absolute; left: 15px; top: -14px; padding: 0 4px; border-radius: 3px; white-space: nowrap;
+  background: var(--mk, #c92f26); color: #ffffff; font: 700 11px/16px var(--sans); border: 1px solid #ffffff;
+}
+.pg-mk.off { border-color: #66666c; }
+.pg-mk.off .pg-mk-l { background: #ffffff; color: #4a4a4f; border-color: #66666c; text-decoration: line-through; }
+.pg-mk.on { outline: 2px solid #1f1f21; outline-offset: 3px; }
+.pg-mk.add { border-style: dashed; }
+.mk-add { display: inline-flex; align-items: center; gap: 6px; }
+.mk-add[aria-expanded=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.mk-strip {
+  margin: 0 0 12px; padding: 12px 14px; background: var(--sheet); border: 1px solid var(--rule-strong);
+  border-inline-start: 3px solid var(--markup); border-radius: var(--radius);
+}
+.mk-strip[hidden] { display: none; }
+.mk-h { font-weight: 600; margin: 0 0 4px; }
+.mk-hint { margin: 0 0 8px; max-width: 90ch; }
+.mk-state p { margin: 0 0 8px; max-width: 90ch; }
+.mk-due { color: var(--amber); }
+.mk-held { color: var(--red); }
+.mk-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 8px; }
+.mk-row[hidden] { display: none; }
+.mk-row label { font-weight: 600; font-size: 14px; }
+.mk-row select { max-width: 100%; }
+.mk-sub { font-weight: 600; font-size: 14px; margin: 10px 0 4px; }
+.mk-items { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.mk-items > li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.mk-items .log-changes { flex-basis: 100%; }
 .ct-add { display: inline-flex; align-items: center; gap: 6px; }
 .ct-add[aria-expanded=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
 .ct-new, .ct-focus {
@@ -1690,6 +1747,8 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .register td > .sub { grid-column: 2; }
   /* A version's contents, its file list and how long the files stay all sit beside the label, not under it. */
   .revs td[data-label] > * { grid-column: 2; }
+  .md-table td[data-label] > * { grid-column: 2; }
+  .md-table td:first-child { width: auto; }
   /* A value in the other script sits next to its label instead of at the far side of the card. */
   .register td > [dir], .register td > bdi { justify-self: start; max-width: 100%; }
   .people td { grid-template-columns: 110px minmax(0, 1fr); gap: 2px 10px; }
@@ -1829,7 +1888,7 @@ html[dir=rtl] .chip { padding: 4px 10px 4px 4px; }
   .pg-view { display: block !important; height: auto !important; padding: 0 !important; }
   .pg-stage { width: auto !important; height: auto !important; }
   .pg-img { position: static !important; width: 100% !important; height: auto !important; transform: none !important; }
-  .pg-level, .pg-hint, .pg-ct, .ct-new, .ct-acts { display: none !important; }
+  .pg-level, .pg-hint, .pg-ct, .ct-new, .ct-acts, .mk-strip { display: none !important; }
   /* On paper the page lies unturned, and its pins with it. */
   .pg-pins .pg-pin { left: calc(var(--x) * 100%) !important; top: calc(var(--y) * 100%) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .boq th, .boq thead th { position: static; }
