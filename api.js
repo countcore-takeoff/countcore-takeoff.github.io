@@ -594,7 +594,7 @@
     // downloads one of its files. Its files' 24 or 72 hours start then.
     function noteReceipt(j, ver) {
       if (ver.receivedOn || (j.sentBy !== user.email && !j.team.includes(user.email))) return;
-      if (j.status === 'checking' && ver.v === j.versions.length) return;
+      if (ver.replaced || (j.status === 'checking' && ver.v === j.versions.length)) return;
       ver.receivedOn = now();
       act(j, { kind: 'received', v: ver.v, by: user.email });
     }
@@ -1029,10 +1029,11 @@
         return this.getJob(id);
       },
 
-      async releaseVersion(id) {
+      async releaseVersion(id, seen) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         if (j.status !== 'checking') throw fail('e_state');
+        if (seen != null && seen !== j.versions.length) throw fail('e_newer_version');
         release(j, user.email);
         commit();
         return this.getJob(id);
@@ -1040,10 +1041,11 @@
 
       // As the backend: the sender or a reviewer lets the version waiting for the manual check go to the team as the
       // takeoff PC sent it. The version keeps checkSkipped, and the check stays asked for the versions to come.
-      async skipCheck(id) {
+      async skipCheck(id, seen) {
         const j = find(id);
         if (!mayDecide(j)) throw fail('e_refused');
         if (j.status !== 'checking') throw fail('e_state');
+        if (seen != null && seen !== j.versions.length) throw fail('e_newer_version');
         const v = skipOf(j);
         logIt('manual check skipped', j.id, 'V' + v);
         commit();
@@ -1071,10 +1073,11 @@
         return this.getJob(id);
       },
 
-      async sendBack(id, note, concerns) {
+      async sendBack(id, note, concerns, seen) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         if (j.status !== 'checking') throw fail('e_state');
+        if (seen != null && seen !== j.versions.length) throw fail('e_newer_version');
         const text = cleanText(note, 10000);
         const v = j.versions.length;
         const list = concernsOf(j, v, concerns, text);
@@ -1435,7 +1438,7 @@
         let files = [];
         if (body.follow) v = -1;
         else if (v) files = (p.files || []).slice();
-        if (v > 0 && (j.versions.find((x) => x.v === v) || { draft: true }).draft) throw fail('e_state');
+        if (v > 0 && ((x) => !x || x.draft || x.replaced)(j.versions.find((x) => x.v === v))) throw fail('e_state');
         if (!input.length && !files.length && !p.boq && !p.drawings && !p.zip) throw fail('e_bad_request');
         const share = {
           id: 's' + Date.now().toString(36), job: j.id, email, v,
@@ -1477,7 +1480,7 @@
             check: checkOf(j, ver) } : null,
           pages: ver.filesGoneOn ? [] : (ver.pages || []).map((p) => Object.assign({ size: 0 }, p)),
           files: ver.files, receivedOn: ver.receivedOn || '', keepHours: keptHours(ver), filesGoneOn: ver.filesGoneOn || '',
-          draft: ver.draft ? true : undefined, fixes: fixesOf(j, ver), counts: !!countRows(ver) && !ver.filesGoneOn, changes: ver.v > 1,
+          draft: ver.draft ? true : undefined, replaced: ver.replaced ? true : undefined, fixes: fixesOf(j, ver), counts: !!countRows(ver) && !ver.filesGoneOn, changes: ver.v > 1,
           unchecked: j.status === 'checking' && ver.v === j.versions.length && !user.reviewer ? true : undefined
         });
       },
@@ -1537,7 +1540,7 @@
   function latestShared(s, j) {
     if (s.v !== -1) return s.v;
     let n = j.versions.length - (j.status === 'checking' ? 1 : 0);
-    while (n > 0 && j.versions[n - 1].draft) n--;
+    while (n > 0 && (j.versions[n - 1].draft || j.versions[n - 1].replaced)) n--;
     return n;
   }
 
@@ -2030,11 +2033,11 @@
         return call('submitIssue', { id, issueId: issue.issueId });
       },
       confirmReceipt: (id, dateGiven) => call('confirmReceipt', { id, dateGiven }),
-      releaseVersion: (id) => call('releaseVersion', { id }),
-      sendBack: (id, note, concerns) => call('sendBack', { id, note, concerns: concerns || [] }),
+      releaseVersion: (id, v) => call('releaseVersion', { id, v }),
+      sendBack: (id, note, concerns, v) => call('sendBack', { id, note, concerns: concerns || [], v }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
       setReviewCheck: (id, on) => call('setReviewCheck', { id, on: !!on }),
-      skipCheck: (id) => call('skipCheck', { id }),
+      skipCheck: (id, v) => call('skipCheck', { id, v }),
       closeProject: (id, note) => call('closeProject', { id, note: note || '' }),
       getSymbols: (id, o) => call('getSymbols', { id }, q(o)),
       markSymbols: (id, marks) => call('markSymbols', { id, marks }),
