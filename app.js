@@ -3067,7 +3067,11 @@
     const e = j.eta;
     const note = (k, p) => el('span', { class: 'tb-eta-note muted', text: t(k, p) });
     // Counted already: it goes out when the answers or files are in, and at this time at the latest.
-    if (heldNow(j)) return [t('eta_held', { time: fmtTime(j.held.until) }), ' ', note(j.answersDue ? 'eta_held_note' : 'eta_held_files')];
+    if (heldNow(j)) {
+      return tbCell(t('tb_expected'), el('span', { class: 'tb-eta' },
+        el('span', { class: 'tb-eta-by', text: t('eta_held', { time: fmtTime(j.held.until) }) }),
+        note(j.answersDue ? 'eta_held_note' : 'eta_held_files')), 'tb-expected');
+    }
     const head = e.state === 'late' ? t('eta_late') : t('eta_by', { time: etaTime(e.by) });
     const where = e.state === 'late' ? note('eta_late_note', { basis: etaBasis(e) })
       : e.state === 'check' ? note('eta_check_in', { d: L.duration(e.checkHours) })

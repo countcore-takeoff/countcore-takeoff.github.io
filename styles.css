@@ -777,6 +777,8 @@ html[lang=ar] .accept input { margin-top: 6px; }
 html[dir=rtl] .row-ask td:first-child { box-shadow: inset -3px 0 0 var(--amber-line); }
 
 .tag { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+/* A long status goes onto a second line in the title block instead of being cut at its edge. */
+.tb-cell .tag { white-space: normal; }
 .tag::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; }
 .tag-wait { color: var(--ink-2); }
 .tag-wait::before { border: 1.5px solid var(--ink-3); }
