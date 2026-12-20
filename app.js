@@ -177,6 +177,53 @@
   // viewer and the check view, and a list made on another version is dropped.
   const concernDrafts = new Map();
 
+  // What is being written is kept in this tab while the page is reloaded: the new project form without its files, which
+  // a browser does not hand over, and the concerns not sent yet. It is written as the page goes and read once when the
+  // same person's session starts again; signing out or closing the tab drops it.
+  const WRITING_KEY = 'countcore-takeoff-writing';
+  const FORM_KEYS = ['step', 'reached', 'team', 'outside', 'project', 'client', 'date', 'due', 'unit', 'legend', 'rfp', 'scope', 'scopeHand',
+    'scopeFind', 'specs', 'specsFrom', 'products', 'notes', 'keepHours', 'drawingsLater', 'docsLater', 'reviewCheck'];
+  function keepWriting() {
+    try {
+      if (!user || user.guest) return;
+      const out = { who: user.email, concerns: [] };
+      if (draft && !draft.sending) {
+        out.form = {};
+        FORM_KEYS.forEach((k) => { out.form[k] = draft[k]; });
+        out.files = draft.drawings.concat(draft.docs).map((f) => f.name).concat(draft.lost || []);
+      }
+      concernDrafts.forEach((d) => {
+        const list = d.list.concat(d.open || []);
+        if (list.length || d.text.trim()) out.concerns.push({ key: d.key, v: d.v, list, text: d.text });
+      });
+      if (out.form || out.concerns.length) sessionStorage.setItem(WRITING_KEY, JSON.stringify(out));
+      else sessionStorage.removeItem(WRITING_KEY);
+    } catch (e) { /* storage blocked or full */ }
+  }
+  function dropWriting() {
+    try { sessionStorage.removeItem(WRITING_KEY); } catch (e) { /* storage blocked */ }
+  }
+  function takeWriting() {
+    let kept = null;
+    try { kept = JSON.parse(sessionStorage.getItem(WRITING_KEY) || 'null'); } catch (e) { /* storage blocked, or not ours */ }
+    dropWriting();
+    if (!kept || !user || user.guest || kept.who !== user.email) return;
+    if (kept.form && !draft) {
+      draft = newDraft();
+      FORM_KEYS.forEach((k) => { if (kept.form[k] !== undefined) draft[k] = kept.form[k]; });
+      // The files have to be chosen again, so the form opens no further than the step that asks for them.
+      draft.lost = Array.isArray(kept.files) ? kept.files : [];
+      if (draft.lost.length) { draft.step = Math.min(draft.step, FILES_STEP); draft.reached = Math.min(draft.reached, FILES_STEP); }
+    }
+    (kept.concerns || []).forEach((c) => {
+      if (!concernDrafts.has(c.key)) concernDrafts.set(c.key, { key: c.key, v: c.v, list: c.list || [], text: c.text || '', subs: new Set() });
+    });
+  }
+  const FILES_STEP = 2;
+  window.addEventListener('pagehide', keepWriting);
+  // A phone may drop a hidden tab without telling the page that it goes.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepWriting(); });
+
   // ---------- small helpers ----------
 
   function el(tag, props, ...kids) {
@@ -531,7 +578,8 @@
   // A finished version the takeoff PC keeps until the team has answered, or sent the files still to come.
   const heldNow = (j) => !!j.held && !isFinished(j) && (j.versions || []).length < j.held.v;
   function statusText(j) {
-    if (heldNow(j)) return t(j.answersDue ? 'pj_held' : 'pj_held_files', { n: j.held.v });
+    const team = onProject(j) ? '' : '_team';
+    if (heldNow(j)) return t((j.answersDue ? 'pj_held' : 'pj_held_files') + team, { n: j.held.v });
     if (draftOut(j)) return t('pj_draft', { n: j.versions.length });
     if (j.status === 'ready') {
       const by = unconfirmedDeleteOn(j);
@@ -540,7 +588,7 @@
     // Confirmed since files go at confirmation: they are gone already. Older confirmations keep their date.
     if (j.status === 'confirmed') return j.filesDeletedOn ? t('st_confirmed_gone') : t('st_confirmed', { date: fmtShort(j.deleteOn) });
     if (j.status === 'closed') return t('st_closed', { date: fmtShort(j.deleteOn) });
-    return t('st_' + j.status);
+    return t('st_' + j.status + (j.status === 'questions' ? team : ''));
   }
   const statusTag = (j) => el('span', { class: 'tag tag-' + (heldNow(j) || draftOut(j) ? 'ask' : STATUS_TONE[j.status] || 'wait') }, statusText(j));
   // Confirmed and closed projects are finished: no more versions, questions, marks or issues.
@@ -551,6 +599,11 @@
   // The sender and the collaborators, the people the output is made for: only they confirm receipt, as the backend
   // allows. A reviewer or someone who reaches the project through their position does not see the receipt block.
   const onProject = (j) => !!user && (j.sentBy === user.email || (j.team || []).includes(user.email));
+  // What a project waits on from this person. Its sender and collaborators answer the questions, add the files still to
+  // come and confirm receipt; a reviewer checks the version waiting for the manual check. Anyone else who can see the
+  // project is not asked for anything.
+  const waitsOnMe = (j) => !!user && ((onProject(j) && (j.status === 'questions' || j.status === 'ready' || j.status === 'awaiting' || !!j.answersDue || heldNow(j)))
+    || (!!user.reviewer && j.status === 'checking'));
   // Who may end a share: the sender, the person who made it and the reviewers, as the backend allows.
   const mayEndShare = (j, s) => !!user && (j.sentBy === user.email || s.by === user.email || !!user.reviewer);
   // The states a project can be closed from: once it is sent and until it is confirmed.
@@ -979,6 +1032,7 @@
     productCache = null;
     draft = null;
     concernDrafts.clear();
+    dropWriting();
     keepChoice = false;
     listState.q = '';
     listState.f = 'all';
@@ -1048,6 +1102,7 @@
     // The details form comes first: nothing read before it is kept.
     if (needsDetails() && a.forget) a.forget();
     saveSession(user);
+    takeWriting();
     if (fresh) {
       moved = true;
       say(t('signed_in_say'));
@@ -1937,7 +1992,7 @@
 
   const FILTERS = {
     all: () => true,
-    act: (j) => j.status === 'questions' || j.status === 'ready' || j.status === 'awaiting' || !!j.answersDue,
+    act: (j) => waitsOnMe(j),
     ready: (j) => j.status === 'ready',
     work: (j) => ['received', 'counting', 'questions', 'checking'].includes(j.status),
     // Finished: confirmed, or closed by someone who no longer needed the count.
@@ -2011,7 +2066,7 @@
         el('td', { 'data-label': t('col_due'), text: fmtDue(j.due, false) }),
         el('td', { 'data-label': t('col_status') }, statusTag(j),
           draftNow(j) && !isFinished(j) && !draftOut(j) ? el('span', { class: 'sub draft-line', text: t('pj_draft', { n: j.versions.length }) }) : null,
-          j.answersDue ? el('span', { class: 'sub wait-line', text: t('pj_waiting', { date: fmtShort(j.answersDue.since) }) }) : null),
+          j.answersDue ? el('span', { class: 'sub wait-line', text: t(onProject(j) ? 'pj_waiting' : 'pj_waiting_team', { date: fmtShort(j.answersDue.since) }) }) : null),
         el('td', { class: 'time', 'data-label': t('col_time') }, timeTaken(j))))));
   }
 
@@ -2607,6 +2662,8 @@
     const warn = el('div');
     const msg = el('div');
     const docMsg = el('div');
+    const lostNote = el('div', { class: 'np-lost' });
+    const LOST_SHOWN = 5;
     const drop = el('label', { class: 'drop', for: 'np-files' },
       el('span', { class: 'drop-main', text: t('drop_main') }),
       el('span', { class: 'drop-sub' }, tn('drop_sub', { pick: el('span', { class: 'drop-pick', text: t('drop_pick') }) })));
@@ -2618,6 +2675,7 @@
         if (!accepts(types, f.name)) { refused.push(f.name); continue; }
         if (!taken(f.name)) into.push(f);
       }
+      if (d.lost) d.lost = d.lost.filter((name) => !taken(name));
       box.replaceChildren(refused.length ? errorBox(new Error(t('p_type', { list: refused.join(', ') }))) : '');
       draw();
     }
@@ -2645,6 +2703,10 @@
       paintRfp();
       list.replaceChildren(...d.drawings.map((f) => row(f, d.drawings)));
       docList.replaceChildren(...d.docs.map((f) => row(f, d.docs)));
+      // Files picked before a reload: the browser does not keep them, so they are named until they are picked again.
+      const lost = d.lost || [];
+      lostNote.replaceChildren(lost.length ? el('p', { class: 'warn', role: 'status' }, tn('np_lost', { n: lost.length,
+        list: el('span', null, listNodes(lost.slice(0, LOST_SHOWN)), lost.length > LOST_SHOWN ? ' …' : null) })) : '');
       drawLaterAsk.hidden = d.drawings.length > 0;
       docsLaterAsk.hidden = d.docs.length > 0;
       drop.hidden = !d.drawings.length && !!d.drawingsLater;
@@ -2662,7 +2724,7 @@
       el('aside', { class: 'note-box', 'aria-labelledby': 'zip-h' },
         el('h3', { id: 'zip-h', text: t('zip_advice_h') }),
         el('p', { text: t('zip_advice') })),
-      input, drop, warn, list, msg, drawLaterAsk,
+      lostNote, input, drop, warn, list, msg, drawLaterAsk,
       legendAsk, legendNote,
       el('section', { class: 'np-part' },
         el('h3', { text: t('docs_h') }),
@@ -3535,10 +3597,13 @@
   }
 
   // Skipping the manual check of version n: the team gets it as the takeoff PC sent it.
-  function skipButton(j, n, redraw, cls) {
+  // unsent gives a line for what a reviewer wrote and has not sent, and done runs once the skip is through.
+  function skipButton(j, n, redraw, cls, unsent, done) {
     const slot = el('div', { class: 'ask-slot' });
-    const btn = el('button', { type: 'button', class: cls, text: t('sk_btn'), onclick: () => askFirst(slot, btn, [t('sk_ask', { n })], null, t('sk_yes'), async () => {
-      redraw(await api.skipCheck(j.id, n));
+    const btn = el('button', { type: 'button', class: cls, text: t('sk_btn'), onclick: () => askFirst(slot, btn, [t('sk_ask', { n }), unsent ? unsent() : ''], null, t('sk_yes'), async () => {
+      const next = await api.skipCheck(j.id, n);
+      if (done) done();
+      redraw(next);
       say(t('sk_say', { n }));
     }) });
     return [btn, slot];
@@ -3634,6 +3699,11 @@
     d.subs.add(fn);
   }
   const draftChanged = (d) => [...d.subs].forEach((fn) => fn());
+  // A concern typed but not added yet (d.open) joins the list when its page goes away, so the words are not lost.
+  const settleOpen = (d) => {
+    if (d.open && d.list.length < CONCERN_MAX) d.list.push(d.open);
+    d.open = null;
+  };
   const draftTotal = (d, text) => String(text || '').trim().length + d.list.reduce((n, c) => n + c.text.length, 0);
   const draftPayload = (d) => d.list.map((c) => {
     const out = { v: d.v, page: c.page, label: c.label, text: c.text };
@@ -3710,6 +3780,7 @@
     const msg = el('div', { class: 'ct-new-msg' });
     const unpin = el('button', { type: 'button', class: 'link ct-unpin', text: t('ct_unpin'), onclick: () => {
       pending.x = pending.y = undefined;
+      hold();
       paint();
       ctl.redraw();
       text.focus();
@@ -3723,6 +3794,13 @@
           el('button', { type: 'button', class: 'btn btn-small', text: t('ct_save'), onclick: () => finish(true) }),
           el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('ct_cancel'), onclick: () => finish(false) }))),
       msg);
+    // The concern as typed so far, kept with the draft until it is added or dropped.
+    function hold() {
+      const v = pending ? text.value.trim() : '';
+      d.open = v ? { page: pending.i + 1, label: pending.label, text: v } : null;
+      if (v && pending.x != null) { d.open.x = pending.x; d.open.y = pending.y; }
+    }
+    text.addEventListener('input', hold);
     text.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); finish(false); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); }
     });
@@ -3753,12 +3831,12 @@
       if (keep && pending) {
         const v = text.value.trim();
         if (!v) { const errs = errorBox(new Error(t('ct_empty'))); msg.replaceChildren(errs); flagFields(strip, [text], errs); return; }
-        const item = { page: pending.i + 1, label: pending.label, text: v };
-        if (pending.x != null) { item.x = pending.x; item.y = pending.y; }
-        d.list.push(item);
+        hold();
+        d.list.push(d.open);
         say(t('ct_added', { n: d.list.length, label: pending.name }));
       }
       pending = null;
+      d.open = null;
       msg.replaceChildren();
       strip.hidden = true;
       button.setAttribute('aria-expanded', 'false');
@@ -3774,6 +3852,7 @@
       place(pt) {
         pending.x = round(pt.x);
         pending.y = round(pt.y);
+        hold();
         paint();
         ctl.redraw();
         say(t('ct_pin_set'));
@@ -4609,15 +4688,33 @@
       watchDraft(d, counted);
       const concerns = concernList(d, { id: 'rv', empty: t(inCheck ? 'ct_none_check' : 'ct_none_back'),
         open: inCheck ? null : el('a', { href: '#/job/' + j.id + '/v/' + n + '/check', text: t('ct_open_check', { n }) }) });
+      // Concerns and a note go to the takeoff team only with Send back. Releasing or skipping drops them, so a
+      // reviewer who has written any is asked first, on the page.
+      const unsent = () => {
+        const k = d.list.length + (d.open ? 1 : 0) + (note.value.trim() ? 1 : 0);
+        return k ? t('rv_unsent', { n: k }) : '';
+      };
+      const releaseAsk = el('div', { class: 'ask-slot' });
+      const release = async () => {
+        const next = await api.releaseVersion(j.id, n);
+        concernDrafts.delete(d.key);
+        redraw(next);
+        say(t('rv_released'));
+      };
+      const releaseBtn = el('button', { class: 'btn', type: 'button', text: t('rv_release', { n }), onclick: async () => {
+        msg.replaceChildren();
+        const words = unsent();
+        if (words) { askFirst(releaseAsk, releaseBtn, [t('rv_unsent_ask', { n }), words], null, t('rv_unsent_yes'), release); return; }
+        try { await release(); } catch (err) { msg.replaceChildren(errorBox(err)); }
+      } });
       // Skipping sits beside release: the team gets the version as the takeoff PC sent it.
-      const skip = skipButton(j, n, redraw, 'btn btn-quiet');
+      const skip = skipButton(j, n, redraw, 'btn btn-quiet', unsent, () => concernDrafts.delete(d.key));
       parts.push(el('p', null, tn('rv_wait', { n })),
         inCheck ? null : el('p', null, el('a', { href: '#/job/' + j.id + '/v/' + n + '/check', text: t('rv_view', { n }) })),
         el('div', { class: 'send-row' },
-          el('button', { class: 'btn', type: 'button', text: t('rv_release', { n }), onclick: async () => {
-            try { redraw(await api.releaseVersion(j.id, n)); say(t('rv_released')); } catch (err) { msg.replaceChildren(errorBox(err)); }
-          } }),
+          releaseBtn,
           skip[0]),
+        releaseAsk,
         skip[1],
         concerns,
         el('div', { class: 'field rv-back' },
@@ -7240,7 +7337,7 @@
     // A sign-in on the same address has already asked for this (startSession), so it is kept, not overwritten.
     moved = moved || (shownRoute !== null && shownRoute !== h);
     shownRoute = h;
-    concernDrafts.forEach((d) => d.subs.clear());
+    concernDrafts.forEach((d) => { settleOpen(d); d.subs.clear(); });
     if (!h.startsWith('/job/') || !(h.includes('/v/') || h.endsWith('/draft'))) {
       if (!h.startsWith('/shared/')) forgetPages();
     }

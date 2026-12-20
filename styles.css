@@ -1035,6 +1035,7 @@ input[type=radio] { width: 17px; height: 17px; accent-color: var(--accent-ink); 
 /* Asked on the page before skipping the manual check or closing a project: the words, a note box when there is
    one, and the step with Cancel beside it. */
 .ask-first { border: 1.5px solid var(--frame); border-radius: var(--radius-l); background: var(--page); padding: 14px 18px 16px; margin-top: 12px; max-width: 80ch; }
+.ask-slot:not(:empty) { margin-bottom: 18px; }
 .ask-first > p { color: var(--ink-2); margin-bottom: 8px; }
 .ask-first > p:first-child { color: var(--ink); }
 .ask-first .field { margin-top: 12px; }

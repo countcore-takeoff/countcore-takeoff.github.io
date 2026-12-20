@@ -535,7 +535,8 @@
         const cell = (r, c) => String((r || [])[c] == null ? '' : r[c]).trim();
         const head = rows.findIndex((r, i) => i < 10 && r.length > 2 && /^floors?$/i.test(cell(r, 0)) && /^sheets?$/i.test(cell(r, 1)));
         if (head >= 0) {
-          const total = rows.findIndex((r, i) => i > head && /^total/i.test(cell(r, 0)));
+          // The total row says TOTAL in the first column or Grand total in the second, as after ALL in the first.
+          const total = rows.findIndex((r, i) => i > head && (/^total/i.test(cell(r, 0)) || /^grand total$/i.test(cell(r, 1))));
           if (total < 0) return;
           rows[head].forEach((h, c) => {
             const q = Number(cell(rows[total], c).replace(/,/g, ''));
