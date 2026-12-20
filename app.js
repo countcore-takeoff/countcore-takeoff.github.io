@@ -528,7 +528,10 @@
   const STATUS_TONE = { awaiting: 'ask', received: 'wait', counting: 'work', questions: 'ask', checking: 'work', ready: 'done', confirmed: 'closed', closed: 'closed' };
   // A version out as a draft while the project waits on answers: the status says so, since the team can open it now.
   const draftOut = (j) => (j.status === 'counting' || j.status === 'received') && draftNow(j) && !isFinished(j);
+  // A finished version the takeoff PC keeps until the team has answered, or sent the files still to come.
+  const heldNow = (j) => !!j.held && !isFinished(j) && (j.versions || []).length < j.held.v;
   function statusText(j) {
+    if (heldNow(j)) return t(j.answersDue ? 'pj_held' : 'pj_held_files', { n: j.held.v });
     if (draftOut(j)) return t('pj_draft', { n: j.versions.length });
     if (j.status === 'ready') {
       const by = unconfirmedDeleteOn(j);
@@ -539,7 +542,7 @@
     if (j.status === 'closed') return t('st_closed', { date: fmtShort(j.deleteOn) });
     return t('st_' + j.status);
   }
-  const statusTag = (j) => el('span', { class: 'tag tag-' + (draftOut(j) ? 'ask' : STATUS_TONE[j.status] || 'wait') }, statusText(j));
+  const statusTag = (j) => el('span', { class: 'tag tag-' + (heldNow(j) || draftOut(j) ? 'ask' : STATUS_TONE[j.status] || 'wait') }, statusText(j));
   // Confirmed and closed projects are finished: no more versions, questions, marks or issues.
   const isFinished = (j) => j.status === 'confirmed' || j.status === 'closed';
   // The sender, a reviewer, or someone who reaches the project through their position may skip the manual check,
@@ -2922,8 +2925,8 @@
         track(j),
         asks.open.length ? el('section', { class: 'block qy-box', 'aria-labelledby': 'qy-h' },
           el('h2', { id: 'qy-h', text: t('qy_title') }),
-          el('p', { class: 'hint', text: t('qy_hint') }),
-          asks.open.map(demote)) : null,
+          heldNow(j) ? heldNote(j) : el('p', { class: 'hint', text: t('qy_hint') }),
+          asks.open.map(demote)) : heldNow(j) ? el('section', { class: 'block qy-box' }, heldNote(j)) : null,
         versionsBlock(j, drawJob),
         draftBlock(j),
         addBlock(j, drawJob),
@@ -3059,10 +3062,12 @@
   // stands: not collected, collected but not started, counting, waiting on answers or the timed manual check. Once
   // the project runs past its estimate the time goes and the cell says so. Shown only with a time or past it: a
   // first version waiting for a manual check that has not been timed shows the time taken instead.
-  const hasEta = (j) => !!j.eta && (!!j.eta.by || j.eta.state === 'late');
+  const hasEta = (j) => heldNow(j) || (!!j.eta && (!!j.eta.by || j.eta.state === 'late'));
   function etaCell(j) {
     const e = j.eta;
     const note = (k, p) => el('span', { class: 'tb-eta-note muted', text: t(k, p) });
+    // Counted already: it goes out when the answers or files are in, and at this time at the latest.
+    if (heldNow(j)) return [t('eta_held', { time: fmtTime(j.held.until) }), ' ', note(j.answersDue ? 'eta_held_note' : 'eta_held_files')];
     const head = e.state === 'late' ? t('eta_late') : t('eta_by', { time: etaTime(e.by) });
     const where = e.state === 'late' ? note('eta_late_note', { basis: etaBasis(e) })
       : e.state === 'check' ? note('eta_check_in', { d: L.duration(e.checkHours) })
@@ -3155,6 +3160,13 @@
     const chosen = Object.entries(j.products || {}).filter(([, p]) => p && (p.maker || p.model));
     if (!chosen.length) return t('decide_rfp');
     return el('ul', { class: 'plain' }, chosen.map(([k, p]) => el('li', null, L.slot(k) + ': ', ltr([p.maker, p.model].filter(Boolean).join(' ')))));
+  }
+
+  // What a finished version waits for, and by when it goes out anyway. Above the questions when there are any.
+  function heldNote(j) {
+    const asks = !!j.answersDue;   // the legend list can be open with no question left
+    const files = (j.later || []).some((w) => w === 'drawings' || w === 'documents');
+    return el('p', { class: 'held-note', text: t(asks ? (files ? 'held_both' : 'held_answers') : 'held_files', { n: j.held.v, date: fmtTime(j.held.until) }) });
   }
 
   function track(j) {
@@ -4665,6 +4677,7 @@
       : a.kind === 'linesdone' && a.m ? 'a_linesdone_m' : a.kind === 'boqcompared' && a.m ? 'a_boqcompared_m'
       : a.kind === 'released' && a.skipped ? 'a_released_skipped' : a.kind === 'released' && a.auto ? 'a_released_auto'
       : a.kind === 'sentback' && !a.note ? 'a_sentback_only' : a.kind === 'closed' && a.note ? 'a_closed_note' : a.kind === 'symbolmarks' && a.c ? 'a_symbolmarks_c'
+      : a.kind === 'held' && !a.n ? 'a_held_files'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m'
       : a.kind === 'sent' && (a.later || []).includes('drawings') ? 'a_sent_later' : 'a_' + a.kind;
     const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, h: a.h, note, hours: a.hours });

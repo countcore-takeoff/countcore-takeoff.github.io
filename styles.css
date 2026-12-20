@@ -871,6 +871,8 @@ span.clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qy-box { background: var(--amber-wash); border: 1px solid var(--amber-rule); border-radius: var(--radius-l); padding: 18px 20px 20px; }
 .qy-box > h2 { border-bottom-color: var(--amber-rule); }
 .qy-box > .hint { margin: -6px 0 0; max-width: 70ch; }
+.held-note { margin: 0; max-width: 78ch; font-size: 15px; }
+.qy-box > h2 + .held-note { margin-top: -4px; }
 .qy-box > .block { margin-top: 22px; background: none; border: 0; border-radius: 0; padding: 0; }
 .qy-box > .block > h3 { font-size: 16.5px; margin-bottom: 6px; }
 /* In the box the legend list and the questions on the count each say how many are left on one line, beside their button. */

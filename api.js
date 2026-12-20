@@ -295,10 +295,17 @@
       for (const a of j.activity) if ((a.kind === 'questions' || a.kind === 'queries' || (a.kind === 'queriesnew' && a.m)) && a.at > since) since = a.at;
       return { n, since: since || (j.queryList && j.queryList.updatedOn) || j.sentOn };
     }
+    // As the backend's dropHeld_: a finished version the PC kept for the team's answers no longer waits.
+    function dropHeld(j) {
+      if (!j.held) return;
+      act(j, { kind: 'heldclear', v: j.held.v });
+      delete j.held;
+    }
     // As the backend's settleDraft_: once no question is open, the draft mark goes from every version and nothing
     // else changes. A closed project keeps it.
     function settleDraft(j) {
       if (finished(j) || answersDue(j)) return;
+      if (!(j.later || []).some((w) => w === 'drawings' || w === 'documents')) dropHeld(j);
       const drafts = j.versions.filter((x) => x.draft);
       if (!drafts.length) return;
       for (const x of drafts) delete x.draft;
@@ -364,8 +371,8 @@
         else if (a.kind === 'answers') to = stage === 'ask' && !a.left ? 'count' : stage;
         else if (a.kind === 'issue') to = stage || 'count';
         else if (a.kind === 'questions') to = stage === '' ? '' : 'ask';
-        else if (a.kind === 'draft') to = 'ask';
-        else if (a.kind === 'draftclear') to = stage === 'ask' ? 'count' : stage;
+        else if (a.kind === 'draft' || a.kind === 'held') to = 'ask';
+        else if (a.kind === 'draftclear' || a.kind === 'heldclear') to = stage === 'ask' ? 'count' : stage;
         else if (a.kind === 'ready') to = 'check';
         else if (a.kind === 'released' || a.kind === 'closed') to = '';
         if (to === stage) continue;
