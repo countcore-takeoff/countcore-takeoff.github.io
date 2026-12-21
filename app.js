@@ -5975,7 +5975,8 @@
     side: 'M4 5h16v14H4z M14.5 5v14',
     pdf: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
     pin: 'M12 21s-6-5.6-6-10.5a6 6 0 0 1 12 0C18 15.4 12 21 12 21z M12 8.2v4.6 M9.7 10.5h4.6',
-    mark: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M8.5 12.2l2.4 2.4 4.6-4.8'
+    mark: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M8.5 12.2l2.4 2.4 4.6-4.8',
+    left: 'M9 5a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4 19h16 M15 9.5h5 M15 13h5 M3 3l18 18'
   };
   const viewIcon = (k) => svgEl('svg', { class: 'ic', viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': 'true', focusable: 'false' },
     svgEl('path', { d: VIEW_ICONS[k], fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
@@ -6015,6 +6016,55 @@
     // The marks of the version, to fix on the page: the screen size of the page as it lies tells how near a click is.
     const mtool = o.marks ? marksTool(o.marks, { where: () => ({ i: at, p: pages[at] }), redraw: () => drawPins(),
       spans: () => { const r = stage.getBoundingClientRect(); return turn % 2 ? { sx: r.height, sy: r.width } : { sx: r.width, sy: r.height }; } }) : null;
+    // Hide counted: the page picture with every counted symbol faded and its circle and number taken off (leftover.js),
+    // so a symbol the count missed stands out. Made in the browser from the version's mark places, a page at a time.
+    let leftOn = false;
+    let leftLoad = null;
+    const leftInfo = new Map();
+    const leftNote = el('div', { class: 'lv-note', hidden: true },
+      el('p', { text: t('lv_note') }), el('p', { class: 'lv-state', role: 'status' }));
+    const leftBtn = o.leftover ? el('button', { type: 'button', class: 'btn btn-quiet btn-small lv-btn', 'aria-pressed': 'false',
+      onclick: () => setLeft(!leftOn) }, viewIcon('left'), el('span', { text: t('lv_button') })) : null;
+    function setLeft(on) {
+      leftOn = on;
+      leftBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      leftNote.hidden = !on;
+      leftNote.lastChild.textContent = '';
+      go(at, true);
+    }
+    const leftKey = (i) => o.key + '|' + pages[i].name + '|' + (pages[i].at || '') + '|left';
+    async function leftUrl(i) {
+      const key = leftKey(i);
+      if (pageUrls.has(key)) return pageUrls.get(key);
+      if (!leftLoad) leftLoad = o.leftover().catch((err) => { leftLoad = null; throw err; });
+      const data = await leftLoad;
+      const src = await url(i);
+      const dp = (data.pages || []).find((x) => x.page === pages[i].name);
+      if (!dp || !dp.w || !(dp.marks || []).length) { leftInfo.set(key, { marks: 0 }); return src; }
+      const pic = new Image();
+      pic.src = src;
+      await pic.decode();
+      // A frame first, so the line saying the page is being made shows before the work holds the page.
+      await new Promise((go2) => requestAnimationFrame(() => setTimeout(go2, 0)));
+      const c = document.createElement('canvas');
+      c.width = pic.naturalWidth;
+      c.height = pic.naturalHeight;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(pic, 0, 0);
+      const px = g.getImageData(0, 0, c.width, c.height);
+      const st = window.TakeoffLeftover.hide(px.data, c.width, c.height, dp, data.codes || {});
+      g.putImageData(px, 0, 0);
+      const blob = await new Promise((done) => c.toBlob(done, 'image/jpeg', 0.9));
+      if (!pageUrls.has(key)) pageUrls.set(key, URL.createObjectURL(blob));
+      leftInfo.set(key, st);
+      return pageUrls.get(key);
+    }
+    function leftSay(i) {
+      const st = leftInfo.get(leftKey(i));
+      if (!st) return;
+      const lost = st.missed ? st.missed.length : 0;
+      leftNote.lastChild.textContent = !st.marks ? t('lv_none') : lost ? t('lv_some', { n: st.marks, k: lost }) : t('lv_all', { n: st.marks });
+    }
     // Opened from a concern sent: its page first, its pin marked, and a line saying what it was.
     const focus = o.focus || null;
     // The sheet list, on a version's drawings: with the counts of its typed count block, or else the page labels.
@@ -6220,6 +6270,7 @@
       else if (k === 'w' || k === 'W') setFit('width');
       else if (k === 'r' || k === 'R') turnPage();
       else if (k === 'f' || k === 'F') { if (o.onFull) o.onFull(); else toggleFull(); }
+      else if ((k === 'l' || k === 'L') && leftBtn) setLeft(!leftOn);
       else if (k === 'PageDown' || (k === fwd && !zoomed)) go(at + 1);
       else if (k === 'PageUp' || (k === bwd && !zoomed)) go(at - 1);
       else if (k === 'Home' && !zoomed) go(0);
@@ -6265,10 +6316,21 @@
       if (mtool) mtool.pageChanged(i, pages[i]);
       if (sheets) sheets.pageChanged(i);
       drawPins();
-      status.textContent = t('vw_loading_page');
+      status.textContent = t(leftOn ? 'lv_making' : 'vw_loading_page');
       img.classList.add('loading');
       try {
-        const u = await url(i);
+        let u = null;
+        if (leftOn) {
+          try {
+            u = await leftUrl(i);
+          } catch (err) {
+            if (at !== i) return;
+            // A version sent before mark places were kept, or a page the hiding failed on: the page as drawn.
+            leftNote.lastChild.textContent = err && err.key === 'e_not_found' ? t('lv_unavailable') : t('lv_failed');
+          }
+          if (at === i && u) leftSay(i);
+        }
+        if (!u) u = await url(i);
         if (at !== i) return;
         if (img.getAttribute('src') !== u) img.removeAttribute('src');
         layout();
@@ -6290,11 +6352,12 @@
         el('div', { class: 'pg-nav' }, prev, el('label', { class: 'sr-only', for: 'pg-pick', text: t('vw_drawings') }), pick, next),
         label, pgName,
         el('div', { class: 'pg-zoom', role: 'toolbar', 'aria-label': t('vw_tools') }, zoomOut, level, zoomIn, fitPage, fitWidth, turnBtn, fullBtn, pdfSlot),
-        ctool || mtool ? el('div', { class: 'pg-ct' }, mtool ? mtool.button : null, ctool ? ctool.button : null) : null),
+        ctool || mtool || leftBtn ? el('div', { class: 'pg-ct' }, leftBtn, mtool ? mtool.button : null, ctool ? ctool.button : null) : null),
       focusLine,
       sheets ? sheets.node : null,
       mtool ? mtool.strip : null,
       ctool ? ctool.strip : null,
+      leftBtn ? leftNote : null,
       view,
       el('p', { class: 'hint pg-hint', text: t(ctool ? 'vw_hint_ct' : 'vw_hint') })].filter(Boolean));
     go(Math.max(0, focusAt), true);
@@ -6365,7 +6428,8 @@
       key: id + '|' + d.v, project: j.project, id, data: d, onFull: toggleCheckFull,
       counts: d.counts ? () => api.getCounts(id, d.v) : null,
       page: (name) => api.readBlob({ id, v: d.v, part: 'page', name }),
-      file: (part, name) => fetcher(id + '|' + d.v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v: d.v, part, name }, p, s))
+      file: (part, name) => fetcher(id + '|' + d.v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v: d.v, part, name }, p, s)),
+      leftover: d.fixes && d.fixes.has && window.TakeoffLeftover ? () => api.getMarks(id, d.v) : null
     };
     const hasBoq = !!(d.boq && d.boq.sheets && d.boq.sheets.length);
     const hasPages = !!(d.pages && d.pages.length);

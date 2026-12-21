@@ -119,6 +119,13 @@
     return out;
   }
 
+  // The place of the demo page's one device left without a circle: away from every counted one.
+  function demoMiss(spots) {
+    const free = [[1000, 860], [250, 860], [1000, 250], [600, 560], [250, 250], [600, 860]];
+    const at = free.find(([x, y]) => spots.every((p) => Math.hypot(p.x - x, p.y - y) > 110));
+    return at ? { x: at[0], y: at[1] } : null;
+  }
+
   // A drawing page for the demo viewer: a plan with each device circled and numbered in red.
   function demoPage(label, seedText) {
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -133,12 +140,17 @@
     parts.push('<rect x="90" y="90" width="1050" height="900"/>');
     parts.push('<path d="M90 420H1140M90 700H1140M440 90V420M790 90V420M440 700V990M790 700V990"/>');
     parts.push('</g>');
-    demoSpots(label, seedText).forEach(({ x, y }, i) => {
-      parts.push('<path d="M' + (x - 14) + ' ' + (y - 10) + 'H' + (x + 14) + 'L' + x + ' ' + (y + 12) + 'Z" fill="#1a1b1f"/>');
+    // Each device circled and numbered as the takeoff PC marks it (W-1 to the right of its circle), and one left without
+    // a circle, as a device the count missed, for Hide counted to show.
+    const symbol = (x, y) => '<path d="M' + (x - 14) + ' ' + (y - 10) + 'H' + (x + 14) + 'L' + x + ' ' + (y + 12) + 'Z" fill="#1a1b1f"/>';
+    const spots = demoSpots(label, seedText);
+    spots.forEach(({ x, y }, i) => {
+      parts.push(symbol(x, y));
       parts.push('<circle cx="' + x + '" cy="' + y + '" r="30" fill="none" stroke="#c92f26" stroke-width="4"/>');
-      parts.push('<rect x="' + (x + 24) + '" y="' + (y - 52) + '" width="34" height="26" fill="#c92f26"/>');
-      parts.push('<text x="' + (x + 41) + '" y="' + (y - 32) + '" font-family="Arial" font-size="19" font-weight="bold" fill="#fff" text-anchor="middle">' + (i + 1) + '</text>');
+      parts.push('<text x="' + (x + 31.5) + '" y="' + (y + 7.4) + '" font-family="Arial" font-size="18" font-weight="bold" fill="#c92f26">W-' + (i + 1) + '</text>');
     });
+    const miss = demoMiss(spots);
+    if (miss) parts.push(symbol(miss.x, miss.y));
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131"><rect width="1600" height="1131" fill="#f4f6f6"/>' + parts.join('') + '</svg>';
     return new Blob([svg], { type: 'image/svg+xml' });
   }
