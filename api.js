@@ -410,8 +410,10 @@
         if (current && l.date < current.date) flags.push('older');
         if (normPart(l.part) !== normPart(l.model)) flags.push('partial');
         if (!keys.has(l.key)) flags.push('gone');
+        if (l.curFrom === 'header') flags.push('header');
+        if (l.curFrom === 'sender') flags.push('chosen');
         return { n: l.n, key: l.key, maker: l.maker, model: l.model, cost: l.cost, currency: l.currency, date: l.date, ref: l.ref, file: l.file, text: l.text,
-          part: l.part || '', sheet: l.sheet || '', row: l.row || 0, kept: !!l.kept, current, flags };
+          part: l.part || '', sheet: l.sheet || '', row: l.row || 0, curFrom: l.curFrom || '', kept: !!l.kept, current, flags };
       });
       if (pending) {
         const best = {};
@@ -890,10 +892,10 @@
         if (!seesPrices()) throw fail('e_refused');
         const bad = (why, line) => fail('e_prices', line == null ? { why } : { why, line });
         const list = Array.isArray(lines) ? lines : [];
-        const names = (Array.isArray(files) ? files : []).map(priceText);
+        // Each text is cut to its limit, so a length never refuses a batch.
+        const names = (Array.isArray(files) ? files : []).map((x) => priceText(x).slice(0, 200));
         if (!list.length || list.length > PRICES.lines) throw bad('p_lines');
         if (names.length > PRICES.files) throw bad('p_files');
-        if (names.some((x) => x.length > 200)) throw bad('p_long');
         const waiting = priceStore().batches.filter((b) => b.status === 'pending');
         if (waiting.filter((b) => b.sentBy === user.email).length >= PRICES.waitOwn) throw fail('e_prices', { why: 'p_wait_own', n: PRICES.waitOwn });
         if (waiting.length >= PRICES.waitAll) throw fail('e_prices', { why: 'p_wait_all', n: PRICES.waitAll });
@@ -910,14 +912,10 @@
           if (!PRICES.currencies.includes(currency)) throw bad('p_currency', i);
           const date = String(l.date == null ? '' : l.date);
           if (!realDay(date) || date < '2000-01-01' || date > latest) throw bad('p_date', i);
-          const ref = priceText(l.ref);
-          const file = priceText(l.file);
-          const part = priceText(l.part);
-          const sheet = priceText(l.sheet);
-          if (ref.length > 80 || file.length > 200 || part.length > 200 || sheet.length > 200) throw bad('p_long', i);
           const row = Number(l.row);
-          return { batch: id, n: i + 1, key: priceKey(p), maker: p.maker, model: p.model, cost: l.cost, currency, date, ref, file, text: priceText(l.text).slice(0, PRICES.text), kept: false,
-            part, sheet, row: Number.isInteger(row) && row >= 1 && row <= 1048576 ? row : 0 };
+          return { batch: id, n: i + 1, key: priceKey(p), maker: p.maker, model: p.model, cost: l.cost, currency, date, ref: priceText(l.ref).slice(0, 80), file: priceText(l.file).slice(0, 200),
+            text: priceText(l.text).slice(0, PRICES.text), kept: false, part: priceText(l.part).slice(0, 200), sheet: priceText(l.sheet).slice(0, 200),
+            row: Number.isInteger(row) && row >= 1 && row <= 1048576 ? row : 0, curFrom: l.curFrom === 'header' || l.curFrom === 'sender' ? l.curFrom : '' };
         });
         const named = names.length ? names : [...new Set(rows.map((r) => r.file).filter(Boolean))];
         const st = priceStore();

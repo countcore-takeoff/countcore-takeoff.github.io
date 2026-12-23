@@ -7307,7 +7307,8 @@
     el('span', null, tn('uc_cell', { cost: ltr(money(x.cost, x.currency)), date: fmtDay(x.date), age: ageOf(x.date) })),
     x.ref ? el('span', { class: 'sub' }, tn('uc_ref', { ref: x.ref })) : null];
   // What a line is flagged for, in words: a change of more than 30%, the same product more than once in a batch, a
-  // quote older than the current cost, a match that is not exact, a product no longer on the list.
+  // quote older than the current cost, a match that is not exact, a product no longer on the list, and a cost in one
+  // of Excel's own currency formats, whose currency came from the header or the sender.
   function flagText(flags, pct) {
     const words = [];
     if (flags.includes('change')) words.push(t('uc_f_change', { pct: Math.abs(pct) }));
@@ -7315,6 +7316,8 @@
     if (flags.includes('older')) words.push(t('uc_f_older'));
     if (flags.includes('partial')) words.push(t('uc_f_partial'));
     if (flags.includes('gone')) words.push(t('uc_f_gone'));
+    if (flags.includes('header')) words.push(t('uc_f_header'));
+    if (flags.includes('chosen')) words.push(t('uc_f_chosen'));
     return words.length ? el('span', { class: 'uc-flags', text: listJoin(words) }) : null;
   }
   const changeCell = (pct) => (pct == null ? null : ltr((pct > 0 ? '+' : '') + pct + '%'));
@@ -7425,6 +7428,8 @@
           if (times[l.key] > 1) flags.push('twice');
           if (now && day && day < now.date) flags.push('older');
           if (!l.exact) flags.push('partial');
+          if (l.curFrom === 'header') flags.push('header');
+          if (l.curFrom === 'sender') flags.push('chosen');
           return el('tr', null,
             el('td', { 'data-label': t('uc_col_part'), class: 'uc-part' }, ltr(l.part)),
             el('td', { 'data-label': t('uc_col_product') }, el('bdi', { text: label(l.key) })),
@@ -7464,7 +7469,7 @@
           }
         }
         const sent = out.map((l) => ({ key: l.pick, cost: l.cost, currency: currency(l), date: dateFor(l), ref: refOf(read[l.fi]), file: read[l.fi].name, text: l.text,
-          part: l.part, sheet: l.sheet, row: l.row }));
+          part: l.part, sheet: l.sheet, row: l.row, curFrom: l.curFrom || '' }));
         const files = [...new Set(out.map((l) => read[l.fi].name))];
         send.disabled = true;
         try {
@@ -7626,12 +7631,12 @@
         const err = await act(() => api.undoPrices(b.id), () => t('uc_undone_say'));
         if (err) { btn.disabled = false; bmsg.replaceChildren(errorBox(err)); }
       } }) : null;
-      // A decided batch's lines are read when its list is opened.
-      const lines = el('div', null, el('p', { class: 'muted', text: t('uc_loading') }));
+      // A decided batch's lines are read when its list is opened; a rejected batch's are removed after 30 days.
+      const lines = el('div', null, el('p', { class: 'muted', text: t(b.removed ? 'uc_lines_removed' : 'uc_loading') }));
       const details = el('details', null, el('summary', { text: t('uc_lines_h', { n: b.count }) }), lines);
       let asked = false;
       details.addEventListener('toggle', () => {
-        if (!details.open || asked) return;
+        if (!details.open || asked || b.removed) return;
         asked = true;
         api.getPriceBatch(b.id).then((one) => lines.replaceChildren(tableOf(one, one.lines.map((l) => lineRow(one, l, null)))),
           (err) => { asked = false; lines.replaceChildren(errorBox(err)); });
@@ -7719,7 +7724,9 @@
     const targets = {};
     const rels = await text('xl/_rels/workbook.xml.rels');
     if (rels) for (const r of xml(rels).getElementsByTagName('Relationship')) targets[r.getAttribute('Id')] = r.getAttribute('Target');
-    // Each cell style's number format, by the style's place in cellXfs; General is left out.
+    // Each cell style's number format, by the style's place in cellXfs: { code } or { local }. Excel's own currency
+    // formats, 5 to 8 and 41 to 44, show the currency of the computer that opens the file, whatever text the file
+    // keeps for them, so they are only marked local.
     const formats = [];
     const st = await text('xl/styles.xml');
     if (st) {
@@ -7727,7 +7734,12 @@
       const codes = {};
       for (const f of doc.getElementsByTagName('numFmt')) codes[f.getAttribute('numFmtId')] = f.getAttribute('formatCode') || '';
       const xfs = doc.getElementsByTagName('cellXfs')[0];
-      if (xfs) for (const x of xfs.getElementsByTagName('xf')) formats.push(codes[x.getAttribute('numFmtId')] || '');
+      if (xfs) {
+        for (const x of xfs.getElementsByTagName('xf')) {
+          const id = x.getAttribute('numFmtId') || '0';
+          formats.push(LOCAL_CURRENCY_FORMATS.includes(Number(id)) ? { local: true } : { code: codes[id] || '' });
+        }
+      }
     }
     const shared = [];
     const ss = await text('xl/sharedStrings.xml');
@@ -7754,13 +7766,17 @@
     }
     return out;
   }
+  // Excel's own currency formats, by number format id.
+  const LOCAL_CURRENCY_FORMATS = [5, 6, 7, 8, 41, 42, 43, 44];
   // The rows of one sheet: every cell as text, and each row with its own number in the sheet as n, the number
-  // formats of its formatted cells as fmt and its formula cells as f, both by column.
+  // formats of its formatted cells as fmt, its cells in one of Excel's own currency formats as localCur and its
+  // formula cells as f, each by column.
   function rowsOf(sheet, shared, colIndex, formats) {
     const rows = [];
     for (const r of sheet.getElementsByTagName('row')) {
       const out = [];
       let fmt = null;
+      let localCur = null;
       let f = null;
       for (const c of r.getElementsByTagName('c')) {
         const type = c.getAttribute('t');
@@ -7771,12 +7787,14 @@
         else value = v ? v.textContent : '';
         const col = colIndex(c.getAttribute('r') || '');
         out[col] = value;
-        const code = formats && formats[Number(c.getAttribute('s') || 0)];
-        if (code && code !== 'General') (fmt || (fmt = {}))[col] = code;
+        const form = formats && formats[Number(c.getAttribute('s') || 0)];
+        if (form && form.local) (localCur || (localCur = {}))[col] = true;
+        else if (form && form.code && form.code !== 'General') (fmt || (fmt = {}))[col] = form.code;
         if (c.getElementsByTagName('f').length) (f || (f = {}))[col] = true;
       }
       const row = Array.from(out, (x) => (x == null ? '' : x));
       if (fmt) row.fmt = fmt;
+      if (localCur) row.localCur = localCur;
       if (f) row.f = f;
       // The sheet's own row number, so problems name the row staff see in Excel even after skipped rows.
       row.n = Number(r.getAttribute('r')) || rows.length + 1;

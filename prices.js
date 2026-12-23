@@ -40,16 +40,26 @@
     return isFinite(n) && n > 0 ? round(n) : null;
   }
 
-  // Currency words and signs, as written beside a cost.
-  const MARKS_RE = /\u0631\.?\s?\u0633\.?|\u0631\u064a\u0627\u0644|\u062f\.?\s?\u0625\.?|\u062f\u0631\u0647\u0645|us\$|sar|sr|usd|eur|gbp|aed|[$\u20ac\u00a3]/gi;
-  // The currency a piece of text names, or null: SAR, USD, EUR, GBP or AED, by code, sign or Arabic name.
+  // Currency words and signs, as written beside a cost: the riyal's code, Arabic abbreviation, word and both signs
+  // (U+FDFC and the new U+20C1), and the codes and signs of the other currencies taken.
+  const MARKS_RE = /\u0631\.?\s?\u0633\.?|\u0631\u064a\u0627\u0644|[\ufdfc\u20c1]|\u062f\.?\s?\u0625\.?|\u062f\u0631\u0647\u0645|us\$|sar|sr|usd|eur|gbp|aed|[$\u20ac\u00a3]/gi;
+  // A currency code on its own: no Latin letter right before or after it, so it may touch the digits (USD530, 530SR)
+  // but is never part of a word.
+  const code = (c) => new RegExp('(^|[^a-z])(' + c + ')([^a-z]|$)');
+  const SAR_RE = code('sar|sr');
+  const USD_RE = code('usd');
+  const EUR_RE = code('eur');
+  const GBP_RE = code('gbp');
+  const AED_RE = code('aed');
+  // The currency a piece of text names, or null: SAR, USD, EUR, GBP or AED, by code, sign or Arabic name, beside the
+  // number or stuck to it on either side.
   function textCurrency(v) {
     const s = squash(v);
-    if (/\b(sar|sr)\b|\u0631\.?\s?\u0633|\u0631\u064a\u0627\u0644/.test(s)) return 'SAR';
-    if (/\busd\b|\$/.test(s)) return 'USD';
-    if (/\beur\b|\u20ac/.test(s)) return 'EUR';
-    if (/\bgbp\b|\u00a3/.test(s)) return 'GBP';
-    if (/\baed\b|\u062f\.?\s?\u0625|\u062f\u0631\u0647\u0645/.test(s)) return 'AED';
+    if (SAR_RE.test(s) || /\u0631\.?\s?\u0633|\u0631\u064a\u0627\u0644|[\ufdfc\u20c1]/.test(s)) return 'SAR';
+    if (USD_RE.test(s) || /\$/.test(s)) return 'USD';
+    if (EUR_RE.test(s) || /\u20ac/.test(s)) return 'EUR';
+    if (GBP_RE.test(s) || /\u00a3/.test(s)) return 'GBP';
+    if (AED_RE.test(s) || /\u062f\.?\s?\u0625|\u062f\u0631\u0647\u0645/.test(s)) return 'AED';
     return null;
   }
   // The currency a cell's number format shows, or null: the sign in [$...-409], a quoted word, or a bare $, euro or
@@ -137,12 +147,13 @@
   }
 
   // Reads every sheet of one workbook. sheets is [{ name, rows }], rows as the xlsx reader gives them: every cell as
-  // text, each row with its number in the sheet as n, the number format of a formatted cell in fmt and the cells
-  // that hold a formula in f, each by column. A header row (see isHeader) starts a table, which runs to the next
+  // text, each row with its number in the sheet as n, the number format of a formatted cell in fmt, the cells in
+  // one of Excel's own currency formats in localCur and the cells that hold a formula in f, each by column. A header row (see isHeader) starts a table, which runs to the next
   // header. Returns { lines, refused, date, dateFormula, ref, problem, noCost }:
-  // - each line is { sheet, row, part, from, makerText, text, cost, currency }, from saying whether its part came
-  //   from a part number column ('part') or from the start of its text ('text'); a line needs a cost, and a part
-  //   or a description;
+  // - each line is { sheet, row, part, from, makerText, text, cost, currency, curFrom }, from saying whether its part
+  //   came from a part number column ('part') or from the start of its text ('text'); part, text and sheet are cut to
+  //   200 characters; a line needs a cost, and a part or a description; curFrom is 'header' or 'sender' when its cost
+  //   cell is in one of Excel's own currency formats (the row's localCur), whose currency the file cannot say;
   // - refused lists { sheet, row, why: 'currency' }, the lines whose cost names another currency than its column;
   // - date and ref come from the cells right of "Date:" and "Quot ref:" above the first header, or are null; a date
   //   written by a formula is not read (dateFormula), as it gives the day the file was last saved;
@@ -192,15 +203,21 @@
         else if (tab.partCol >= 0) partAt = tab.descCol >= 0 && plain(row[tab.descCol]) ? tab.descCol : -1;
         else for (let j = tab.from; j <= tab.to && j < tab.costCol; j++) if (plain(row[j])) { partAt = j; break; }
         if (partAt < 0) continue;
-        // The cell's own currency, from its text or its number format, must agree with its column's.
-        const own = textCurrency(row[tab.costCol]) || formatCurrency(raw[i].fmt && raw[i].fmt[tab.costCol]);
-        if (own && tab.currency && own !== tab.currency) { refused.push({ sheet: String(sheet.name || ''), row: nums[i], why: 'currency' }); continue; }
+        // The cell's own currency, from its text or its number format, must agree with its column's. One of Excel's
+        // own currency formats (localCur) shows the currency of the computer that opens the file, so it says nothing:
+        // the column's currency counts, or the sender's choice, and the line is marked so for the reviewer.
+        const said = textCurrency(row[tab.costCol]);
+        const local = !said && !!(raw[i].localCur && raw[i].localCur[tab.costCol]);
+        const own = said || (local ? null : formatCurrency(raw[i].fmt && raw[i].fmt[tab.costCol]));
+        if (own && tab.currency && own !== tab.currency) { refused.push({ sheet: String(sheet.name || '').slice(0, TEXT_MAX), row: nums[i], why: 'currency' }); continue; }
         const before = row.slice(0, tab.costCol).map(plain);
         const makerText = tab.makerCol >= 0 ? plain(row[tab.makerCol]) : before.slice(partAt + 1).filter(Boolean).join(' | ');
-        lines.push({
-          sheet: String(sheet.name || ''), row: nums[i], part: plain(row[partAt]), from, makerText,
+        const line = {
+          sheet: String(sheet.name || '').slice(0, TEXT_MAX), row: nums[i], part: plain(row[partAt]).slice(0, TEXT_MAX), from, makerText,
           text: before.filter(Boolean).join(' | ').slice(0, TEXT_MAX), cost, currency: tab.currency || own || null
-        });
+        };
+        if (local) line.curFrom = tab.currency ? 'header' : 'sender';
+        lines.push(line);
       }
     });
     return { lines, refused, date, dateFormula, ref: ref || plainRef, problem: found ? null : 'no_cost_column', noCost };
