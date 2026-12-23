@@ -1717,6 +1717,26 @@ button.sl-go:hover { background: var(--row-hover); }
 .imp-sum { font-weight: 600; }
 .problems { margin: 8px 0 0; padding-inline-start: 22px; color: var(--amber); font-size: 14px; }
 .imp-table { margin-top: 12px; max-height: 300px; }
+/* Unit costs from recent BOQs: the preview of the files read, and the reviewer's batches. */
+.uc-preview { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule-strong); }
+.uc-preview h3 { font-size: 16px; margin: 18px 0 8px; }
+.uc-part { overflow-wrap: anywhere; }
+.uc-flags { color: var(--amber); font-weight: 500; }
+.uc-picks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.uc-asks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 18px; margin-top: 12px; }
+.uc-none, .uc-nocost { margin-top: 14px; }
+.uc-none summary, .uc-batch summary { cursor: pointer; font-weight: 600; }
+.uc-none ul, .uc-nocost ul { margin: 6px 0 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 4px; }
+.uc-none .sub, .uc-by .sub { display: block; color: var(--ink-3); font-size: 13.5px; margin-top: 2px; }
+.uc-batch { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--rule); }
+.uc-batch:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
+.uc-batch .table-scroll, .uc-batch details { margin-top: 10px; }
+.uc-state { font-weight: 600; }
+.uc-review tr.uc-left td { color: var(--ink-3); }
+.uc-tick input { width: 18px; height: 18px; }
+.uc-picks select { max-width: 480px; }
+/* The batches waiting sit above the list, with room before its search. */
+.products-page .uc-wait:first-child { margin-bottom: 36px; }
 
 /* ---------- guide and accuracy ---------- */
 
@@ -1846,6 +1866,8 @@ button.sl-go:hover { background: var(--row-hover); }
   .register, .revs { border: 0; background: none; }
   .register thead, .revs thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .register tr, .revs tr { display: block; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-l); margin-bottom: 10px; padding: 6px 0; }
+  /* On a card, a unit cost, change or flag left empty takes no line. */
+  .pd-table td.uc-cost:empty, .uc-lines td:empty, .uc-review td:empty { display: none; }
   .register td, .revs td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; border: 0; padding: 5px 14px; }
   .register td::before, .revs td::before { content: attr(data-label); font: 500 13px/1.5 var(--sans); color: var(--ink-3); }
   /* The desktop width cap would squeeze the value beside its label into a narrow strip. */

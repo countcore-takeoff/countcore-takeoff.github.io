@@ -56,6 +56,15 @@
   // The demo user is the demo's one approver. Level 4 lets it decide every demo request while it can still ask
   // for a position of its own, so the demo shows staff how a request works. The top clearance, level 5, holds none.
   const DEMO_LEVEL = 4;
+  // As the backend's settings for prices from recent BOQs: lines and files in a batch, the change that is flagged,
+  // the length a line's own text is cut to, and the currencies taken.
+  const PRICES = { lines: 2000, files: 20, flag: 0.3, text: 200, currencies: ['SAR', 'USD', 'EUR', 'GBP', 'AED'] };
+  // A product's key for its prices, as productKey_ makes it, so a product imported again keeps its cost.
+  const priceKey = (p) => (p.maker + '|' + p.model).toLowerCase().replace(/\s+/g, ' ');
+  // Text from a BOQ: control characters become spaces.
+  const priceText = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  const realDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && isFinite(Date.parse(s + 'T00:00:00Z')) && new Date(Date.parse(s + 'T00:00:00Z')).toISOString().slice(0, 10) === s;
+  const linesText = (n) => n + (n === 1 ? ' line' : ' lines');
 
   function bytesOf(b64) {
     const bin = atob(b64);
@@ -344,6 +353,37 @@
     // The demo user's own details, and everyone else at the example company.
     const mine = () => (db.profiles || {})[user.email] || null;
     const withState = (p) => Object.assign({}, p, { level: levelOf(p), pending: pendingOf(p) });
+    // Unit costs from recent BOQs, kept as the backend keeps them in its two tabs: batches, and their lines with the
+    // product's maker and model as the key. Reviewers, the administrator and staff with an approved position see and
+    // send them; the demo user holds level 4, so only a reviewer's rights or an approved position count here.
+    const seesPrices = () => !!user.reviewer || !!(mine() && mine().approved) || DEMO_LEVEL >= 5;
+    function priceStore() {
+      db.priceBatches = db.priceBatches || [];
+      db.priceLines = db.priceLines || [];
+      return { batches: db.priceBatches, lines: db.priceLines };
+    }
+    // Each product's current cost, from the kept lines of approved batches: a newer quote date wins, and on the
+    // same date the later approval.
+    function currentPrices() {
+      const st = priceStore();
+      const approved = {};
+      st.batches.forEach((b) => { if (b.status === 'approved') approved[b.id] = b; });
+      const out = {};
+      st.lines.forEach((l) => {
+        const b = approved[l.batch];
+        if (!b || !l.kept || !(l.cost > 0)) return;
+        const was = out[l.key];
+        if (was && (l.date < was.date || (l.date === was.date && b.decidedOn < was.approvedOn))) return;
+        out[l.key] = { cost: l.cost, currency: l.currency, date: l.date, ref: l.ref, batch: b.id, sentBy: b.sentBy, approvedBy: b.decidedBy, approvedOn: b.decidedOn };
+      });
+      return out;
+    }
+    function priceBatch(id) {
+      const st = priceStore();
+      const batch = id ? st.batches.find((b) => b.id === id) : null;
+      if (!batch) throw fail('e_not_found');
+      return { batch, lines: st.lines.filter((l) => l.batch === batch.id) };
+    }
     function everyone() {
       db.staff = db.staff || {};
       const list = Object.keys(db.staff).map((email) => Object.assign({ email }, db.staff[email]));
@@ -795,7 +835,110 @@
         return wait(db.log.filter((r) => r.job === id).slice().sort((a, b) => (a.at < b.at ? 1 : -1)));
       },
 
-      async listProducts() { return wait({ products: db.products, canEdit: !!user.reviewer }); },
+      // Each product carries its current unit cost only for those who may see prices, as on the backend.
+      async listProducts() {
+        const see = seesPrices();
+        const prices = see ? currentPrices() : {};
+        const products = db.products.map((p) => {
+          const x = prices[priceKey(p)];
+          return x ? Object.assign({}, p, { price: { cost: x.cost, currency: x.currency, date: x.date, ref: x.ref, sentBy: x.sentBy, approvedBy: x.approvedBy } }) : p;
+        });
+        const waiting = user.reviewer ? priceStore().batches.filter((b) => b.status === 'pending').length : 0;
+        return wait({ products, canEdit: !!user.reviewer, canSendPrices: see, canDecidePrices: !!user.reviewer, pricesWaiting: waiting });
+      },
+      // A batch of unit costs for a reviewer's approval, refused whole at its first bad line, as sendPrices_ does.
+      async sendPrices(files, lines) {
+        if (!seesPrices()) throw fail('e_refused');
+        const bad = (why, line) => fail('e_prices', line == null ? { why } : { why, line });
+        const list = Array.isArray(lines) ? lines : [];
+        const names = (Array.isArray(files) ? files : []).map(priceText);
+        if (!list.length || list.length > PRICES.lines) throw bad('p_lines');
+        if (names.length > PRICES.files) throw bad('p_files');
+        if (names.some((x) => x.length > 200)) throw bad('p_long');
+        const byKey = {};
+        db.products.forEach((p) => { byKey[priceKey(p)] = p; });
+        const latest = dayIso(Date.now() + DAY);
+        const id = 'pb' + Array.from({ length: 10 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+        const rows = list.map((raw, i) => {
+          const l = raw && typeof raw === 'object' ? raw : {};
+          const p = Object.prototype.hasOwnProperty.call(byKey, String(l.key)) ? byKey[String(l.key)] : null;
+          if (!p) throw bad('p_product', i);
+          if (typeof l.cost !== 'number' || !isFinite(l.cost) || l.cost <= 0 || l.cost >= 10000000) throw bad('p_cost', i);
+          const currency = String(l.currency == null ? '' : l.currency);
+          if (!PRICES.currencies.includes(currency)) throw bad('p_currency', i);
+          const date = String(l.date == null ? '' : l.date);
+          if (!realDay(date) || date < '2000-01-01' || date > latest) throw bad('p_date', i);
+          const ref = priceText(l.ref);
+          const file = priceText(l.file);
+          if (ref.length > 80 || file.length > 200) throw bad('p_long', i);
+          return { batch: id, n: i + 1, key: priceKey(p), maker: p.maker, model: p.model, cost: l.cost, currency, date, ref, file, text: priceText(l.text).slice(0, PRICES.text), kept: false };
+        });
+        const named = names.length ? names : [...new Set(rows.map((r) => r.file).filter(Boolean))];
+        const st = priceStore();
+        st.lines.push(...rows);
+        st.batches.push({ id, status: 'pending', sentBy: user.email, sentOn: now(), files: named, lines: rows.length, decidedBy: '', decidedOn: '' });
+        logIt('prices sent', '', linesText(rows.length) + ' sent');
+        commit();
+        return wait({ batch: id, lines: rows.length });
+      },
+      // Every batch that waits, newest first, then the last 20 decided, each line with the product's current cost
+      // and its flags, as listPriceBatches_ gives them.
+      async listPriceBatches() {
+        if (!user.reviewer) throw fail('e_reviewer');
+        const st = priceStore();
+        const prices = currentPrices();
+        const newest = (field) => (a, b) => (a[field] < b[field] ? 1 : a[field] > b[field] ? -1 : 0);
+        const pending = st.batches.filter((b) => b.status === 'pending').sort(newest('sentOn'));
+        const decided = st.batches.filter((b) => b.status !== 'pending').sort(newest('decidedOn')).slice(0, 20);
+        return wait({
+          batches: pending.concat(decided).map((b) => {
+            const lines = st.lines.filter((l) => l.batch === b.id).sort((x, y) => x.n - y.n);
+            const costs = {};
+            lines.forEach((l) => { (costs[l.key] = costs[l.key] || {})[l.cost] = true; });
+            return {
+              id: b.id, status: b.status, sentBy: b.sentBy, sentOn: b.sentOn, files: b.files, decidedBy: b.decidedBy, decidedOn: b.decidedOn,
+              lines: lines.map((l) => {
+                const current = Object.prototype.hasOwnProperty.call(prices, l.key) ? prices[l.key] : null;
+                const flags = [];
+                if (current && current.currency === l.currency && Math.abs(l.cost / current.cost - 1) > PRICES.flag) flags.push('change');
+                if (Object.keys(costs[l.key]).length > 1) flags.push('twice');
+                if (current && l.date < current.date) flags.push('older');
+                return { n: l.n, key: l.key, maker: l.maker, model: l.model, cost: l.cost, currency: l.currency, date: l.date, ref: l.ref, file: l.file, text: l.text, kept: l.kept ? 'yes' : '', current, flags };
+              })
+            };
+          })
+        });
+      },
+      async decidePrices(id, decision, keep) {
+        if (!user.reviewer) throw fail('e_reviewer');
+        if (decision !== 'approve' && decision !== 'reject') throw fail('e_bad_request');
+        const { batch, lines } = priceBatch(id);
+        if (batch.status !== 'pending') throw fail('e_state');
+        let kept = [];
+        if (decision === 'approve') {
+          const want = {};
+          (Array.isArray(keep) ? keep : []).forEach((n) => { want[Number(n)] = true; });
+          kept = lines.filter((l) => want[l.n]);
+          if (!kept.length) throw fail('e_prices', { why: 'p_none' });
+          if (new Set(kept.map((l) => l.key)).size < kept.length) throw fail('e_prices', { why: 'p_twice' });
+          lines.forEach((l) => { l.kept = !!want[l.n]; });
+        }
+        Object.assign(batch, { status: decision === 'approve' ? 'approved' : 'rejected', decidedBy: user.email, decidedOn: now() });
+        if (decision === 'approve') logIt('prices approved', '', linesText(kept.length) + ' kept');
+        else logIt('prices rejected', '', linesText(lines.length));
+        commit();
+        return wait({ id, status: batch.status, kept: kept.length });
+      },
+      // Each product of the batch goes back to the cost it had before, unless a later batch changed it since.
+      async undoPrices(id) {
+        if (!user.reviewer) throw fail('e_reviewer');
+        const { batch, lines } = priceBatch(id);
+        if (batch.status !== 'approved') throw fail('e_state');
+        Object.assign(batch, { status: 'undone', decidedBy: user.email, decidedOn: now() });
+        logIt('prices undone', '', linesText(lines.filter((l) => l.kept).length));
+        commit();
+        return wait({ id, status: 'undone' });
+      },
       async saveProduct(p) {
         if (!user.reviewer) throw fail('e_reviewer');
         const c = cleanProduct(p);
@@ -1791,7 +1934,7 @@
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
     'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage', 'getDraft', 'getMarks',
-    'getCounts', 'getChanges'];
+    'getCounts', 'getChanges', 'listPriceBatches'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -2073,6 +2216,11 @@
       listProducts: (o) => call('listProducts', null, q(o)),
       saveProduct: (product) => call('saveProduct', { product }),
       deleteProducts: (ids) => call('deleteProducts', { ids }),
+      // Unit costs from recent BOQs: the files' names and the matched lines go, never the files themselves.
+      sendPrices: (files, lines) => call('sendPrices', { files, lines }),
+      listPriceBatches: (o) => call('listPriceBatches', null, q(o)),
+      decidePrices: (id, decision, keep) => call('decidePrices', { id, decision, keep }),
+      undoPrices: (id) => call('undoPrices', { id }),
       // Large lists go in batches. Only the first batch clears the list when replacing it.
       async importProducts(rows, mode, onProgress) {
         const total = { added: 0, updated: 0, skipped: [], skippedCount: 0, warnings: [], total: 0 };
@@ -2305,10 +2453,12 @@
   // that show it.
   const PROJECT_WRITES = ['setTeam', 'editDetails', 'addFiles', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'cancelRelease', 'sendBack', 'setKeepForTesting',
     'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare', 'fixMarks', 'markLines', 'checkBoq'];
-  const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts'];
+  // Prices sent, decided or undone change the product list's costs and its count of batches waiting.
+  const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts', 'sendPrices', 'decidePrices', 'undoPrices'];
   // Calls that change nothing kept here. A version opened for the first time is marked received on the project:
   // the project page then shows what it kept and corrects it when the new answer comes.
-  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'getMarks', 'getCounts', 'getChanges', 'readBlob', 'reportError'];
+  const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'getMarks', 'getCounts', 'getChanges', 'readBlob', 'reportError',
+    'listPriceBatches'];
 
   // An answer loaded ahead (out.ahead) is shown as it is, without asking again, when its page opens this soon after.
   const AHEAD_FRESH_MS = 10000;
