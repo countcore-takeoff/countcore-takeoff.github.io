@@ -4103,6 +4103,14 @@
         busy = false;
         lastTry = { key, rid };
         if (api !== mine) return;
+        // A change of type sent once the version had left the check: nothing was saved, and the page shows the
+        // version as it is now.
+        if (err && err.key === 'e_fix_type_check') {
+          lastTry = null;
+          trayNote(t('e_fix_type_check'), true);
+          const then = m.onReleased || m.onApplied;
+          if (then) { then(); return; }
+        }
         msg.replaceChildren(errorBox(err));
         paint();
         return;
@@ -4112,9 +4120,12 @@
       const wasCheck = inCheck();
       data = next;
       msg.replaceChildren();
-      // Taking back the last fix of a release that waited releases the version: the page shows it released.
+      // The version left the check: taking back the last fix of a release that waited released it (released), or it
+      // was released meanwhile in another way. The fix is saved either way; the page shows the version released.
       if (wasCheck && !data.check) {
-        say(t('mk_released_now', { v: m.v }));
+        const said = t(next.released ? 'mk_released_now' : 'mk_released_other', { v: m.v });
+        say(said);
+        trayNote(said);
         const then = m.onReleased || m.onApplied;
         if (then) then();
         return;
@@ -4779,7 +4790,17 @@
       // (docs/fixes-during-check.md). how 'asIs' lets go of the fixes the PC skipped, and the version goes once the
       // ones still waiting are in; 'drop' takes back the fixes still waiting too and releases at once.
       const release = async (how) => {
-        const next = await api.releaseVersion(j.id, n, how === 'drop', how === 'asIs');
+        let next;
+        try {
+          // Letting go of skipped fixes names how many the page showed.
+          next = await api.releaseVersion(j.id, n, how === 'drop', how === 'asIs', how && wait ? wait.skipped : undefined);
+        } catch (err) {
+          // The takeoff PC skipped more since the page was drawn: they are shown before anything is let go.
+          if (!err || err.key !== 'e_skips_changed') throw err;
+          trayNote(t('e_skips_changed'), true);
+          redraw(await api.getJob(j.id));
+          return;
+        }
         concernDrafts.delete(d.key);
         redraw(next);
         say(t(next && next.releaseWait ? 'rv_release_waits' : 'rv_released'));

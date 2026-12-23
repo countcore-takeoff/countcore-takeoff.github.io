@@ -1076,12 +1076,14 @@
       // As the backend: while fixes to the marks wait, or fixes the takeoff PC skipped (fixSkips) are not let go, the
       // release waits; the demo has no PC to apply them. acceptSkips lets go of the skipped ones; dropFixes takes back
       // the ones still waiting too and releases at once.
-      async releaseVersion(id, seen, dropFixes, acceptSkips) {
+      async releaseVersion(id, seen, dropFixes, acceptSkips, skips) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         if (j.status !== 'checking') throw fail('e_state');
         if (seen != null && seen !== j.versions.length) throw fail('e_newer_version');
         const ver = j.versions[j.versions.length - 1];
+        // The skipped fixes the page showed: more skipped since are not let go unseen.
+        if ((dropFixes === true || acceptSkips === true) && Number.isInteger(skips) && skips !== (ver.fixSkips || 0)) throw fail('e_skips_changed');
         let open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
         if (open.length && dropFixes === true) {
           if (open.some((e) => e.taken)) throw fail('e_fix_taken');
@@ -1263,6 +1265,8 @@
             if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && same(e) && !e.failed && !e.undone)) throw fail('e_bad_request');
             // A copy of a symbol counted on another sheet is fixed on the sheet that counts it.
             if (m.dup) throw fail('e_fix_copy');
+            // A change of type is made only during the manual check.
+            if (g.kind === 'type' && !s0.check) throw fail('e_fix_type_check');
             const rej = Object.assign(base(), { kind: 'reject', mark: m.label, code: m.code, n: m.n, x: m.x, y: m.y });
             if (g.kind === 'type') {
               // A change of type: a reject of the mark and an add of the new type at its spot, kept together.
@@ -1284,12 +1288,13 @@
         logIt('mark fixes', j.id, 'V' + ver.v + ': ' + made.length + ' fixes');
         // A release that waited, with nothing left to wait for once these are taken back, goes at once.
         const w = waitOf(j);
-        if (w && w.v === ver.v && undone && !openFixes(ver) && !ver.fixSkips) {
+        const releasedNow = !!(w && w.v === ver.v && undone && !openFixes(ver) && !ver.fixSkips);
+        if (releasedNow) {
           delete j.releaseWait;
           release(j, w.by);
         }
         commit();
-        return wait(marksOf(j, ver));
+        return wait(Object.assign(marksOf(j, ver), releasedNow ? { released: true } : {}));
       },
 
       // The BOQ lines the team marks (plan row M18): right, the number it should be, or a missing line, as the
@@ -2141,7 +2146,8 @@
         return call('submitIssue', { id, issueId: issue.issueId });
       },
       confirmReceipt: (id, dateGiven) => call('confirmReceipt', { id, dateGiven }),
-      releaseVersion: (id, v, dropFixes, acceptSkips) => call('releaseVersion', Object.assign({ id, v }, dropFixes ? { dropFixes: true } : {}, acceptSkips ? { acceptSkips: true } : {})),
+      releaseVersion: (id, v, dropFixes, acceptSkips, skips) => call('releaseVersion', Object.assign({ id, v }, dropFixes ? { dropFixes: true } : {},
+        acceptSkips ? { acceptSkips: true } : {}, Number.isInteger(skips) ? { skips } : {})),
       cancelRelease: (id, v) => call('cancelRelease', { id, v }),
       sendBack: (id, note, concerns, v) => call('sendBack', { id, note, concerns: concerns || [], v }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
