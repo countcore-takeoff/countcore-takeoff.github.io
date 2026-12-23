@@ -1422,7 +1422,8 @@ button.sl-go:hover { background: var(--row-hover); }
 .pg-ct { display: flex; gap: 8px; flex-wrap: wrap; }
 /* The marks of the count over the page, while they are being fixed: a ring in the item's colour on the spot the
    takeoff PC marked, with its label beside it, placed like the pins. A mark said not to be a device is struck
-   through in grey, the one selected is ringed again, and one added waits with a dashed ring. */
+   through in grey, the one selected is ringed again, and one added waits with a dashed ring. A copy of a symbol
+   counted on another sheet has a dotted ring and a light label: it is not counted on this sheet. */
 .pg-mk {
   position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%);
   width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2.5px solid var(--mk, #c92f26); border-radius: 50%;
@@ -1439,6 +1440,8 @@ button.sl-go:hover { background: var(--row-hover); }
 .pg-mk.off .pg-mk-l { background: #ffffff; color: #4a4a4f; border-color: #66666c; text-decoration: line-through; }
 .pg-mk.on { outline: 2px solid #1f1f21; outline-offset: 3px; }
 .pg-mk.add { border-style: dashed; }
+.pg-mk.dup { border-style: dotted; }
+.pg-mk.dup .pg-mk-l { background: #ffffff; color: var(--mk, #c92f26); border-color: var(--mk, #c92f26); }
 .mk-add { display: inline-flex; align-items: center; gap: 6px; }
 .mk-add[aria-expanded=true] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
 .mk-strip {
@@ -1448,6 +1451,7 @@ button.sl-go:hover { background: var(--row-hover); }
 .mk-strip[hidden] { display: none; }
 .mk-h { font-weight: 600; margin: 0 0 4px; }
 .mk-hint { margin: 0 0 8px; max-width: 90ch; }
+.mk-copy { margin: 0 0 8px; max-width: 90ch; }
 .mk-state p { margin: 0 0 8px; max-width: 90ch; }
 .mk-due { color: var(--amber); }
 .mk-held { color: var(--red); }

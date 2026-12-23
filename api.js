@@ -247,7 +247,7 @@
       const w = waitOf(j);
       if (w && user.reviewer) {
         const ver = j.versions[j.versions.length - 1];
-        o.releaseWait = { v: w.v, by: w.by, at: w.at, n: openFixes(ver), held: ver.markHeld || null, skipped: w.skipped || 0 };
+        o.releaseWait = { v: w.v, by: w.by, at: w.at, n: openFixes(ver), held: ver.markHeld || null, skipped: ver.fixSkips || 0 };
       }
       for (const v of o.versions) {
         delete v.preview; delete v.pages; delete v.markEdits; delete v.markHeld;
@@ -523,7 +523,8 @@
     }
 
     // Fixes to the marks can be made on the latest version of an open project while its drawings are on the site.
-    // While it waits for the manual check only a reviewer fixes it, as on the backend.
+    // While it waits for the manual check only a reviewer fixes it, as on the backend: canEdit stays false then, for a
+    // site from before, and canEditCheck is the reviewer's.
     function fixesOf(j, ver) {
       const pages = !ver.filesGoneOn && (ver.pages || []).length > 0;
       const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
@@ -532,7 +533,8 @@
       const next = latest && ['received', 'counting', 'questions'].includes(j.status);
       const check = latest && j.status === 'checking';
       const closed = next ? 'next' : check && !user.reviewer ? 'check' : '';
-      return { has: pages, canEdit: pages && latest && !finished(j) && !closed,
+      const can = pages && latest && !finished(j) && !closed;
+      return { has: pages, canEdit: can && !check, canEditCheck: can && check,
         due: open.length > 0, held: ver.markHeld || null, pending: open.length, log: ver.fixes || [], closed: latest && !finished(j) ? closed : '', check };
     }
     // The fixes still waiting on a version, a change of type counted once.
@@ -548,9 +550,11 @@
       return {
         v: ver.v,
         codes: { W01: { label: 'W', colour: '#c92f26' }, AP01: { label: 'AP', colour: '#00808c' } },
+        // A mark the demo store names in markCopies ("page|label") is a copy of a symbol counted on another sheet.
         pages: (ver.pages || []).map((p) => ({ page: p.name, label: p.label, sheet: String(p.label).split(' ')[0], w: p.w || 1600, h: p.h || 1131,
-          marks: demoSpots(p.label, j.id + p.name).map((x, i) => ({ label: 'W-' + (i + 1), code: 'W01', n: i + 1, x: x.x, y: x.y })) })),
-        edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, log: s.log, closed: s.closed, check: s.check
+          marks: demoSpots(p.label, j.id + p.name).map((x, i) => Object.assign({ label: 'W-' + (i + 1), code: 'W01', n: i + 1, x: x.x, y: x.y },
+            (ver.markCopies || []).includes(p.name + '|W-' + (i + 1)) ? { dup: true } : {})) })),
+        edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, canEditCheck: s.canEditCheck, log: s.log, closed: s.closed, check: s.check
       };
     }
 
@@ -1069,15 +1073,16 @@
         return this.getJob(id);
       },
 
-      // As the backend: while fixes to the marks wait, the release waits for the takeoff PC, which the demo does not
-      // have; dropFixes takes them back and releases at once.
-      async releaseVersion(id, seen, dropFixes) {
+      // As the backend: while fixes to the marks wait, or fixes the takeoff PC skipped (fixSkips) are not let go, the
+      // release waits; the demo has no PC to apply them. acceptSkips lets go of the skipped ones; dropFixes takes back
+      // the ones still waiting too and releases at once.
+      async releaseVersion(id, seen, dropFixes, acceptSkips) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         if (j.status !== 'checking') throw fail('e_state');
         if (seen != null && seen !== j.versions.length) throw fail('e_newer_version');
         const ver = j.versions[j.versions.length - 1];
-        const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
+        let open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
         if (open.length && dropFixes === true) {
           if (open.some((e) => e.taken)) throw fail('e_fix_taken');
           const n = openFixes(ver);
@@ -1085,10 +1090,17 @@
           // With no fix waiting the hold is over, as the backend shows it only while fixes are due.
           delete ver.markHeld;
           act(j, { kind: 'fixesdropped', v: ver.v, by: user.email, n });
-        } else if (open.length) {
-          const was = waitOf(j);
-          j.releaseWait = { v: ver.v, by: user.email, at: now(), skipped: was ? was.skipped || 0 : 0 };
-          act(j, { kind: 'releasewait', v: ver.v, by: user.email, n: openFixes(ver) });
+          open = [];
+        }
+        if ((dropFixes === true || acceptSkips === true) && ver.fixSkips) {
+          const n = ver.fixSkips;
+          ver.markEdits = (ver.markEdits || []).map((e) => (e.failed && !e.undone && !e.accepted ? Object.assign({}, e, { accepted: now(), acceptedBy: user.email }) : e));
+          ver.fixSkips = 0;
+          act(j, { kind: 'skipsaccepted', v: ver.v, by: user.email, n });
+        }
+        if (open.length || ver.fixSkips) {
+          j.releaseWait = { v: ver.v, by: user.email, at: now() };
+          act(j, { kind: 'releasewait', v: ver.v, by: user.email, n: openFixes(ver), s: ver.fixSkips || undefined });
           logIt('release waits for fixes', j.id, 'V' + ver.v);
           commit();
           return this.getJob(id);
@@ -1219,10 +1231,11 @@
         const j = find(id);
         const ver = version(j, Number(v));
         const s0 = fixesOf(j, ver);
-        if (!s0.canEdit) throw fail(s0.closed === 'next' ? 'e_fix_next' : s0.closed === 'check' ? 'e_fix_check' : 'e_state');
+        if (!s0.canEdit && !s0.canEditCheck) throw fail(s0.closed === 'next' ? 'e_fix_next' : s0.closed === 'check' ? 'e_fix_check' : 'e_state');
         const list = Array.isArray(edits) ? edits : [];
         if (!list.length || list.length > 50) throw fail('e_bad_request');
         const data = marksOf(j, ver);
+        const backNow = new Set();
         const store = (ver.markEdits || []).slice();
         const open = (e) => !e.done && !e.failed && !e.undone;
         const made = [];
@@ -1231,11 +1244,13 @@
           if (!g || typeof g !== 'object') throw fail('e_bad_request');
           if (g.kind === 'undo') {
             // A fix taken back stays as a record, as on the backend; so does the other half of a change of type.
+            // Both halves named in one call are taken back once, as on the backend.
+            if (backNow.has(g.edit)) continue;
             const k = store.findIndex((e) => e.id === g.edit && open(e));
             if (k < 0) throw fail('e_bad_request');
             const pk = store[k].pair ? store.findIndex((e) => e.id === store[k].pair && open(e)) : -1;
             if (store[k].taken || (pk >= 0 && store[pk].taken)) throw fail('e_fix_taken');
-            [k].concat(pk >= 0 ? [pk] : []).forEach((i) => { store[i] = Object.assign({}, store[i], { undone: now(), undoneBy: user.email }); });
+            [k].concat(pk >= 0 ? [pk] : []).forEach((i) => { backNow.add(store[i].id); store[i] = Object.assign({}, store[i], { undone: now(), undoneBy: user.email }); });
             undone++;
             continue;
           }
@@ -1246,6 +1261,8 @@
             const m = p.marks.find((x) => x.label === g.mark && (!Number.isInteger(g.n) || (x.n === g.n && x.code === g.code)));
             const same = (e) => (Number.isInteger(e.n) && Number.isInteger(m.n) ? e.n === m.n : e.mark === m.label) && e.code === m.code;
             if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && same(e) && !e.failed && !e.undone)) throw fail('e_bad_request');
+            // A copy of a symbol counted on another sheet is fixed on the sheet that counts it.
+            if (m.dup) throw fail('e_fix_copy');
             const rej = Object.assign(base(), { kind: 'reject', mark: m.label, code: m.code, n: m.n, x: m.x, y: m.y });
             if (g.kind === 'type') {
               // A change of type: a reject of the mark and an add of the new type at its spot, kept together.
@@ -1265,6 +1282,12 @@
         act(j, { kind: 'fixes', v: ver.v, by: user.email, n: made.filter((e) => e.kind === 'add' && !e.pair).length, m: made.filter((e) => e.kind === 'reject' && !e.pair).length,
           t: types || undefined, c: undone || undefined });
         logIt('mark fixes', j.id, 'V' + ver.v + ': ' + made.length + ' fixes');
+        // A release that waited, with nothing left to wait for once these are taken back, goes at once.
+        const w = waitOf(j);
+        if (w && w.v === ver.v && undone && !openFixes(ver) && !ver.fixSkips) {
+          delete j.releaseWait;
+          release(j, w.by);
+        }
         commit();
         return wait(marksOf(j, ver));
       },
@@ -2118,7 +2141,7 @@
         return call('submitIssue', { id, issueId: issue.issueId });
       },
       confirmReceipt: (id, dateGiven) => call('confirmReceipt', { id, dateGiven }),
-      releaseVersion: (id, v, dropFixes) => call('releaseVersion', dropFixes ? { id, v, dropFixes: true } : { id, v }),
+      releaseVersion: (id, v, dropFixes, acceptSkips) => call('releaseVersion', Object.assign({ id, v }, dropFixes ? { dropFixes: true } : {}, acceptSkips ? { acceptSkips: true } : {})),
       cancelRelease: (id, v) => call('cancelRelease', { id, v }),
       sendBack: (id, note, concerns, v) => call('sendBack', { id, note, concerns: concerns || [], v }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),

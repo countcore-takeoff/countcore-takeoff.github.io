@@ -3887,7 +3887,7 @@
   // fix them on the latest version: select a mark to say it is not a device, or choose an item and place one that was
   // missed. A fix is saved at once and waits for the takeoff PC, which applies the fixes and sends the version again
   // with the BOQ, the marked sheets and their pages updated, and the list of what changed. Fixes it cannot apply go
-  // into the next version. m: { id, v, fixes (from viewVersion), onApplied }.
+  // into the next version. m: { id, v, fixes (from viewVersion), onApplied, onReleased }.
   // While the version waits for the manual check only a reviewer fixes it, and may also change a mark's type; the
   // strip then shows the counts with the fixes and can show one type at a time (docs/fixes-during-check.md).
   let marksShown = false;
@@ -3918,10 +3918,11 @@
     const list = el('div', { class: 'mk-list' });
     const showRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-show', text: t('mk_show') }), showOnly);
     const pickRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-pick', text: t('mk_pick') }), pick, reject, leave);
+    const copyLine = el('p', { class: 'hint mk-copy', role: 'status', hidden: true });
     const typeRow = el('div', { class: 'mk-row mk-type-row' }, el('label', { for: 'mk-type', text: t('mk_type_label') }), typeTo, retype);
     const addRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-code', text: t('mk_add_label') }), codes, place);
     const strip = el('div', { class: 'mk-strip', id: 'mk-strip', role: 'group', 'aria-labelledby': 'mk-h', hidden: true },
-      el('p', { class: 'mk-h', id: 'mk-h', text: t('mk_title') }), hint, state, showRow, pickRow, typeRow, addRow, msg, tally, list);
+      el('p', { class: 'mk-h', id: 'mk-h', text: t('mk_title') }), hint, state, showRow, pickRow, copyLine, typeRow, addRow, msg, tally, list);
     const button = el('button', { type: 'button', class: 'btn btn-quiet btn-small mk-add', 'aria-expanded': 'false', 'aria-controls': 'mk-strip',
       onclick: () => show(!marksShown) }, viewIcon('mark'), el('span', { text: t('mk_button') }));
     pick.addEventListener('change', () => select(pick.value));
@@ -3949,7 +3950,8 @@
     // Whether the mark x on the page has a fix taking it off.
     const off = (page, x) => data.edits.some((e) => e.kind === 'reject' && open(e) && e.page === page
       && (Number.isInteger(e.n) && Number.isInteger(x.n) ? e.n === x.n && e.code === x.code : e.mark === x.label));
-    const canEdit = () => !!(data && data.canEdit);
+    // canEdit is false during the manual check, for a site from before; canEditCheck is the reviewer's then.
+    const canEdit = () => !!(data && (data.canEdit || data.canEditCheck));
     const inCheck = () => !!(data && data.check);
     const shown = (code) => !only || code === only;
     // The other half of a change of type, while both wait.
@@ -3985,7 +3987,7 @@
       paint();
       ctl.redraw();
       const mk = key ? markOf(key) : null;
-      if (mk) say(t('mk_selected', { label: mk.label }));
+      if (mk) say(t(mk.dup ? 'mk_copy_sel' : 'mk_selected', { label: mk.label }));
     }
     function setAdding(code) {
       adding = code || '';
@@ -4011,15 +4013,19 @@
       const closedKey = { next: 'mk_closed_next', run: 'mk_closed_run', check: 'mk_closed_check' }[data.closed] || 'mk_read_only';
       hint.textContent = !canEdit() ? t(closedKey) : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t(inCheck() ? 'mk_hint_check' : 'mk_hint') : t('mk_none_page');
       pickRow.hidden = !canEdit() || !dp || !marks.length;
-      pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: keyOf(x), text: x.label + ', ' + itemName(x.code) })));
+      pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: keyOf(x),
+        text: x.label + ', ' + itemName(x.code) + (x.dup ? ', ' + t('mk_copy_tag') : '') })));
       pick.value = chosen;
-      reject.disabled = !chosen || busy;
+      // A copy of a symbol counted on another sheet is not counted here, so it is not taken off or changed here.
+      const mk = chosen ? markOf(chosen) : null;
+      copyLine.hidden = !(mk && mk.dup);
+      if (mk && mk.dup) copyLine.textContent = t('mk_copy_sel', { label: mk.label });
+      reject.disabled = !chosen || busy || !!(mk && mk.dup);
       leave.hidden = !chosen;
       addRow.hidden = !canEdit() || !dp;
       const codeList = Object.keys(data.codes).sort();
       // A change of type, during the check: the other types the version lists.
-      const mk = chosen ? markOf(chosen) : null;
-      typeRow.hidden = !canEdit() || !inCheck() || !mk;
+      typeRow.hidden = !canEdit() || !inCheck() || !mk || !!mk.dup;
       if (mk) {
         const others = codeList.filter((c) => c !== mk.code);
         const keep = others.includes(typeTo.value) ? typeTo.value : '';
@@ -4044,7 +4050,7 @@
     // Per type, before the takeoff PC rebuilds: counted is what the pages show now, then the fixes still waiting.
     function tallyTable(used) {
       const rows = used.filter(shown).map((c) => {
-        const counted = data.pages.reduce((n, x) => n + (x.marks || []).filter((y) => y.code === c).length, 0);
+        const counted = data.pages.reduce((n, x) => n + (x.marks || []).filter((y) => y.code === c && !y.dup).length, 0);
         const offN = data.edits.filter((e) => e.kind === 'reject' && open(e) && e.code === c).length;
         const added = data.edits.filter((e) => e.kind === 'add' && open(e) && e.code === c).length;
         return { c, counted, offN, added, total: counted - offN + added };
@@ -4103,8 +4109,16 @@
       }
       busy = false;
       if (api !== mine) return;
+      const wasCheck = inCheck();
       data = next;
       msg.replaceChildren();
+      // Taking back the last fix of a release that waited releases the version: the page shows it released.
+      if (wasCheck && !data.check) {
+        say(t('mk_released_now', { v: m.v }));
+        const then = m.onReleased || m.onApplied;
+        if (then) then();
+        return;
+      }
       const e = edits[0];
       chosen = '';
       paint();
@@ -4173,7 +4187,8 @@
         const out = dp.marks.filter((x) => shown(x.code)).map((x) => {
           const gone = off(dp.page, x);
           return { mark: true, label: x.label, x: x.x / dp.w, y: x.y / dp.h, colour: colour(x.code),
-            cls: 'mk' + (gone ? ' off' : '') + (keyOf(x) === chosen ? ' on' : ''), name: t(gone ? 'mk_name_off' : 'mk_name_mark', { label: x.label }) };
+            cls: 'mk' + (gone ? ' off' : '') + (x.dup ? ' dup' : '') + (keyOf(x) === chosen ? ' on' : ''),
+            name: t(gone ? 'mk_name_off' : x.dup ? 'mk_name_copy' : 'mk_name_mark', { label: x.label }) };
         });
         data.edits.filter((e) => e.kind === 'add' && open(e) && e.page === dp.page && shown(e.code)).forEach((e) => {
           out.push({ mark: true, label: (data.codes[e.code] || {}).label || e.code, x: e.x / dp.w, y: e.y / dp.h, colour: colour(e.code),
@@ -4761,9 +4776,10 @@
       };
       const releaseAsk = el('div', { class: 'ask-slot' });
       // While fixes to the marks wait, Release only marks the version to go once the takeoff PC has applied them
-      // (docs/fixes-during-check.md); dropFixes takes back the fixes still waiting and releases at once.
-      const release = async (dropFixes) => {
-        const next = await api.releaseVersion(j.id, n, dropFixes === true);
+      // (docs/fixes-during-check.md). how 'asIs' lets go of the fixes the PC skipped, and the version goes once the
+      // ones still waiting are in; 'drop' takes back the fixes still waiting too and releases at once.
+      const release = async (how) => {
+        const next = await api.releaseVersion(j.id, n, how === 'drop', how === 'asIs');
         concernDrafts.delete(d.key);
         redraw(next);
         say(t(next && next.releaseWait ? 'rv_release_waits' : 'rv_released'));
@@ -4781,7 +4797,7 @@
           });
         }
         const said = wait.held ? t('rv_wait_held_' + (wait.held.why === 'failed' ? 'failed' : 'norecipe'), { n, error: wait.held.error || '-' })
-          : wait.skipped ? t('rv_wait_skipped', { n, k: wait.skipped }) : t('rv_wait_fixes', { n, k: wait.n });
+          : wait.skipped ? t(wait.n ? 'rv_wait_skipped_open' : 'rv_wait_skipped', { n, k: wait.skipped, m: wait.n }) : t('rv_wait_fixes', { n, k: wait.n });
         const act = (label, cls, run) => el('button', { class: cls, type: 'button', text: label, onclick: async (e) => {
           const b = e.currentTarget;
           msg.replaceChildren();
@@ -4790,7 +4806,7 @@
         } });
         waitParts.push(el('p', { class: wait.held || wait.skipped ? 'rv-wait mk-held' : 'rv-wait mk-due', role: 'status', text: said }), pc,
           el('div', { class: 'send-row' },
-            wait.held || wait.skipped ? act(t(wait.held ? 'rv_drop_release' : 'rv_as_is', { n }), 'btn', () => release(true)) : null,
+            wait.held || wait.skipped ? act(t(wait.held ? 'rv_drop_release' : 'rv_as_is', { n }), 'btn', () => release(wait.held ? 'drop' : 'asIs')) : null,
             act(t('rv_cancel_wait'), 'btn btn-quiet', async () => {
               const next = await api.cancelRelease(j.id, n);
               redraw(next);
@@ -4868,6 +4884,7 @@
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
     // of their own.
     const key = a.kind === 'fixesheld' ? 'a_fixesheld_' + (a.check ? 'check_' : '') + (a.why === 'failed' ? 'failed' : 'norecipe')
+      : a.kind === 'releasewait' && a.s ? (a.n ? 'a_releasewait_sn' : 'a_releasewait_s')
       : a.kind === 'fixes' && a.t ? (a.c ? 'a_fixes_tc' : 'a_fixes_t')
       : a.kind === 'fixes' && a.c ? 'a_fixes_c' : a.kind === 'fixesdone' && a.m ? 'a_fixesdone_m'
       : a.kind === 'linesheld' ? 'a_linesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
@@ -4878,7 +4895,7 @@
       : a.kind === 'held' && !a.n ? 'a_held_files'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m'
       : a.kind === 'sent' && (a.later || []).includes('drawings') ? 'a_sent_later' : 'a_' + a.kind;
-    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, h: a.h, t: a.t, note, hours: a.hours });
+    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, h: a.h, t: a.t, s: a.s, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
@@ -6550,7 +6567,9 @@
       file: (part, name) => fetcher(id + '|' + d.v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v: d.v, part, name }, p, s)),
       leftover: d.fixes && d.fixes.has && window.TakeoffLeftover ? () => api.getMarks(id, d.v) : null,
       // The marks, to fix on the spot during the check (reviewers only; others see them without fixing).
-      marks: d.fixes && d.fixes.has ? { id, v: d.v, fixes: d.fixes, onApplied: () => { if (again) again(); } } : null
+      // A release that waited goes once its last fix is taken back; the project page then shows it released, as
+      // after Release.
+      marks: d.fixes && d.fixes.has ? { id, v: d.v, fixes: d.fixes, onApplied: () => { if (again) again(); }, onReleased: () => { location.hash = '#/job/' + id; } } : null
     };
     const hasBoq = !!(d.boq && d.boq.sheets && d.boq.sheets.length);
     const hasPages = !!(d.pages && d.pages.length);
