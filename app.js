@@ -519,7 +519,9 @@
       const params = Object.assign({}, err.params);
       if (err.key === 'e_product' && params.why) params.why = t(params.why);
       // A batch of unit costs refused for one reason has a message of its own for it.
-      if (err.key === 'e_prices' && params.why && L.has('e_prices_' + params.why)) return t('e_prices_' + params.why, params);
+      if (err.key === 'e_prices' && params.why && L.has('e_prices_' + params.why)) {
+        return t('e_prices_' + params.why, Array.isArray(params.lines) ? Object.assign({}, params, { lines: listJoin(params.lines.map(String)) }) : params);
+      }
       // e_too_many also refuses a share past the day's limit for one person; that one has a message of its own.
       if (err.key === 'e_too_many' && params.what === 'shares') return t('e_too_many_shares', params);
       // Where Google sign-in is offered to people outside the company, a few messages also point to it.
@@ -7304,13 +7306,15 @@
   const priceCell = (x) => [
     el('span', null, tn('uc_cell', { cost: ltr(money(x.cost, x.currency)), date: fmtDay(x.date), age: ageOf(x.date) })),
     x.ref ? el('span', { class: 'sub' }, tn('uc_ref', { ref: x.ref })) : null];
-  // What a line is flagged for, in words: a change of more than 30%, the same product twice in a batch at another
-  // cost, a quote older than the current cost.
+  // What a line is flagged for, in words: a change of more than 30%, the same product more than once in a batch, a
+  // quote older than the current cost, a match that is not exact, a product no longer on the list.
   function flagText(flags, pct) {
     const words = [];
     if (flags.includes('change')) words.push(t('uc_f_change', { pct: Math.abs(pct) }));
     if (flags.includes('twice')) words.push(t('uc_f_twice'));
     if (flags.includes('older')) words.push(t('uc_f_older'));
+    if (flags.includes('partial')) words.push(t('uc_f_partial'));
+    if (flags.includes('gone')) words.push(t('uc_f_gone'));
     return words.length ? el('span', { class: 'uc-flags', text: listJoin(words) }) : null;
   }
   const changeCell = (pct) => (pct == null ? null : ltr((pct > 0 ? '+' : '') + pct + '%'));
@@ -7325,7 +7329,9 @@
     }, 0);
     return box;
   }
-  const priceError = (why) => Object.assign(new Error('e_prices'), { key: 'e_prices', params: { why } });
+  const priceError = (why, more) => Object.assign(new Error('e_prices'), { key: 'e_prices', params: Object.assign({ why }, more) });
+  // Where a line is in its file: the file, and its sheet and row when known.
+  const whereIn = (file, sheet, row) => (sheet && row ? tn('uc_where', { file, sheet, row }) : [ltr(file)]);
 
   // "Add recent BOQs": the files are read in this browser, each priced line is matched to a product of the list, and
   // only the matched lines go to the backend, as a batch that waits for a reviewer.
@@ -7356,7 +7362,8 @@
         if (f.size > PRICE_FILE_BYTES) { unread.push(tn('uc_big_file', { file: f.name })); continue; }
         status.replaceChildren(...tn('uc_reading', { name: f.name }));
         try {
-          read.push({ name: f.name, got: window.TakeoffPrices.readPriceSheets(await readXlsxSheets(f), f.name) });
+          const sheets = await readXlsxSheets(f, 0, true);
+          read.push({ name: f.name, got: window.TakeoffPrices.readPriceSheets(sheets, f.name), hidden: sheets.hidden });
         } catch (err) { unread.push(tn('uc_bad_file', { file: f.name })); }
         if (mine !== reading) return;
       }
@@ -7379,15 +7386,17 @@
       read.forEach((r, fi) => {
         const mine = lines.filter((l) => l.fi === fi && l.match !== 'none');
         if (!mine.length) return;
+        // The file names no currency for these lines, so the sender picks one: none is picked for them.
         if (mine.some((l) => !l.currency)) {
-          curOf[fi] = el('select', { id: 'uc-cur-' + fi, class: 'uc-cur' }, PRICE_CURRENCIES.map((c) => el('option', { value: c, text: c })));
+          curOf[fi] = el('select', { id: 'uc-cur-' + fi, class: 'uc-cur' }, el('option', { value: '', text: t('uc_cur_pick') }), PRICE_CURRENCIES.map((c) => el('option', { value: c, text: c })));
           curOf[fi].addEventListener('change', drawLines);
           asks.push(el('div', { class: 'field' }, el('label', { for: 'uc-cur-' + fi }, tn('uc_cur', { file: r.name })), curOf[fi]));
         }
         if (!r.got.date) {
           dateOf[fi] = el('input', { type: 'date', id: 'uc-date-' + fi, class: 'uc-date', min: '2000-01-01', max: addDays(today(), 1) });
           dateOf[fi].addEventListener('change', drawLines);
-          asks.push(el('div', { class: 'field' }, el('label', { for: 'uc-date-' + fi }, tn('uc_date', { file: r.name })), dateOf[fi]));
+          asks.push(el('div', { class: 'field' }, el('label', { for: 'uc-date-' + fi }, tn('uc_date', { file: r.name })), dateOf[fi],
+            r.got.dateFormula ? el('p', { class: 'hint' }, tn('uc_date_formula', { file: r.name })) : null));
         }
       });
       const currency = (l) => l.currency || (curOf[l.fi] ? curOf[l.fi].value : '');
@@ -7404,8 +7413,8 @@
       const send = el('button', { type: 'button', class: 'btn' });
       function drawLines() {
         const out = going();
-        const costs = {};
-        out.forEach((l) => { (costs[l.pick] = costs[l.pick] || new Set()).add(l.cost); });
+        const times = {};
+        out.forEach((l) => { times[l.pick] = (times[l.pick] || 0) + 1; });
         table.replaceChildren(...one.map((l) => {
           const now = (products.get(l.key) || {}).price || null;
           const cur = currency(l);
@@ -7413,8 +7422,9 @@
           const pct = now && now.currency === cur ? changeOf(l.cost, now) : null;
           const flags = [];
           if (pct != null && Math.abs(l.cost / now.cost - 1) > 0.3) flags.push('change');
-          if (costs[l.key] && costs[l.key].size > 1) flags.push('twice');
+          if (times[l.key] > 1) flags.push('twice');
           if (now && day && day < now.date) flags.push('older');
+          if (!l.exact) flags.push('partial');
           return el('tr', null,
             el('td', { 'data-label': t('uc_col_part'), class: 'uc-part' }, ltr(l.part)),
             el('td', { 'data-label': t('uc_col_product') }, el('bdi', { text: label(l.key) })),
@@ -7435,8 +7445,14 @@
         sendMsg.replaceChildren();
         const out = going();
         if (out.length > PRICE_LINES) { sendMsg.replaceChildren(errorBox(new Error(t('uc_too_many_lines')))); return; }
-        // Send waits for the quote date of each file whose lines go.
+        // Send waits for the currency and the quote date of each file whose lines go, when the file gives none.
         for (const fi of [...new Set(out.map((l) => l.fi))]) {
+          if (curOf[fi] && !curOf[fi].value && out.some((l) => l.fi === fi && !l.currency)) {
+            const box = errorBox(new Error(t('uc_cur_need', { file: read[fi].name })));
+            sendMsg.replaceChildren(box);
+            flagFields(preview, [curOf[fi]], box);
+            return;
+          }
           if (read[fi].got.date) continue;
           const v = dateOf[fi].value;
           const bad = !v ? 'uc_date_need' : !(/^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2000-01-01' && v <= addDays(today(), 1)) ? 'uc_date_bad' : '';
@@ -7447,7 +7463,8 @@
             return;
           }
         }
-        const sent = out.map((l) => ({ key: l.pick, cost: l.cost, currency: currency(l), date: dateFor(l), ref: refOf(read[l.fi]), file: read[l.fi].name, text: l.text }));
+        const sent = out.map((l) => ({ key: l.pick, cost: l.cost, currency: currency(l), date: dateFor(l), ref: refOf(read[l.fi]), file: read[l.fi].name, text: l.text,
+          part: l.part, sheet: l.sheet, row: l.row }));
         const files = [...new Set(out.map((l) => read[l.fi].name))];
         send.disabled = true;
         try {
@@ -7469,10 +7486,17 @@
         else r.got.noCost.forEach((sh) => noCost.push(el('li', null, tn('uc_sheet_in', { sheet: sh, file: r.name }))));
       });
       const where = (l) => tn('uc_where', { file: read[l.fi].name, sheet: l.sheet, row: l.row });
+      // Lines whose cost names another currency than its column, and hidden sheets, none of them read.
+      const refused = [];
+      read.forEach((r) => (r.got.refused || []).forEach((x) => refused.push(el('li', null, tn('uc_where', { file: r.name, sheet: x.sheet, row: x.row })))));
+      const hidden = read.filter((r) => r.hidden && r.hidden.length).map((r) => el('li', null, tn('uc_hidden', { file: r.name, n: r.hidden.length, names: el('span', null, listNodes(r.hidden)) })));
       drawLines();
       preview.replaceChildren(el('div', { class: 'uc-preview' },
         el('p', { class: 'imp-sum', text: t('uc_sum', { lines: all.length, one: one.length, many: many.length, none: none.length }) }),
         unread.length ? el('div', { class: 'warn', role: 'status' }, el('ul', null, unread.map((x) => el('li', null, x)))) : null,
+        hidden.length ? el('div', { class: 'uc-hidden' }, el('ul', null, hidden)) : null,
+        refused.length ? el('div', { class: 'warn uc-refused', role: 'status' }, el('p', { text: t('uc_refused_h', { n: refused.length }) }),
+          el('ul', null, refused.slice(0, 50), refused.length > 50 ? el('li', { text: t('pd_more_problems', { n: refused.length - 50 }) }) : null)) : null,
         one.length ? el('div', null,
           el('h3', { text: t('uc_matched_h') }),
           el('div', { class: 'table-scroll' }, el('table', { class: 'register uc-lines' },
@@ -7483,7 +7507,7 @@
           el('p', { class: 'hint', text: t('uc_many_hint') }),
           el('ul', { class: 'uc-picks' }, many.map((l, i) => el('li', null,
             el('div', { class: 'field' }, el('label', { for: 'uc-pick-' + i }, tn('uc_pick_for', { part: ltr(l.part) })), picks[i],
-              el('p', { class: 'hint' }, ltr(money(l.cost, currency(l))), L.lang === 'ar' ? '، ' : ', ', where(l))))))) : null,
+              el('p', { class: 'hint' }, ltr(money(l.cost, currency(l))), L.lang === 'ar' ? '، ' : ', ', where(l), l.exact ? null : [L.lang === 'ar' ? '، ' : ', ', t('uc_f_partial')])))))) : null,
         asks.length ? el('div', { class: 'uc-asks' }, asks) : null,
         none.length ? el('details', { class: 'uc-none' },
           el('summary', { text: t('uc_none_h', { n: none.length }) }),
@@ -7520,10 +7544,11 @@
 
     const who = (email) => ltr(email);
     // A decision or an undo refused because the batch changed meanwhile: the batches are read again, and say so.
+    // said gives the message from the reply.
     async function act(run, said) {
       try {
-        await run();
-        priceNote = { wait: { text: said, cls: 'ok' } };
+        const r = await run();
+        priceNote = { wait: { text: said(r || {}), cls: 'ok' } };
       } catch (err) {
         if (err && (err.key === 'e_state' || err.key === 'e_not_found')) priceNote = { wait: { text: t('uc_state'), cls: 'warn' } };
         else return err;
@@ -7533,54 +7558,63 @@
       return null;
     }
 
+    const heads = (pending) => (pending ? ['uc_col_keep'] : []).concat(['uc_col_file', 'uc_col_product', 'uc_col_now', 'uc_col_new', 'uc_col_change', 'uc_col_date', 'uc_col_ref', 'uc_col_flags']);
+    // One line of a batch: beside the product it was matched to, the part or text as the file has it, with the file,
+    // sheet and row, so a wrong match shows.
+    function lineRow(b, l, tick) {
+      const pending = b.status === 'pending';
+      const pct = l.current && l.current.currency === l.currency ? changeOf(l.cost, l.current) : null;
+      const left = !pending && b.status !== 'rejected' && !l.kept;
+      return el('tr', { class: left ? 'uc-left' : null },
+        pending ? el('td', { 'data-label': t('uc_col_keep'), class: 'uc-tick' }, tick) : null,
+        el('td', { 'data-label': t('uc_col_file'), class: 'uc-part' }, ltr(l.part || l.text), el('span', { class: 'sub' }, whereIn(l.file, l.sheet, l.row))),
+        el('td', { 'data-label': t('uc_col_product') }, el('span', { class: 'pd-model' }, ltr(l.model)), el('span', { class: 'sub' }, el('bdi', { text: l.maker }))),
+        el('td', { 'data-label': t('uc_col_now'), class: 'num' }, l.current ? [ltr(money(l.current.cost, l.current.currency)), el('span', { class: 'sub', text: fmtDay(l.current.date) })] : t('uc_no_price')),
+        el('td', { 'data-label': t('uc_col_new'), class: 'num' }, ltr(money(l.cost, l.currency))),
+        el('td', { 'data-label': t('uc_col_change'), class: 'num' }, changeCell(pct)),
+        el('td', { 'data-label': t('uc_col_date') }, fmtDay(l.date)),
+        el('td', { 'data-label': t('uc_col_ref') }, el('bdi', { text: l.ref })),
+        el('td', { 'data-label': t('uc_col_flags') }, left ? el('span', { class: 'muted', text: t('uc_left_out') }) : pending ? flagText(l.flags, pct) : null));
+    }
+    const tableOf = (b, rows) => el('div', { class: 'table-scroll' }, el('table', { class: 'register uc-review' },
+      el('thead', null, el('tr', null, heads(b.status === 'pending').map((h) => el('th', { scope: 'col', text: t(h) })))),
+      el('tbody', null, rows)));
+
     function batchNode(b) {
       const pending = b.status === 'pending';
       const bmsg = el('div');
-      const keep = new Map();
-      const seen = new Set();
-      const kept = b.lines.filter((l) => l.kept).length;
-      const rows = b.lines.map((l) => {
-        const pct = l.current && l.current.currency === l.currency ? changeOf(l.cost, l.current) : null;
-        let tick = null;
-        if (pending) {
-          // Of two lines for one product at different costs only the first is ticked: the reviewer keeps one.
-          tick = el('input', { type: 'checkbox', class: 'uc-keep', checked: !(l.flags.includes('twice') && seen.has(l.key)), 'aria-label': t('uc_keep_line', { n: l.n }) });
-          seen.add(l.key);
-          keep.set(l.n, { box: tick, key: l.key });
-        }
-        return el('tr', { class: !pending && b.status !== 'rejected' && !l.kept ? 'uc-left' : null },
-          pending ? el('td', { 'data-label': t('uc_col_keep'), class: 'uc-tick' }, tick) : null,
-          el('td', { 'data-label': t('uc_col_product') }, el('span', { class: 'pd-model' }, ltr(l.model)), el('span', { class: 'sub' }, el('bdi', { text: l.maker }))),
-          el('td', { 'data-label': t('uc_col_now'), class: 'num' }, l.current ? [ltr(money(l.current.cost, l.current.currency)), el('span', { class: 'sub', text: fmtDay(l.current.date) })] : t('uc_no_price')),
-          el('td', { 'data-label': t('uc_col_new'), class: 'num' }, ltr(money(l.cost, l.currency))),
-          el('td', { 'data-label': t('uc_col_change'), class: 'num' }, changeCell(pct)),
-          el('td', { 'data-label': t('uc_col_date') }, fmtDay(l.date)),
-          el('td', { 'data-label': t('uc_col_ref') }, el('bdi', { text: l.ref }), l.file ? el('span', { class: 'sub' }, ltr(l.file)) : null),
-          el('td', { 'data-label': t('uc_col_flags') }, !pending && b.status !== 'rejected' && !l.kept ? el('span', { class: 'muted', text: t('uc_left_out') }) : pending ? flagText(l.flags, pct) : null));
-      });
-      const heads = (pending ? ['uc_col_keep'] : []).concat(['uc_col_product', 'uc_col_now', 'uc_col_new', 'uc_col_change', 'uc_col_date', 'uc_col_ref', 'uc_col_flags']);
-      const table = el('div', { class: 'table-scroll' }, el('table', { class: 'register uc-review' },
-        el('thead', null, el('tr', null, heads.map((h) => el('th', { scope: 'col', text: t(h) })))),
-        el('tbody', null, rows)));
       const sent = el('p', { class: 'uc-by' }, tn('uc_batch_by', { who: who(b.sentBy), when: fmtDate(b.sentOn) }),
         b.files && b.files.length ? el('span', { class: 'sub' }, tn('uc_batch_files', { files: el('span', null, listNodes(b.files)) })) : null);
       if (pending) {
+        // The backend ticks one line of each product to start with, never a near match or a product gone from the
+        // list, so the lines ticked to start with are never refused.
+        const keep = new Map();
+        const rows = b.lines.map((l) => {
+          const tick = el('input', { type: 'checkbox', class: 'uc-keep', checked: !!l.tick, 'aria-label': t('uc_keep_line', { n: l.n }) });
+          keep.set(l.n, { box: tick, key: l.key, gone: l.flags.includes('gone') });
+          return lineRow(b, l, tick);
+        });
         const buttons = [];
         const decide = async (decision) => {
           bmsg.replaceChildren();
           const ticked = [...keep].filter(([, x]) => x.box.checked);
           if (decision === 'approve') {
-            const why = !ticked.length ? 'p_none' : new Set(ticked.map(([, x]) => x.key)).size < ticked.length ? 'p_twice' : '';
-            if (why) { bmsg.replaceChildren(errorBox(priceError(why))); return; }
+            const byKey = new Map();
+            ticked.forEach(([n, x]) => byKey.set(x.key, (byKey.get(x.key) || []).concat(n)));
+            const twice = [...byKey.values()].filter((ns) => ns.length > 1).flat().sort((a, c) => a - c);
+            const err = !ticked.length ? priceError('p_none') : twice.length ? priceError('p_twice', { lines: twice })
+              : ticked.every(([, x]) => x.gone) ? priceError('p_gone', { lines: ticked.map(([n]) => n) }) : null;
+            if (err) { bmsg.replaceChildren(errorBox(err)); return; }
             if (!confirm(t('uc_approve_q', { n: ticked.length }))) return;
           } else if (!confirm(t('uc_reject_q'))) return;
           buttons.forEach((x) => { x.disabled = true; });
-          const err = await act(() => api.decidePrices(b.id, decision, decision === 'approve' ? ticked.map(([n]) => n) : []), t(decision === 'approve' ? 'uc_approved_say' : 'uc_rejected_say'));
+          const err = await act(() => api.decidePrices(b.id, decision, decision === 'approve' ? ticked.map(([n]) => n) : []),
+            (r) => (decision !== 'approve' ? t('uc_rejected_say') : r.gone ? t('uc_approved_gone', { n: r.gone }) : t('uc_approved_say')));
           if (err) { buttons.forEach((x) => { x.disabled = false; }); bmsg.replaceChildren(errorBox(err)); }
         };
         buttons.push(el('button', { type: 'button', class: 'btn', text: t('uc_approve'), onclick: () => decide('approve') }),
           el('button', { type: 'button', class: 'btn btn-quiet', text: t('uc_reject'), onclick: () => decide('reject') }));
-        return el('div', { class: 'uc-batch', 'data-batch': b.id }, sent, el('p', { class: 'hint', text: t('uc_keep_hint') }), table,
+        return el('div', { class: 'uc-batch', 'data-batch': b.id }, sent, el('p', { class: 'hint', text: t('uc_keep_hint') }), tableOf(b, rows),
           el('div', { class: 'send-row' }, buttons), bmsg);
       }
       const state = tn('uc_st_' + b.status, { who: who(b.decidedBy), when: fmtDate(b.decidedOn) });
@@ -7589,13 +7623,22 @@
         if (!confirm(t('uc_undo_q'))) return;
         e.currentTarget.disabled = true;
         const btn = e.currentTarget;
-        const err = await act(() => api.undoPrices(b.id), t('uc_undone_say'));
+        const err = await act(() => api.undoPrices(b.id), () => t('uc_undone_say'));
         if (err) { btn.disabled = false; bmsg.replaceChildren(errorBox(err)); }
       } }) : null;
+      // A decided batch's lines are read when its list is opened.
+      const lines = el('div', null, el('p', { class: 'muted', text: t('uc_loading') }));
+      const details = el('details', null, el('summary', { text: t('uc_lines_h', { n: b.count }) }), lines);
+      let asked = false;
+      details.addEventListener('toggle', () => {
+        if (!details.open || asked) return;
+        asked = true;
+        api.getPriceBatch(b.id).then((one) => lines.replaceChildren(tableOf(one, one.lines.map((l) => lineRow(one, l, null)))),
+          (err) => { asked = false; lines.replaceChildren(errorBox(err)); });
+      });
       return el('div', { class: 'uc-batch uc-decided', 'data-batch': b.id },
-        el('p', { class: 'uc-state' }, state, b.status !== 'rejected' ? [' ', el('span', { class: 'muted', text: '(' + t('uc_kept', { n: kept, m: b.lines.length }) + ')' })] : null),
-        sent,
-        el('details', null, el('summary', { text: t('uc_lines_h', { n: b.lines.length }) }), table),
+        el('p', { class: 'uc-state' }, state, b.status !== 'rejected' ? [' ', el('span', { class: 'muted', text: '(' + t('uc_kept', { n: b.kept, m: b.count }) + ')' })] : null),
+        sent, details,
         undo ? el('div', { class: 'send-row' }, undo) : null, bmsg);
     }
     return box;
@@ -7636,8 +7679,10 @@
   }
 
   // Reads the sheets of an .xlsx file in the browser, in the workbook's order, as [{ name, rows }]: every sheet, or
-  // the first few (most). Nothing is uploaded to read it.
-  async function readXlsxSheets(file, most) {
+  // the first few (most). With skipHidden, hidden and very hidden sheets are left out and named in the list's
+  // hidden. Each row also carries the number formats of its formatted cells (fmt) and the cells that hold a formula
+  // (f), by column. Nothing is uploaded to read it.
+  async function readXlsxSheets(file, most, skipHidden) {
     if (typeof DecompressionStream === 'undefined') throw new Error('no zip reader');
     const buf = new Uint8Array(await file.arrayBuffer());
     const view = new DataView(buf.buffer);
@@ -7674,6 +7719,16 @@
     const targets = {};
     const rels = await text('xl/_rels/workbook.xml.rels');
     if (rels) for (const r of xml(rels).getElementsByTagName('Relationship')) targets[r.getAttribute('Id')] = r.getAttribute('Target');
+    // Each cell style's number format, by the style's place in cellXfs; General is left out.
+    const formats = [];
+    const st = await text('xl/styles.xml');
+    if (st) {
+      const doc = xml(st);
+      const codes = {};
+      for (const f of doc.getElementsByTagName('numFmt')) codes[f.getAttribute('numFmtId')] = f.getAttribute('formatCode') || '';
+      const xfs = doc.getElementsByTagName('cellXfs')[0];
+      if (xfs) for (const x of xfs.getElementsByTagName('xf')) formats.push(codes[x.getAttribute('numFmtId')] || '');
+    }
     const shared = [];
     const ss = await text('xl/sharedStrings.xml');
     if (ss) for (const si of xml(ss).getElementsByTagName('si')) shared.push([...si.getElementsByTagName('t')].map((x) => x.textContent).join(''));
@@ -7684,20 +7739,29 @@
       return c - 1;
     };
     const out = [];
-    const list = [...wb.getElementsByTagName('sheet')].slice(0, most || undefined);
-    for (let i = 0; i < list.length; i++) {
-      const rid = list[i].getAttribute('r:id') || list[i].getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    out.hidden = [];
+    const all = [...wb.getElementsByTagName('sheet')];
+    const list = [];
+    all.forEach((sh, i) => {
+      if (skipHidden && /^(hidden|veryHidden)$/.test(sh.getAttribute('state') || '')) out.hidden.push(sh.getAttribute('name') || '');
+      else list.push({ sh, i });
+    });
+    for (const { sh, i } of list.slice(0, most || undefined)) {
+      const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
       const target = targets[rid] || 'worksheets/sheet' + (i + 1) + '.xml';
       const path = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
-      out.push({ name: list[i].getAttribute('name') || '', rows: rowsOf(xml(await text(path)), shared, colIndex) });
+      out.push({ name: sh.getAttribute('name') || '', rows: rowsOf(xml(await text(path)), shared, colIndex, formats) });
     }
     return out;
   }
-  // The rows of one sheet: every cell as text, and each row with its own number in the sheet as n.
-  function rowsOf(sheet, shared, colIndex) {
+  // The rows of one sheet: every cell as text, and each row with its own number in the sheet as n, the number
+  // formats of its formatted cells as fmt and its formula cells as f, both by column.
+  function rowsOf(sheet, shared, colIndex, formats) {
     const rows = [];
     for (const r of sheet.getElementsByTagName('row')) {
       const out = [];
+      let fmt = null;
+      let f = null;
       for (const c of r.getElementsByTagName('c')) {
         const type = c.getAttribute('t');
         const v = c.getElementsByTagName('v')[0];
@@ -7705,9 +7769,15 @@
         if (type === 's') value = shared[Number(v && v.textContent)] || '';
         else if (type === 'inlineStr') value = [...c.getElementsByTagName('t')].map((x) => x.textContent).join('');
         else value = v ? v.textContent : '';
-        out[colIndex(c.getAttribute('r') || '')] = value;
+        const col = colIndex(c.getAttribute('r') || '');
+        out[col] = value;
+        const code = formats && formats[Number(c.getAttribute('s') || 0)];
+        if (code && code !== 'General') (fmt || (fmt = {}))[col] = code;
+        if (c.getElementsByTagName('f').length) (f || (f = {}))[col] = true;
       }
       const row = Array.from(out, (x) => (x == null ? '' : x));
+      if (fmt) row.fmt = fmt;
+      if (f) row.f = f;
       // The sheet's own row number, so problems name the row staff see in Excel even after skipped rows.
       row.n = Number(r.getAttribute('r')) || rows.length + 1;
       rows.push(row);

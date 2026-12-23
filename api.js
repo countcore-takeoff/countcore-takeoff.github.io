@@ -56,15 +56,17 @@
   // The demo user is the demo's one approver. Level 4 lets it decide every demo request while it can still ask
   // for a position of its own, so the demo shows staff how a request works. The top clearance, level 5, holds none.
   const DEMO_LEVEL = 4;
-  // As the backend's settings for prices from recent BOQs: lines and files in a batch, the change that is flagged,
-  // the length a line's own text is cut to, and the currencies taken.
-  const PRICES = { lines: 2000, files: 20, flag: 0.3, text: 200, currencies: ['SAR', 'USD', 'EUR', 'GBP', 'AED'] };
+  // As the backend's settings for prices from recent BOQs: lines and files in a batch, batches waiting from one
+  // person and in all, the change that is flagged, the length a line's own text is cut to, and the currencies taken.
+  const PRICES = { lines: 2000, files: 20, waitOwn: 5, waitAll: 50, flag: 0.3, text: 200, currencies: ['SAR', 'USD', 'EUR', 'GBP', 'AED'] };
   // A product's key for its prices, as productKey_ makes it, so a product imported again keeps its cost.
   const priceKey = (p) => (p.maker + '|' + p.model).toLowerCase().replace(/\s+/g, ' ');
   // Text from a BOQ: control characters become spaces.
   const priceText = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
   const realDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && isFinite(Date.parse(s + 'T00:00:00Z')) && new Date(Date.parse(s + 'T00:00:00Z')).toISOString().slice(0, 10) === s;
   const linesText = (n) => n + (n === 1 ? ' line' : ' lines');
+  // A part number or model to compare, as normPart_ gives it.
+  const normPart = (v) => String(v == null ? '' : v).toLowerCase().replace(/[\s\-\u2010-\u2015\u2212._/]/g, '');
 
   function bytesOf(b64) {
     const bin = atob(b64);
@@ -353,9 +355,11 @@
     // The demo user's own details, and everyone else at the example company.
     const mine = () => (db.profiles || {})[user.email] || null;
     const withState = (p) => Object.assign({}, p, { level: levelOf(p), pending: pendingOf(p) });
-    // Unit costs from recent BOQs, kept as the backend keeps them in its two tabs: batches, and their lines with the
-    // product's maker and model as the key. Reviewers, the administrator and staff with an approved position see and
-    // send them; the demo user holds level 4, so only a reviewer's rights or an approved position count here.
+    // Unit costs from recent BOQs, kept as the backend keeps them in its tabs: batches, and their lines with the
+    // product's maker and model as the key. The backend also keeps each product's current cost on a tab of its own;
+    // the demo works it out from the lines each time, which gives the same costs. Reviewers, the administrator and
+    // staff with an approved position see and send them; the demo user holds level 4, so only a reviewer's rights or
+    // an approved position count here.
     const seesPrices = () => !!user.reviewer || !!(mine() && mine().approved) || DEMO_LEVEL >= 5;
     function priceStore() {
       db.priceBatches = db.priceBatches || [];
@@ -382,7 +386,42 @@
       const st = priceStore();
       const batch = id ? st.batches.find((b) => b.id === id) : null;
       if (!batch) throw fail('e_not_found');
-      return { batch, lines: st.lines.filter((l) => l.batch === batch.id) };
+      return { batch, lines: st.lines.filter((l) => l.batch === batch.id).sort((x, y) => x.n - y.n) };
+    }
+    const productKeys = () => new Set(db.products.map(priceKey));
+    // A batch as one line of the reviewer's list, as batchSummary_ gives it.
+    function batchSummary(b) {
+      const lines = priceStore().lines.filter((l) => l.batch === b.id);
+      return { id: b.id, status: b.status, sentBy: b.sentBy, sentOn: b.sentOn, files: b.files, count: lines.length, kept: b.status === 'pending' ? 0 : lines.filter((l) => l.kept).length,
+        decidedBy: b.decidedBy, decidedOn: b.decidedOn };
+    }
+    // A batch's lines with their current cost, flags and, while it waits, the line ticked to start with for each
+    // product, as reviewLines_ gives them.
+    function reviewLines(lines, pending) {
+      const prices = currentPrices();
+      const keys = productKeys();
+      const count = {};
+      lines.forEach((l) => { count[l.key] = (count[l.key] || 0) + 1; });
+      const out = lines.map((l) => {
+        const current = Object.prototype.hasOwnProperty.call(prices, l.key) ? prices[l.key] : null;
+        const flags = [];
+        if (current && current.currency === l.currency && Math.abs(l.cost / current.cost - 1) > PRICES.flag) flags.push('change');
+        if (count[l.key] > 1) flags.push('twice');
+        if (current && l.date < current.date) flags.push('older');
+        if (normPart(l.part) !== normPart(l.model)) flags.push('partial');
+        if (!keys.has(l.key)) flags.push('gone');
+        return { n: l.n, key: l.key, maker: l.maker, model: l.model, cost: l.cost, currency: l.currency, date: l.date, ref: l.ref, file: l.file, text: l.text,
+          part: l.part || '', sheet: l.sheet || '', row: l.row || 0, kept: !!l.kept, current, flags };
+      });
+      if (pending) {
+        const best = {};
+        out.forEach((l) => {
+          if (l.flags.includes('partial') || l.flags.includes('gone')) return;
+          if (!best[l.key] || l.date >= best[l.key].date) best[l.key] = l;
+        });
+        out.forEach((l) => { l.tick = best[l.key] === l; });
+      }
+      return out;
     }
     function everyone() {
       db.staff = db.staff || {};
@@ -855,6 +894,9 @@
         if (!list.length || list.length > PRICES.lines) throw bad('p_lines');
         if (names.length > PRICES.files) throw bad('p_files');
         if (names.some((x) => x.length > 200)) throw bad('p_long');
+        const waiting = priceStore().batches.filter((b) => b.status === 'pending');
+        if (waiting.filter((b) => b.sentBy === user.email).length >= PRICES.waitOwn) throw fail('e_prices', { why: 'p_wait_own', n: PRICES.waitOwn });
+        if (waiting.length >= PRICES.waitAll) throw fail('e_prices', { why: 'p_wait_all', n: PRICES.waitAll });
         const byKey = {};
         db.products.forEach((p) => { byKey[priceKey(p)] = p; });
         const latest = dayIso(Date.now() + DAY);
@@ -870,64 +912,69 @@
           if (!realDay(date) || date < '2000-01-01' || date > latest) throw bad('p_date', i);
           const ref = priceText(l.ref);
           const file = priceText(l.file);
-          if (ref.length > 80 || file.length > 200) throw bad('p_long', i);
-          return { batch: id, n: i + 1, key: priceKey(p), maker: p.maker, model: p.model, cost: l.cost, currency, date, ref, file, text: priceText(l.text).slice(0, PRICES.text), kept: false };
+          const part = priceText(l.part);
+          const sheet = priceText(l.sheet);
+          if (ref.length > 80 || file.length > 200 || part.length > 200 || sheet.length > 200) throw bad('p_long', i);
+          const row = Number(l.row);
+          return { batch: id, n: i + 1, key: priceKey(p), maker: p.maker, model: p.model, cost: l.cost, currency, date, ref, file, text: priceText(l.text).slice(0, PRICES.text), kept: false,
+            part, sheet, row: Number.isInteger(row) && row >= 1 && row <= 1048576 ? row : 0 };
         });
         const named = names.length ? names : [...new Set(rows.map((r) => r.file).filter(Boolean))];
         const st = priceStore();
         st.lines.push(...rows);
-        st.batches.push({ id, status: 'pending', sentBy: user.email, sentOn: now(), files: named, lines: rows.length, decidedBy: '', decidedOn: '' });
+        st.batches.push({ id, status: 'pending', sentBy: user.email, sentOn: now(), files: named, decidedBy: '', decidedOn: '' });
         logIt('prices sent', '', linesText(rows.length) + ' sent');
         commit();
         return wait({ batch: id, lines: rows.length });
       },
-      // Every batch that waits, newest first, then the last 20 decided, each line with the product's current cost
-      // and its flags, as listPriceBatches_ gives them.
+      // Every batch that waits, newest first, with its lines, then the last 20 decided as one line each, as
+      // listPriceBatches_ gives them.
       async listPriceBatches() {
         if (!user.reviewer) throw fail('e_reviewer');
         const st = priceStore();
-        const prices = currentPrices();
         const newest = (field) => (a, b) => (a[field] < b[field] ? 1 : a[field] > b[field] ? -1 : 0);
         const pending = st.batches.filter((b) => b.status === 'pending').sort(newest('sentOn'));
         const decided = st.batches.filter((b) => b.status !== 'pending').sort(newest('decidedOn')).slice(0, 20);
         return wait({
-          batches: pending.concat(decided).map((b) => {
-            const lines = st.lines.filter((l) => l.batch === b.id).sort((x, y) => x.n - y.n);
-            const costs = {};
-            lines.forEach((l) => { (costs[l.key] = costs[l.key] || {})[l.cost] = true; });
-            return {
-              id: b.id, status: b.status, sentBy: b.sentBy, sentOn: b.sentOn, files: b.files, decidedBy: b.decidedBy, decidedOn: b.decidedOn,
-              lines: lines.map((l) => {
-                const current = Object.prototype.hasOwnProperty.call(prices, l.key) ? prices[l.key] : null;
-                const flags = [];
-                if (current && current.currency === l.currency && Math.abs(l.cost / current.cost - 1) > PRICES.flag) flags.push('change');
-                if (Object.keys(costs[l.key]).length > 1) flags.push('twice');
-                if (current && l.date < current.date) flags.push('older');
-                return { n: l.n, key: l.key, maker: l.maker, model: l.model, cost: l.cost, currency: l.currency, date: l.date, ref: l.ref, file: l.file, text: l.text, kept: l.kept ? 'yes' : '', current, flags };
-              })
-            };
-          })
+          batches: pending.map((b) => Object.assign(batchSummary(b), { lines: reviewLines(priceBatch(b.id).lines, true) })).concat(decided.map(batchSummary))
         });
       },
+      // One batch with its lines, as getPriceBatch_ gives it.
+      async getPriceBatch(id) {
+        if (!user.reviewer) throw fail('e_reviewer');
+        const { batch, lines } = priceBatch(id);
+        return wait(Object.assign(batchSummary(batch), { lines: reviewLines(lines, batch.status === 'pending') }));
+      },
+      // As decidePrices_: two lines for one product are refused, naming them; a line whose product is gone is not
+      // applied, and with none left the approval is refused.
       async decidePrices(id, decision, keep) {
         if (!user.reviewer) throw fail('e_reviewer');
         if (decision !== 'approve' && decision !== 'reject') throw fail('e_bad_request');
         const { batch, lines } = priceBatch(id);
         if (batch.status !== 'pending') throw fail('e_state');
-        let kept = [];
+        let applied = [];
+        let gone = 0;
         if (decision === 'approve') {
           const want = {};
           (Array.isArray(keep) ? keep : []).forEach((n) => { want[Number(n)] = true; });
-          kept = lines.filter((l) => want[l.n]);
-          if (!kept.length) throw fail('e_prices', { why: 'p_none' });
-          if (new Set(kept.map((l) => l.key)).size < kept.length) throw fail('e_prices', { why: 'p_twice' });
-          lines.forEach((l) => { l.kept = !!want[l.n]; });
+          const ticked = lines.filter((l) => want[l.n]);
+          if (!ticked.length) throw fail('e_prices', { why: 'p_none' });
+          const byKey = {};
+          ticked.forEach((l) => { (byKey[l.key] = byKey[l.key] || []).push(l.n); });
+          const twice = Object.keys(byKey).filter((k) => byKey[k].length > 1).flatMap((k) => byKey[k]).sort((a, b) => a - b);
+          if (twice.length) throw fail('e_prices', { why: 'p_twice', lines: twice });
+          const keys = productKeys();
+          applied = ticked.filter((l) => keys.has(l.key));
+          gone = ticked.length - applied.length;
+          if (!applied.length) throw fail('e_prices', { why: 'p_gone', lines: ticked.map((l) => l.n) });
+          const apply = new Set(applied.map((l) => l.n));
+          lines.forEach((l) => { l.kept = apply.has(l.n); });
         }
         Object.assign(batch, { status: decision === 'approve' ? 'approved' : 'rejected', decidedBy: user.email, decidedOn: now() });
-        if (decision === 'approve') logIt('prices approved', '', linesText(kept.length) + ' kept');
+        if (decision === 'approve') logIt('prices approved', '', linesText(applied.length) + ' kept' + (gone ? ', ' + gone + ' no longer on the list' : ''));
         else logIt('prices rejected', '', linesText(lines.length));
         commit();
-        return wait({ id, status: batch.status, kept: kept.length });
+        return wait({ id, status: batch.status, kept: applied.length, gone });
       },
       // Each product of the batch goes back to the cost it had before, unless a later batch changed it since.
       async undoPrices(id) {
@@ -1934,7 +1981,7 @@
   // more. Anything that sends or changes something is sent once only.
   const READS = ['me', 'listJobs', 'getJob', 'staffDirectory', 'listPeople', 'serviceStatus', 'listRecords',
     'jobAccess', 'listProducts', 'accuracy', 'viewVersion', 'listShared', 'getSymbols', 'getQueries', 'getJobPage', 'getDraft', 'getMarks',
-    'getCounts', 'getChanges', 'listPriceBatches'];
+    'getCounts', 'getChanges', 'listPriceBatches', 'getPriceBatch'];
   // Calls made in the background, which the person is not waiting on.
   const UNSEEN = ['serviceStatus', 'clientError'];
   const FIRST_WAIT_MS = 30000;
@@ -2219,6 +2266,7 @@
       // Unit costs from recent BOQs: the files' names and the matched lines go, never the files themselves.
       sendPrices: (files, lines) => call('sendPrices', { files, lines }),
       listPriceBatches: (o) => call('listPriceBatches', null, q(o)),
+      getPriceBatch: (id, o) => call('getPriceBatch', { id }, q(o)),
       decidePrices: (id, decision, keep) => call('decidePrices', { id, decision, keep }),
       undoPrices: (id) => call('undoPrices', { id }),
       // Large lists go in batches. Only the first batch clears the list when replacing it.
@@ -2458,7 +2506,7 @@
   // Calls that change nothing kept here. A version opened for the first time is marked received on the project:
   // the project page then shows what it kept and corrects it when the new answer comes.
   const LEAVE = ['me', 'serviceStatus', 'listPeople', 'jobAccess', 'viewVersion', 'getDraft', 'getMarks', 'getCounts', 'getChanges', 'readBlob', 'reportError',
-    'listPriceBatches'];
+    'listPriceBatches', 'getPriceBatch'];
 
   // An answer loaded ahead (out.ahead) is shown as it is, without asking again, when its page opens this soon after.
   const AHEAD_FRESH_MS = 10000;

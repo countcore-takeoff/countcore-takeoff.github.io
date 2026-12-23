@@ -31,14 +31,41 @@
   // rather than read as a wrong cost.
   function readCost(cell) {
     if (typeof cell === 'number') return isFinite(cell) && cell > 0 ? round(cell) : null;
-    const s = western(cell).replace(/[\u00a0\u202f]/g, ' ')
-      .replace(/\u0631\.?\s?\u0633\.?|\u0631\u064a\u0627\u0644|sar|sr|usd|\$/gi, '').trim();
+    const s = western(cell).replace(/[\u00a0\u202f]/g, ' ').replace(MARKS_RE, '').trim();
     let n;
     if (/^\d+(\.\d+)?$/.test(s)) n = Number(s);
     else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) n = Number(s.replace(/,/g, ''));
     else if (/^\d{1,3}( \d{3})+(\.\d+)?$/.test(s)) n = Number(s.replace(/ /g, ''));
     else return null;
     return isFinite(n) && n > 0 ? round(n) : null;
+  }
+
+  // Currency words and signs, as written beside a cost.
+  const MARKS_RE = /\u0631\.?\s?\u0633\.?|\u0631\u064a\u0627\u0644|\u062f\.?\s?\u0625\.?|\u062f\u0631\u0647\u0645|us\$|sar|sr|usd|eur|gbp|aed|[$\u20ac\u00a3]/gi;
+  // The currency a piece of text names, or null: SAR, USD, EUR, GBP or AED, by code, sign or Arabic name.
+  function textCurrency(v) {
+    const s = squash(v);
+    if (/\b(sar|sr)\b|\u0631\.?\s?\u0633|\u0631\u064a\u0627\u0644/.test(s)) return 'SAR';
+    if (/\busd\b|\$/.test(s)) return 'USD';
+    if (/\beur\b|\u20ac/.test(s)) return 'EUR';
+    if (/\bgbp\b|\u00a3/.test(s)) return 'GBP';
+    if (/\baed\b|\u062f\.?\s?\u0625|\u062f\u0631\u0647\u0645/.test(s)) return 'AED';
+    return null;
+  }
+  // The currency a cell's number format shows, or null: the sign in [$...-409], a quoted word, or a bare $, euro or
+  // pound sign. A format with only a locale, such as [$-409], or none at all, names no currency.
+  function formatCurrency(code) {
+    if (!code) return null;
+    const c = String(code);
+    const named = [];
+    c.replace(/\[\$([^\]-]*)(?:-[^\]]*)?\]/g, (m, sign) => { named.push(sign); return m; });
+    c.replace(/"([^"]*)"/g, (m, word) => { named.push(word); return m; });
+    for (const x of named) { const cur = textCurrency(x); if (cur) return cur; }
+    const bare = c.replace(/\[[^\]]*\]/g, '').replace(/"[^"]*"/g, '');
+    if (/\$/.test(bare)) return 'USD';
+    if (/\u20ac/.test(bare)) return 'EUR';
+    if (/\u00a3/.test(bare)) return 'GBP';
+    return null;
   }
 
   const two = (n) => String(n).padStart(2, '0');
@@ -69,13 +96,7 @@
     const s = squash(h);
     return COST_RE.test(s) && !NOT_COST_RE.test(s.replace(/^unit cost price/, 'unit cost'));
   }
-  function currencyOf(h) {
-    const s = squash(h);
-    if (/\b(sar|sr)\b|\u0631\.?\s?\u0633/.test(s)) return 'SAR';
-    if (/\busd\b|\$/.test(s)) return 'USD';
-    const m = /\b(eur|gbp|aed)\b/.exec(s);
-    return m ? m[1].toUpperCase() : null;
-  }
+  const currencyOf = (h) => textCurrency(h);
   const head = (h) => squash(h).replace(/\s*:$/, '');
   const PART_HEADS = ['part number', 'part no', 'part no.', 'part #', 'model', 'model number', 'model no', 'model no.', 'item code', 'product code',
     '\u0631\u0642\u0645 \u0627\u0644\u0642\u0637\u0639\u0629', '\u0627\u0644\u0637\u0631\u0627\u0632'];
@@ -84,6 +105,8 @@
   const MAKER_HEADS = ['manufacturer', 'maker', 'brand', 'make', '\u0627\u0644\u0634\u0631\u0643\u0629 \u0627\u0644\u0645\u0635\u0646\u0639\u0629', '\u0627\u0644\u0635\u0627\u0646\u0639', '\u0627\u0644\u0645\u0627\u0631\u0643\u0629'];
   // The line number column, as "#" in the quote export.
   const NUMBER_HEADS = ['#', 'no', 'no.', 's/n', 'sn', 'sl', 'sl no', 'sl. no.', 'sr', 'sr no', 'sr. no.', '\u0645'];
+  const QTY_HEADS = ['qty', 'qty.', 'quantity', "q'ty", '\u0627\u0644\u0643\u0645\u064a\u0629'];
+  const UNIT_HEADS = ['unit', 'units', 'uom', 'u/m', '\u0627\u0644\u0648\u062d\u062f\u0629'];
   const DATE_RE = /^(date|\u0627\u0644\u062a\u0627\u0631\u064a\u062e)$/;
   const QUOTE_REF_RE = /^(quot\.? ?ref|quote ref|quotation ref)\.?$/;
   const REF_RE = /^ref\.?$/;
@@ -91,28 +114,54 @@
   const SUM_RE = /^(total|sub ?total|grand total|vat|\u0627\u0644\u0625\u062c\u0645\u0627\u0644\u064a|\u0627\u0644\u0645\u062c\u0645\u0648\u0639|\u0636\u0631\u064a\u0628\u0629)/;
   const find = (cells, names) => cells.findIndex((c) => names.includes(head(c)));
 
-  // The next filled cell to the right of a label, within a few cells.
-  function rightOf(row, i) {
-    for (let j = i + 1; j < row.length && j <= i + 6; j++) if (plain(row[j])) return plain(row[j]);
-    return '';
+  // A header row: a unit cost column, and beside it a description, part number, quantity or unit column. A note that
+  // only starts with "Unit cost" is not one.
+  const isHeader = (cells) => cells.some(isCostHead) && cells.some((c) => [DESC_HEADS, ITEM_HEADS, PART_HEADS, QTY_HEADS, UNIT_HEADS].some((names) => names.includes(head(c))));
+  // The next filled cell to the right of a label, within a few cells, and where it is. With f, the row's formula
+  // cells, a formula counts as filled even when the file kept no result for it.
+  function rightOf(row, i, f) {
+    for (let j = i + 1; j <= i + 6; j++) if (plain(row[j]) || (f && f[j])) return { text: plain(row[j]), at: j };
+    return { text: '', at: -1 };
+  }
+  // The columns of one table, from its header row.
+  function tableOf(cells) {
+    const costCol = cells.findIndex(isCostHead);
+    const partCol = find(cells, PART_HEADS);
+    let descCol = find(cells, DESC_HEADS);
+    if (descCol < 0) descCol = find(cells, ITEM_HEADS);
+    const numCol = find(cells, NUMBER_HEADS);
+    // With no part number column, the line begins with its part number: the first filled cell after the line
+    // number, up to the description. The quote export keeps it there, under an empty header left of Description.
+    const from = numCol >= 0 ? numCol + 1 : (descCol >= 0 ? descCol : 0);
+    return { costCol, currency: currencyOf(cells[costCol]), partCol, makerCol: find(cells, MAKER_HEADS), descCol, from, to: descCol >= from ? descCol : costCol - 1 };
   }
 
-  // Reads every sheet of one workbook. sheets is [{ name, rows }], rows as the xlsx reader gives them. On each sheet the
-  // header row is the first with a unit cost column. Returns { lines, date, ref, problem, noCost }: each line is
-  // { sheet, row, part, makerText, text, cost, currency }; date and ref come from the cells right of "Date:" and
-  // "Quot ref:" above a header, or are null; problem is 'no_cost_column' when no sheet has one, and noCost names the
-  // sheets with content but no unit cost column. The cells right of "To:" and "Address:" are never read.
+  // Reads every sheet of one workbook. sheets is [{ name, rows }], rows as the xlsx reader gives them: every cell as
+  // text, each row with its number in the sheet as n, the number format of a formatted cell in fmt and the cells
+  // that hold a formula in f, each by column. A header row (see isHeader) starts a table, which runs to the next
+  // header. Returns { lines, refused, date, dateFormula, ref, problem, noCost }:
+  // - each line is { sheet, row, part, from, makerText, text, cost, currency }, from saying whether its part came
+  //   from a part number column ('part') or from the start of its text ('text'); a line needs a cost, and a part
+  //   or a description;
+  // - refused lists { sheet, row, why: 'currency' }, the lines whose cost names another currency than its column;
+  // - date and ref come from the cells right of "Date:" and "Quot ref:" above the first header, or are null; a date
+  //   written by a formula is not read (dateFormula), as it gives the day the file was last saved;
+  // - problem is 'no_cost_column' when no sheet has one, and noCost names the sheets with content but no header.
+  // The cells right of "To:" and "Address:" are never read.
   function readPriceSheets(sheets, fileName) {
     const lines = [];
+    const refused = [];
     const noCost = [];
     let date = null;
+    let dateFormula = false;
     let ref = null;
     let plainRef = null;
     let found = false;
     (sheets || []).forEach((sheet) => {
-      const rows = (sheet.rows || []).map((r) => Array.from(r || [], (c) => (c == null ? '' : String(c))));
-      const nums = (sheet.rows || []).map((r, i) => (r && r.n) || i + 1);
-      const at = rows.findIndex((r) => r.some(isCostHead));
+      const raw = sheet.rows || [];
+      const rows = raw.map((r) => Array.from(r || [], (c) => (c == null ? '' : String(c))));
+      const nums = raw.map((r, i) => (r && r.n) || i + 1);
+      const at = rows.findIndex(isHeader);
       if (at < 0) {
         if (rows.some((r) => r.some((c) => plain(c)))) noCost.push(String(sheet.name || ''));
         return;
@@ -121,52 +170,70 @@
       for (let i = 0; i < at; i++) {
         rows[i].forEach((c, j) => {
           const h = head(c);
-          if (!date && DATE_RE.test(h)) date = readDate(rightOf(rows[i], j));
-          else if (!ref && QUOTE_REF_RE.test(h)) ref = rightOf(rows[i], j).slice(0, REF_MAX) || null;
-          else if (!plainRef && REF_RE.test(h)) plainRef = rightOf(rows[i], j).slice(0, REF_MAX) || null;
+          if (!date && !dateFormula && DATE_RE.test(h)) {
+            const x = rightOf(rows[i], j, raw[i].f);
+            if (x.at >= 0 && raw[i].f && raw[i].f[x.at]) dateFormula = true;
+            else date = readDate(x.text);
+          } else if (!ref && QUOTE_REF_RE.test(h)) ref = rightOf(rows[i], j).text.slice(0, REF_MAX) || null;
+          else if (!plainRef && REF_RE.test(h)) plainRef = rightOf(rows[i], j).text.slice(0, REF_MAX) || null;
         });
       }
-      const cells = rows[at];
-      const costCol = cells.findIndex(isCostHead);
-      const currency = currencyOf(cells[costCol]);
-      const partCol = find(cells, PART_HEADS);
-      const makerCol = find(cells, MAKER_HEADS);
-      let descCol = find(cells, DESC_HEADS);
-      if (descCol < 0) descCol = find(cells, ITEM_HEADS);
-      const numCol = find(cells, NUMBER_HEADS);
-      // With no part number column, the line begins with its part number: the first filled cell after the line
-      // number, up to the description. The quote export keeps it there, under an empty header left of Description.
-      const from = numCol >= 0 ? numCol + 1 : (descCol >= 0 ? descCol : 0);
-      const to = descCol >= from ? descCol : costCol - 1;
-      for (let i = at + 1; i < rows.length; i++) {
+      let tab = null;
+      for (let i = at; i < rows.length; i++) {
         const row = rows[i];
-        const cost = readCost(row[costCol]);
+        if (isHeader(row)) { tab = tableOf(row); continue; }
+        const cost = readCost(row[tab.costCol]);
         if (cost === null) continue;
         const first = row.map(plain).find((c) => c && !/^\d+(\.\d+)?$/.test(western(c)));
         if (first && SUM_RE.test(squash(first))) continue;
         let partAt = -1;
-        if (partCol >= 0) partAt = plain(row[partCol]) ? partCol : -1;
-        else for (let j = from; j <= to && j < costCol; j++) if (plain(row[j])) { partAt = j; break; }
+        let from = 'text';
+        if (tab.partCol >= 0 && plain(row[tab.partCol])) { partAt = tab.partCol; from = 'part'; }
+        else if (tab.partCol >= 0) partAt = tab.descCol >= 0 && plain(row[tab.descCol]) ? tab.descCol : -1;
+        else for (let j = tab.from; j <= tab.to && j < tab.costCol; j++) if (plain(row[j])) { partAt = j; break; }
         if (partAt < 0) continue;
-        const before = row.slice(0, costCol).map(plain);
-        const makerText = makerCol >= 0 ? plain(row[makerCol]) : before.slice(partAt + 1).filter(Boolean).join(' | ');
+        // The cell's own currency, from its text or its number format, must agree with its column's.
+        const own = textCurrency(row[tab.costCol]) || formatCurrency(raw[i].fmt && raw[i].fmt[tab.costCol]);
+        if (own && tab.currency && own !== tab.currency) { refused.push({ sheet: String(sheet.name || ''), row: nums[i], why: 'currency' }); continue; }
+        const before = row.slice(0, tab.costCol).map(plain);
+        const makerText = tab.makerCol >= 0 ? plain(row[tab.makerCol]) : before.slice(partAt + 1).filter(Boolean).join(' | ');
         lines.push({
-          sheet: String(sheet.name || ''), row: nums[i], part: plain(row[partAt]), makerText,
-          text: before.filter(Boolean).join(' | ').slice(0, TEXT_MAX), cost, currency
+          sheet: String(sheet.name || ''), row: nums[i], part: plain(row[partAt]), from, makerText,
+          text: before.filter(Boolean).join(' | ').slice(0, TEXT_MAX), cost, currency: tab.currency || own || null
         });
       }
     });
-    return { lines, date, ref: ref || plainRef, problem: found ? null : 'no_cost_column', noCost };
+    return { lines, refused, date, dateFormula, ref: ref || plainRef, problem: found ? null : 'no_cost_column', noCost };
   }
 
   // ---- matching
 
   const keyOf = (p) => (p.maker + '|' + p.model).toLowerCase().replace(/\s+/g, ' ');
 
-  // Matches each line to a product of the list: a product matches when the line's part equals its model, or starts
-  // with it and the model is 4 characters or more, spaces, hyphens, dots and slashes left out; the longest model
-  // wins. When several products share that model, the maker on the line decides. Each line comes back with match
-  // 'one' and its product's key, 'many' with the keys to pick from, or 'none'.
+  // How many characters of raw text make up the first n characters of its normPart, or -1 when it is shorter.
+  function rawLength(raw, n) {
+    let got = 0;
+    for (let i = 0; i < raw.length; i++) {
+      if (normPart(raw[i])) got++;
+      if (got === n) return i + 1;
+    }
+    return -1;
+  }
+  // A model found at the start of a line's text must end there: at the end of the text, a space, or punctuation
+  // other than - _ / and dot, so a suffix letter (350C) or a suffix after a dash (350-W) is another product.
+  function endsThere(raw, n) {
+    const k = rawLength(raw, n);
+    if (k < 0) return false;
+    const next = raw.charAt(k);
+    return !next || /\s/.test(next) || !/[\p{L}\p{N}\-_/.\u2010-\u2015\u2212]/u.test(next);
+  }
+
+  // Matches each line to a product of the list. A part from a part number column matches only a model that is the
+  // same once spaces, hyphens, dots, slashes and underscores are left out. A part taken from a line's text also
+  // matches a model of 4 characters or more at its start that ends there (see endsThere), the longest first; such a
+  // match is not exact, and the page flags it. When several products share the model, the maker on the line
+  // decides. Each line comes back with match 'one', its product's key and exact, 'many' with the keys to pick from,
+  // or 'none'.
   function matchLines(lines, products) {
     const byModel = new Map();
     (products || []).forEach((p) => {
@@ -177,11 +244,14 @@
     });
     return (lines || []).map((l) => {
       const out = Object.assign({}, l, { match: 'none', candidates: [] });
-      const part = normPart(l.part);
-      let found = null;
-      for (let len = part.length; len > 0 && !found; len--) {
-        if (len < part.length && len < 4) break;
-        found = byModel.get(part.slice(0, len)) || null;
+      const raw = String(l.part == null ? '' : l.part);
+      const part = normPart(raw);
+      let found = byModel.get(part) || null;
+      const exact = !!found;
+      if (!found && l.from !== 'part') {
+        for (let len = part.length - 1; len >= 4 && !found; len--) {
+          if (byModel.has(part.slice(0, len)) && endsThere(raw, len)) found = byModel.get(part.slice(0, len));
+        }
       }
       if (!found) return out;
       let pick = found;
@@ -189,10 +259,10 @@
         const text = normPart(l.makerText);
         pick = found.filter((p) => normPart(p.maker) && text.includes(normPart(p.maker)));
       }
-      if (pick.length === 1) return Object.assign(out, { match: 'one', key: keyOf(pick[0]) });
-      return Object.assign(out, { match: 'many', candidates: (pick.length > 1 ? pick : found).map(keyOf) });
+      if (pick.length === 1) return Object.assign(out, { match: 'one', key: keyOf(pick[0]), exact });
+      return Object.assign(out, { match: 'many', candidates: (pick.length > 1 ? pick : found).map(keyOf), exact });
     });
   }
 
-  window.TakeoffPrices = { readPriceSheets, matchLines, normPart, readCost, readDate };
+  window.TakeoffPrices = { readPriceSheets, matchLines, normPart, readCost, readDate, textCurrency, formatCurrency };
 })();

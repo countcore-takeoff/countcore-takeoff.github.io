@@ -1724,7 +1724,11 @@ button.sl-go:hover { background: var(--row-hover); }
 .uc-flags { color: var(--amber); font-weight: 500; }
 .uc-picks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .uc-asks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 18px; margin-top: 12px; }
-.uc-none, .uc-nocost { margin-top: 14px; }
+.uc-none, .uc-nocost, .uc-hidden, .uc-refused { margin-top: 14px; }
+.uc-hidden ul, .uc-refused ul { margin: 6px 0 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 4px; }
+.uc-hidden { color: var(--ink-2); }
+.uc-review .uc-part { max-width: 260px; }
+.uc-review .uc-part .sub { display: block; color: var(--ink-3); font-size: 13.5px; margin-top: 2px; }
 .uc-none summary, .uc-batch summary { cursor: pointer; font-weight: 600; }
 .uc-none ul, .uc-nocost ul { margin: 6px 0 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 4px; }
 .uc-none .sub, .uc-by .sub { display: block; color: var(--ink-3); font-size: 13.5px; margin-top: 2px; }
