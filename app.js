@@ -7725,7 +7725,7 @@
     const rels = await text('xl/_rels/workbook.xml.rels');
     if (rels) for (const r of xml(rels).getElementsByTagName('Relationship')) targets[r.getAttribute('Id')] = r.getAttribute('Target');
     // Each cell style's number format, by the style's place in cellXfs: { code } or { local }. Excel's own currency
-    // formats, 5 to 8 and 41 to 44, show the currency of the computer that opens the file, whatever text the file
+    // formats, 5 to 8, 42 and 44, show the currency of the computer that opens the file, whatever text the file
     // keeps for them, so they are only marked local.
     const formats = [];
     const st = await text('xl/styles.xml');
@@ -7766,8 +7766,9 @@
     }
     return out;
   }
-  // Excel's own currency formats, by number format id.
-  const LOCAL_CURRENCY_FORMATS = [5, 6, 7, 8, 41, 42, 43, 44];
+  // Excel's own currency formats, by number format id. 41 and 43 (Comma Style) are accounting formats with no
+  // currency sign, so they are read as plain numbers.
+  const LOCAL_CURRENCY_FORMATS = [5, 6, 7, 8, 42, 44];
   // The rows of one sheet: every cell as text, and each row with its own number in the sheet as n, the number
   // formats of its formatted cells as fmt, its cells in one of Excel's own currency formats as localCur and its
   // formula cells as f, each by column.
