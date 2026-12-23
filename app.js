@@ -2050,9 +2050,16 @@
     show();
   }
 
+  // A project needed by a day already past while its team still waits on it: no version is out for them to use.
+  const overdue = (j) => !!j.due && !['ready', 'confirmed', 'closed'].includes(j.status) && String(j.due).slice(0, 10) < today();
+  const dueCell = (j, year) => (overdue(j) ? [fmtDue(j.due, year), el('span', { class: 'sub late-line', text: t('pj_overdue') })] : fmtDue(j.due, year));
+
   function jobTable(jobs) {
     const order = { questions: 0, ready: 1, checking: 2, counting: 3, received: 4, confirmed: 5, closed: 5 };
-    jobs = jobs.slice().sort((a, b) => (order[a.status] - order[b.status]) || (b.sentOn > a.sentOn ? 1 : -1));
+    // Open projects of one status come by the date they are needed, soonest first, and those with no date after
+    // them; confirmed and closed ones newest first.
+    const dueKey = (j) => (order[j.status] < 5 && j.due ? String(j.due).slice(0, 10) : '9999-12-31');
+    jobs = jobs.slice().sort((a, b) => (order[a.status] - order[b.status]) || dueKey(a).localeCompare(dueKey(b)) || (b.sentOn > a.sentOn ? 1 : -1));
     const head = ['col_project_no', 'col_project', 'col_sent_by', 'col_date', 'col_due', 'col_status', 'col_time'];
     return el('table', { class: 'register' },
       el('thead', null, el('tr', null, head.map((h) => el('th', { scope: 'col', text: t(h) })))),
@@ -2063,7 +2070,7 @@
           j.client ? el('span', { class: 'sub', dir: 'auto', text: j.client }) : null),
         el('td', { 'data-label': t('col_sent_by') }, j.sentBy === user.email ? t('you') : ltr(shortName(j.sentBy))),
         el('td', { 'data-label': t('col_date'), text: j.dateGiven ? fmtDay(j.dateGiven) : fmtShort(j.sentOn) }),
-        el('td', { 'data-label': t('col_due'), text: fmtDue(j.due, false) }),
+        el('td', { 'data-label': t('col_due') }, dueCell(j, false)),
         el('td', { 'data-label': t('col_status') }, statusTag(j),
           draftNow(j) && !isFinished(j) && !draftOut(j) ? el('span', { class: 'sub draft-line', text: t('pj_draft', { n: j.versions.length }) }) : null,
           j.answersDue ? el('span', { class: 'sub wait-line', text: t(onProject(j) ? 'pj_waiting' : 'pj_waiting_team', { date: fmtShort(j.answersDue.since) }) }) : null),
@@ -3162,7 +3169,7 @@
       el('div', { class: 'tb-grid tb-top' },
         tbCell(t('tb_client'), j.client ? el('bdi', { text: j.client }) : null),
         tbCell(t('tb_status'), statusTag(j)),
-        tbCell(t('tb_due'), fmtDue(j.due)),
+        tbCell(t('tb_due'), j.due ? dueCell(j) : null),
         hasEta(j) ? etaCell(j) : tookCell(j)));
   }
   // The time taken, for a project with no estimate shown. A project that waits on the takeoff PC (sent, or counting

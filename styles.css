@@ -935,6 +935,8 @@ html[dir=rtl] .row-unchecked td:first-child { box-shadow: inset -3px 0 0 var(--a
 .vw-unchecked { max-width: 80ch; font-weight: 600; }
 .files-unchecked { margin: 0 0 10px; }
 .register .sub.draft-line { color: var(--amber); }
+.register .sub.late-line, .tb-value .sub.late-line { color: var(--amber); font-weight: 600; }
+.tb-value .sub.late-line { display: inline; margin-inline-start: 0.5em; }
 .draft-hint { color: var(--amber); font-size: 14px; max-width: 80ch; margin: 0 0 14px; }
 /* The draft count before V1: a first machine count no one has checked, dashed like a draft and never shown as a
    version. Once a version replaces it, its mark turns grey. */
