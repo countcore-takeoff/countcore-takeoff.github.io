@@ -194,6 +194,7 @@
     }
     function skipOf(j) {
       const v = j.versions.length;
+      delete j.releaseWait;
       j.versions[v - 1].checkSkipped = true;
       act(j, { kind: 'checkskipped', v, by: user.email });
       release(j, '');
@@ -241,6 +242,13 @@
     const pub = (j) => {
       const o = clone(j);
       delete o._acc;
+      // As the backend's releaseWaitView_: a reviewer sees the release that waits for the fixes to the marks.
+      delete o.releaseWait;
+      const w = waitOf(j);
+      if (w && user.reviewer) {
+        const ver = j.versions[j.versions.length - 1];
+        o.releaseWait = { v: w.v, by: w.by, at: w.at, n: openFixes(ver), held: ver.markHeld || null, skipped: w.skipped || 0 };
+      }
       for (const v of o.versions) {
         delete v.preview; delete v.pages; delete v.markEdits; delete v.markHeld;
         delete v.lineEdits; delete v.lineUploads; delete v.lineLog; delete v.linesHeld;
@@ -515,14 +523,26 @@
     }
 
     // Fixes to the marks can be made on the latest version of an open project while its drawings are on the site.
+    // While it waits for the manual check only a reviewer fixes it, as on the backend.
     function fixesOf(j, ver) {
       const pages = !ver.filesGoneOn && (ver.pages || []).length > 0;
       const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
+      const latest = ver.v === j.versions.length;
       // While the next version is being made the fixes close, as the backend does.
-      const next = ver.v === j.versions.length && ['received', 'counting', 'questions'].includes(j.status);
-      return { has: pages, canEdit: pages && ver.v === j.versions.length && !finished(j) && j.status !== 'checking' && !next,
-        due: open.length > 0, held: ver.markHeld || null, pending: open.length, log: ver.fixes || [], closed: next ? 'next' : '' };
+      const next = latest && ['received', 'counting', 'questions'].includes(j.status);
+      const check = latest && j.status === 'checking';
+      const closed = next ? 'next' : check && !user.reviewer ? 'check' : '';
+      return { has: pages, canEdit: pages && latest && !finished(j) && !closed,
+        due: open.length > 0, held: ver.markHeld || null, pending: open.length, log: ver.fixes || [], closed: latest && !finished(j) ? closed : '', check };
     }
+    // The fixes still waiting on a version, a change of type counted once.
+    function openFixes(ver) {
+      const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
+      const ids = new Set(open.map((e) => e.id));
+      return open.filter((e) => !(e.kind === 'add' && e.pair && ids.has(e.pair))).length;
+    }
+    // The release that waits for the fixes of the version in the manual check, or null.
+    const waitOf = (j) => (j.releaseWait && j.status === 'checking' && j.releaseWait.v === j.versions.length ? j.releaseWait : null);
     function marksOf(j, ver) {
       const s = fixesOf(j, ver);
       return {
@@ -530,7 +550,7 @@
         codes: { W01: { label: 'W', colour: '#c92f26' }, AP01: { label: 'AP', colour: '#00808c' } },
         pages: (ver.pages || []).map((p) => ({ page: p.name, label: p.label, sheet: String(p.label).split(' ')[0], w: p.w || 1600, h: p.h || 1131,
           marks: demoSpots(p.label, j.id + p.name).map((x, i) => ({ label: 'W-' + (i + 1), code: 'W01', n: i + 1, x: x.x, y: x.y })) })),
-        edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, log: s.log, closed: s.closed
+        edits: clone(ver.markEdits || []), due: s.due, held: s.held, canEdit: s.canEdit, log: s.log, closed: s.closed, check: s.check
       };
     }
 
@@ -1049,12 +1069,45 @@
         return this.getJob(id);
       },
 
-      async releaseVersion(id, seen) {
+      // As the backend: while fixes to the marks wait, the release waits for the takeoff PC, which the demo does not
+      // have; dropFixes takes them back and releases at once.
+      async releaseVersion(id, seen, dropFixes) {
         if (!user.reviewer) throw fail('e_reviewer');
         const j = find(id);
         if (j.status !== 'checking') throw fail('e_state');
         if (seen != null && seen !== j.versions.length) throw fail('e_newer_version');
+        const ver = j.versions[j.versions.length - 1];
+        const open = (ver.markEdits || []).filter((e) => !e.done && !e.failed && !e.undone);
+        if (open.length && dropFixes === true) {
+          if (open.some((e) => e.taken)) throw fail('e_fix_taken');
+          const n = openFixes(ver);
+          ver.markEdits = ver.markEdits.map((e) => (open.includes(e) ? Object.assign({}, e, { undone: now(), undoneBy: user.email }) : e));
+          // With no fix waiting the hold is over, as the backend shows it only while fixes are due.
+          delete ver.markHeld;
+          act(j, { kind: 'fixesdropped', v: ver.v, by: user.email, n });
+        } else if (open.length) {
+          const was = waitOf(j);
+          j.releaseWait = { v: ver.v, by: user.email, at: now(), skipped: was ? was.skipped || 0 : 0 };
+          act(j, { kind: 'releasewait', v: ver.v, by: user.email, n: openFixes(ver) });
+          logIt('release waits for fixes', j.id, 'V' + ver.v);
+          commit();
+          return this.getJob(id);
+        }
+        delete j.releaseWait;
         release(j, user.email);
+        commit();
+        return this.getJob(id);
+      },
+
+      async cancelRelease(id, seen) {
+        if (!user.reviewer) throw fail('e_reviewer');
+        const j = find(id);
+        if (seen != null && seen !== j.versions.length) throw fail('e_newer_version');
+        const w = waitOf(j);
+        if (!w) throw fail('e_state');
+        delete j.releaseWait;
+        act(j, { kind: 'releasecancel', v: w.v, by: user.email });
+        logIt('waiting release cancelled', j.id, 'V' + w.v);
         commit();
         return this.getJob(id);
       },
@@ -1103,6 +1156,8 @@
         const list = concernsOf(j, v, concerns, text);
         if (!text && !list.length) throw fail('e_bad_request');
         const backId = 'b' + (j.activity.filter((a) => a.kind === 'sentback').length + 1) + '-' + Math.random().toString(16).slice(2, 8);
+        // The fixes to its marks and a release that waited for them go with the version.
+        delete j.releaseWait;
         j.versions.pop();
         j.status = 'counting';
         const entry = { kind: 'sentback', id: backId, v, note: text, by: user.email };
@@ -1164,7 +1219,7 @@
         const j = find(id);
         const ver = version(j, Number(v));
         const s0 = fixesOf(j, ver);
-        if (!s0.canEdit) throw fail(s0.closed ? 'e_fix_next' : 'e_state');
+        if (!s0.canEdit) throw fail(s0.closed === 'next' ? 'e_fix_next' : s0.closed === 'check' ? 'e_fix_check' : 'e_state');
         const list = Array.isArray(edits) ? edits : [];
         if (!list.length || list.length > 50) throw fail('e_bad_request');
         const data = marksOf(j, ver);
@@ -1175,30 +1230,40 @@
         for (const g of list) {
           if (!g || typeof g !== 'object') throw fail('e_bad_request');
           if (g.kind === 'undo') {
-            // A fix taken back stays as a record, as on the backend.
+            // A fix taken back stays as a record, as on the backend; so does the other half of a change of type.
             const k = store.findIndex((e) => e.id === g.edit && open(e));
             if (k < 0) throw fail('e_bad_request');
-            if (store[k].taken) throw fail('e_fix_taken');
-            store[k] = Object.assign({}, store[k], { undone: now(), undoneBy: user.email });
+            const pk = store[k].pair ? store.findIndex((e) => e.id === store[k].pair && open(e)) : -1;
+            if (store[k].taken || (pk >= 0 && store[pk].taken)) throw fail('e_fix_taken');
+            [k].concat(pk >= 0 ? [pk] : []).forEach((i) => { store[i] = Object.assign({}, store[i], { undone: now(), undoneBy: user.email }); });
             undone++;
             continue;
           }
           const p = data.pages.find((x) => x.page === g.page);
           if (!p) throw fail('e_bad_request');
-          const base = { id: 'f' + Math.random().toString(36).slice(2, 12), v: ver.v, page: p.page, label: p.label, file: p.label, sheet: p.sheet, by: user.email, at: now() };
-          if (g.kind === 'reject') {
+          const base = () => ({ id: 'f' + Math.random().toString(36).slice(2, 12), v: ver.v, page: p.page, label: p.label, file: p.label, sheet: p.sheet, by: user.email, at: now() });
+          if (g.kind === 'reject' || g.kind === 'type') {
             const m = p.marks.find((x) => x.label === g.mark && (!Number.isInteger(g.n) || (x.n === g.n && x.code === g.code)));
             const same = (e) => (Number.isInteger(e.n) && Number.isInteger(m.n) ? e.n === m.n : e.mark === m.label) && e.code === m.code;
             if (!m || store.concat(made).some((e) => e.kind === 'reject' && e.page === p.page && same(e) && !e.failed && !e.undone)) throw fail('e_bad_request');
-            made.push(Object.assign(base, { kind: 'reject', mark: m.label, code: m.code, n: m.n, x: m.x, y: m.y }));
+            const rej = Object.assign(base(), { kind: 'reject', mark: m.label, code: m.code, n: m.n, x: m.x, y: m.y });
+            if (g.kind === 'type') {
+              // A change of type: a reject of the mark and an add of the new type at its spot, kept together.
+              if (!g.to || g.to === m.code || !Object.prototype.hasOwnProperty.call(data.codes, g.to)) throw fail('e_bad_request');
+              const add = Object.assign(base(), { kind: 'add', code: g.to, x: m.x, y: m.y, from: m.code, mark: m.label, pair: rej.id });
+              Object.assign(rej, { to: g.to, pair: add.id });
+              made.push(rej, add);
+            } else made.push(rej);
           } else if (g.kind === 'add') {
             if (!Object.prototype.hasOwnProperty.call(data.codes, g.code) || typeof g.x !== 'number' || typeof g.y !== 'number'
               || !(g.x >= 0 && g.x <= p.w && g.y >= 0 && g.y <= p.h)) throw fail('e_bad_request');
-            made.push(Object.assign(base, { kind: 'add', code: g.code, x: Math.round(g.x * 100) / 100, y: Math.round(g.y * 100) / 100 }));
+            made.push(Object.assign(base(), { kind: 'add', code: g.code, x: Math.round(g.x * 100) / 100, y: Math.round(g.y * 100) / 100 }));
           } else throw fail('e_bad_request');
         }
         ver.markEdits = store.concat(made);
-        act(j, { kind: 'fixes', v: ver.v, by: user.email, n: made.filter((e) => e.kind === 'add').length, m: made.filter((e) => e.kind === 'reject').length, c: undone || undefined });
+        const types = made.filter((e) => e.kind === 'reject' && e.pair).length;
+        act(j, { kind: 'fixes', v: ver.v, by: user.email, n: made.filter((e) => e.kind === 'add' && !e.pair).length, m: made.filter((e) => e.kind === 'reject' && !e.pair).length,
+          t: types || undefined, c: undone || undefined });
         logIt('mark fixes', j.id, 'V' + ver.v + ': ' + made.length + ' fixes');
         commit();
         return wait(marksOf(j, ver));
@@ -2053,7 +2118,8 @@
         return call('submitIssue', { id, issueId: issue.issueId });
       },
       confirmReceipt: (id, dateGiven) => call('confirmReceipt', { id, dateGiven }),
-      releaseVersion: (id, v) => call('releaseVersion', { id, v }),
+      releaseVersion: (id, v, dropFixes) => call('releaseVersion', dropFixes ? { id, v, dropFixes: true } : { id, v }),
+      cancelRelease: (id, v) => call('cancelRelease', { id, v }),
       sendBack: (id, note, concerns, v) => call('sendBack', { id, note, concerns: concerns || [], v }),
       setKeepForTesting: (id, keep) => call('setKeepForTesting', { id, keep }),
       setReviewCheck: (id, on) => call('setReviewCheck', { id, on: !!on }),
@@ -2208,7 +2274,7 @@
   const OF_PROJECT = ['getJob', 'getJobPage', 'getQueries', 'getSymbols'];
   // Writes to one project, named by their first argument. They drop what was kept of that project and the lists
   // that show it.
-  const PROJECT_WRITES = ['setTeam', 'editDetails', 'addFiles', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'sendBack', 'setKeepForTesting',
+  const PROJECT_WRITES = ['setTeam', 'editDetails', 'addFiles', 'answerQuestions', 'reportIssue', 'confirmReceipt', 'releaseVersion', 'cancelRelease', 'sendBack', 'setKeepForTesting',
     'setReviewCheck', 'skipCheck', 'closeProject', 'markSymbols', 'answerQueries', 'setKeepHours', 'revokeShare', 'fixMarks', 'markLines', 'checkBoq'];
   const PRODUCT_WRITES = ['saveProduct', 'deleteProducts', 'importProducts'];
   // Calls that change nothing kept here. A version opened for the first time is marked received on the project:

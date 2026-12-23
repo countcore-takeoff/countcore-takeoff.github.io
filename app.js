@@ -3888,6 +3888,8 @@
   // missed. A fix is saved at once and waits for the takeoff PC, which applies the fixes and sends the version again
   // with the BOQ, the marked sheets and their pages updated, and the list of what changed. Fixes it cannot apply go
   // into the next version. m: { id, v, fixes (from viewVersion), onApplied }.
+  // While the version waits for the manual check only a reviewer fixes it, and may also change a mark's type; the
+  // strip then shows the counts with the fixes and can show one type at a time (docs/fixes-during-check.md).
   let marksShown = false;
   const MARK_REACH = 16;   // pixels on screen within which a click selects a mark
 
@@ -3897,6 +3899,7 @@
     let loading = null;
     let chosen = '';       // the key of the mark selected on the page shown (keyOf)
     let adding = '';       // the code being placed
+    let only = '';         // the one type shown, or '' for all
     let poll = 0;
     let busy = false;
     const msg = el('div', { class: 'mk-msg' });
@@ -3906,16 +3909,24 @@
     const leave = el('button', { type: 'button', class: 'link', text: t('mk_leave'), onclick: () => select('') });
     const codes = el('select', { id: 'mk-code' });
     const place = el('button', { type: 'button', class: 'btn btn-quiet btn-small', 'aria-pressed': 'false', onclick: () => setAdding(adding ? '' : codes.value) });
+    const typeTo = el('select', { id: 'mk-type' });
+    const retype = el('button', { type: 'button', class: 'btn btn-quiet btn-small', text: t('mk_type_btn'),
+      onclick: () => chosen && typeTo.value && send([Object.assign(rejectOf(chosen), { kind: 'type', to: typeTo.value })]) });
+    const showOnly = el('select', { id: 'mk-show' });
     const hint = el('p', { class: 'hint mk-hint' });
+    const tally = el('div', { class: 'mk-tally' });
     const list = el('div', { class: 'mk-list' });
+    const showRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-show', text: t('mk_show') }), showOnly);
     const pickRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-pick', text: t('mk_pick') }), pick, reject, leave);
+    const typeRow = el('div', { class: 'mk-row mk-type-row' }, el('label', { for: 'mk-type', text: t('mk_type_label') }), typeTo, retype);
     const addRow = el('div', { class: 'mk-row' }, el('label', { for: 'mk-code', text: t('mk_add_label') }), codes, place);
     const strip = el('div', { class: 'mk-strip', id: 'mk-strip', role: 'group', 'aria-labelledby': 'mk-h', hidden: true },
-      el('p', { class: 'mk-h', id: 'mk-h', text: t('mk_title') }), hint, state, pickRow, addRow, msg, list);
+      el('p', { class: 'mk-h', id: 'mk-h', text: t('mk_title') }), hint, state, showRow, pickRow, typeRow, addRow, msg, tally, list);
     const button = el('button', { type: 'button', class: 'btn btn-quiet btn-small mk-add', 'aria-expanded': 'false', 'aria-controls': 'mk-strip',
       onclick: () => show(!marksShown) }, viewIcon('mark'), el('span', { text: t('mk_button') }));
     pick.addEventListener('change', () => select(pick.value));
     codes.addEventListener('change', () => { if (adding) setAdding(codes.value); });
+    showOnly.addEventListener('change', () => { only = showOnly.value; paint(); ctl.redraw(); });
 
     const pageName_ = () => (ctl.where().p || {}).name;
     const pageOf = (name) => (data ? data.pages.find((x) => x.page === name) : null);
@@ -3939,6 +3950,10 @@
     const off = (page, x) => data.edits.some((e) => e.kind === 'reject' && open(e) && e.page === page
       && (Number.isInteger(e.n) && Number.isInteger(x.n) ? e.n === x.n && e.code === x.code : e.mark === x.label));
     const canEdit = () => !!(data && data.canEdit);
+    const inCheck = () => !!(data && data.check);
+    const shown = (code) => !only || code === only;
+    // The other half of a change of type, while both wait.
+    const partner = (e) => (e.pair ? data.edits.find((x) => x.id === e.pair && open(x)) || null : null);
 
     async function load() {
       if (data || loading) return loading;
@@ -3984,14 +3999,17 @@
       if (!data) return;
       const p = ctl.where().p || {};
       const dp = pageOf(p.name);
-      const marks = dp ? dp.marks.filter((x) => !off(dp.page, x)) : [];
+      const marks = dp ? dp.marks.filter((x) => !off(dp.page, x) && shown(x.code)) : [];
       if (chosen && !marks.some((x) => keyOf(x) === chosen)) chosen = '';
-      const pending = data.edits.filter(open).length;
+      // A change of type waits as one fix.
+      const pending = data.edits.filter((e) => open(e) && !(e.kind === 'add' && partner(e))).length;
+      const held = inCheck() ? 'mk_held_check_' : 'mk_held_';
       state.replaceChildren(...[
-        data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t('mk_held_failed', { error: data.held.error || '-' }) : t('mk_held_norecipe') }) : null,
+        data.held ? el('p', { class: 'mk-held', role: 'status', text: data.held.why === 'failed' ? t(held + 'failed', { error: data.held.error || '-' }) : t(held + 'norecipe') }) : null,
         !data.held && data.due && pending ? el('p', { class: 'mk-due', role: 'status', text: t('mk_due', { n: pending }) }) : null,
         !data.held && data.due && pending ? pcOffLine('p', 'mk-pc-off warn-line', ['mk_pc_off', 'pc_off_ask']) : null].filter(Boolean));
-      hint.textContent = !canEdit() ? t(data.closed === 'next' ? 'mk_closed_next' : data.closed === 'run' ? 'mk_closed_run' : 'mk_read_only') : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t('mk_hint') : t('mk_none_page');
+      const closedKey = { next: 'mk_closed_next', run: 'mk_closed_run', check: 'mk_closed_check' }[data.closed] || 'mk_read_only';
+      hint.textContent = !canEdit() ? t(closedKey) : adding ? t('mk_hint_add', { item: itemName(adding) }) : dp ? t(inCheck() ? 'mk_hint_check' : 'mk_hint') : t('mk_none_page');
       pickRow.hidden = !canEdit() || !dp || !marks.length;
       pick.replaceChildren(el('option', { value: '', text: t('mk_pick_none') }), ...marks.map((x) => el('option', { value: keyOf(x), text: x.label + ', ' + itemName(x.code) })));
       pick.value = chosen;
@@ -3999,6 +4017,23 @@
       leave.hidden = !chosen;
       addRow.hidden = !canEdit() || !dp;
       const codeList = Object.keys(data.codes).sort();
+      // A change of type, during the check: the other types the version lists.
+      const mk = chosen ? markOf(chosen) : null;
+      typeRow.hidden = !canEdit() || !inCheck() || !mk;
+      if (mk) {
+        const others = codeList.filter((c) => c !== mk.code);
+        const keep = others.includes(typeTo.value) ? typeTo.value : '';
+        typeTo.replaceChildren(...others.map((c) => el('option', { value: c, text: itemName(c) })));
+        if (keep) typeTo.value = keep;
+        retype.disabled = busy || !others.length;
+      }
+      // One type at a time, on the check view and wherever the version waits for the check.
+      const used = codeList.filter((c) => data.pages.some((x) => (x.marks || []).some((y) => y.code === c)) || data.edits.some((e) => e.kind === 'add' && open(e) && e.code === c));
+      if (only && !used.includes(only)) only = '';
+      showRow.hidden = !inCheck() || used.length < 2;
+      showOnly.replaceChildren(el('option', { value: '', text: t('mk_show_all') }), ...used.map((c) => el('option', { value: c, text: itemName(c) })));
+      showOnly.value = only;
+      tally.replaceChildren(...(inCheck() ? tallyTable(used) : []));
       if (codes.options.length !== codeList.length) codes.replaceChildren(...codeList.map((c) => el('option', { value: c, text: itemName(c) })));
       if (adding) codes.value = adding;
       place.textContent = t(adding ? 'mk_add_stop' : 'mk_add_start');
@@ -4006,10 +4041,30 @@
       place.disabled = busy || !codeList.length;
       list.replaceChildren(...editsList(), ...logList());
     }
+    // Per type, before the takeoff PC rebuilds: counted is what the pages show now, then the fixes still waiting.
+    function tallyTable(used) {
+      const rows = used.filter(shown).map((c) => {
+        const counted = data.pages.reduce((n, x) => n + (x.marks || []).filter((y) => y.code === c).length, 0);
+        const offN = data.edits.filter((e) => e.kind === 'reject' && open(e) && e.code === c).length;
+        const added = data.edits.filter((e) => e.kind === 'add' && open(e) && e.code === c).length;
+        return { c, counted, offN, added, total: counted - offN + added };
+      });
+      if (!rows.length) return [];
+      const n = (v) => el('td', { class: 'n', text: num(v) });
+      return [el('p', { class: 'mk-sub', id: 'mk-tally-h', text: t('mk_tally') }), el('p', { class: 'hint mk-tally-hint', text: t('mk_tally_hint') }),
+        el('div', { class: 'chg-wrap mk-tally-wrap' }, el('table', { class: 'boq mk-tally-table', 'aria-labelledby': 'mk-tally-h' },
+          el('thead', null, el('tr', null, el('th', { scope: 'col', text: t('mk_col_type') }),
+            ...['mk_col_counted', 'mk_col_off', 'mk_col_added', 'mk_col_total'].map((k) => el('th', { scope: 'col', class: 'n', text: t(k) })))),
+          el('tbody', null, rows.map((r) => el('tr', { class: r.offN || r.added ? 'chg-moved' : null },
+            el('th', { scope: 'row' }, el('bdi', { text: itemName(r.c) })), n(r.counted), n(r.offN), n(r.added), n(r.total))))))];
+    }
     function editsList() {
       if (!data.edits.length) return [];
-      return [el('p', { class: 'mk-sub', text: t('mk_list_title') }), el('ul', { class: 'mk-items' }, data.edits.map((e) => {
-        const what = e.kind === 'reject' ? t('mk_edit_reject', { mark: e.mark }) : t('mk_edit_add', { item: itemName(e.code) });
+      // A change of type is one row, under its reject, with one undo for both halves.
+      const rows = data.edits.filter((e) => !(e.kind === 'add' && e.pair && data.edits.some((x) => x.id === e.pair && x.kind === 'reject')));
+      return [el('p', { class: 'mk-sub', text: t('mk_list_title') }), el('ul', { class: 'mk-items' }, rows.map((e) => {
+        const what = e.kind === 'reject' && e.pair && e.to ? t('mk_edit_type', { mark: e.mark, from: itemName(e.code), to: itemName(e.to) })
+          : e.kind === 'reject' ? t('mk_edit_reject', { mark: e.mark }) : t('mk_edit_add', { item: itemName(e.code) });
         const st = e.undone ? t('mk_state_undone') : e.done ? t('mk_state_done') : e.failed ? t('mk_state_failed', { why: e.failed })
           : e.taken ? t('mk_state_taken') : t('mk_state_wait');
         return el('li', null,
@@ -4021,7 +4076,9 @@
       if (!data.log || !data.log.length) return [];
       return [el('p', { class: 'mk-sub', text: t('mk_log_title') }), el('ul', { class: 'mk-items' }, data.log.slice().reverse().map((g) => el('li', null,
         el('span', { text: t('mk_log_line', { when: fmtTime(g.at) }) }),
-        el('ul', { class: 'log-changes' }, (g.changes || []).map((c) => el('li', null, c.kind === 'reject'
+        el('ul', { class: 'log-changes' }, (g.changes || []).map((c) => el('li', null, c.kind === 'type'
+          ? tn('mk_change_type', { mark: el('bdi', { text: c.mark }), item: el('bdi', { text: itemName(c.to) }), sheet: ltr(c.sheet || c.label || '-'), by: ltr(shortName(c.by)) })
+          : c.kind === 'reject'
           ? tn('mk_change_reject', { mark: el('bdi', { text: c.mark }), sheet: ltr(c.sheet || c.label || '-'), by: ltr(shortName(c.by)) })
           : tn('mk_change_add', { item: el('bdi', { text: itemName(c.code) }), sheet: ltr(c.sheet || c.label || '-'), by: ltr(shortName(c.by)) })))))))];
     }
@@ -4052,7 +4109,8 @@
       chosen = '';
       paint();
       ctl.redraw();
-      say(e.kind === 'undo' ? t('mk_undone') : e.kind === 'reject' ? t('mk_saved_reject', { label: e.mark }) : t('mk_saved_add', { item: itemName(e.code) }));
+      say(e.kind === 'undo' ? t('mk_undone') : e.kind === 'type' ? t('mk_saved_type', { label: e.mark, item: itemName(e.to) })
+        : e.kind === 'reject' ? t('mk_saved_reject', { label: e.mark }) : t('mk_saved_add', { item: itemName(e.code) }));
       if (data.edits.length >= before) watch();
     }
     // While fixes wait, the change list is read again now and then; once the takeoff PC has sent the version again,
@@ -4090,7 +4148,7 @@
       const { sx, sy } = ctl.spans();
       let best = null;
       dp.marks.forEach((x) => {
-        if (off(dp.page, x)) return;
+        if (off(dp.page, x) || !shown(x.code)) return;
         const d = Math.hypot((x.x / dp.w - pt.x) * sx, (x.y / dp.h - pt.y) * sy);
         if (d <= MARK_REACH && (!best || d < best.d)) best = { d, key: keyOf(x) };
       });
@@ -4112,14 +4170,14 @@
         const dp = pageOf(p.name);
         if (!dp || !dp.w || !dp.h) return [];
         const colour = (c) => (data.codes[c] || {}).colour || '#c92f26';
-        const out = dp.marks.map((x) => {
+        const out = dp.marks.filter((x) => shown(x.code)).map((x) => {
           const gone = off(dp.page, x);
           return { mark: true, label: x.label, x: x.x / dp.w, y: x.y / dp.h, colour: colour(x.code),
             cls: 'mk' + (gone ? ' off' : '') + (keyOf(x) === chosen ? ' on' : ''), name: t(gone ? 'mk_name_off' : 'mk_name_mark', { label: x.label }) };
         });
-        data.edits.filter((e) => e.kind === 'add' && open(e) && e.page === dp.page).forEach((e) => {
+        data.edits.filter((e) => e.kind === 'add' && open(e) && e.page === dp.page && shown(e.code)).forEach((e) => {
           out.push({ mark: true, label: (data.codes[e.code] || {}).label || e.code, x: e.x / dp.w, y: e.y / dp.h, colour: colour(e.code),
-            cls: 'mk add', name: t('mk_name_add', { item: itemName(e.code) }) });
+            cls: 'mk add', name: t(e.pair && e.from ? 'mk_name_type' : 'mk_name_add', { item: itemName(e.code) }) });
         });
         return out;
       }
@@ -4702,12 +4760,43 @@
         return k ? t('rv_unsent', { n: k }) : '';
       };
       const releaseAsk = el('div', { class: 'ask-slot' });
-      const release = async () => {
-        const next = await api.releaseVersion(j.id, n);
+      // While fixes to the marks wait, Release only marks the version to go once the takeoff PC has applied them
+      // (docs/fixes-during-check.md); dropFixes takes back the fixes still waiting and releases at once.
+      const release = async (dropFixes) => {
+        const next = await api.releaseVersion(j.id, n, dropFixes === true);
         concernDrafts.delete(d.key);
         redraw(next);
-        say(t('rv_released'));
+        say(t(next && next.releaseWait ? 'rv_release_waits' : 'rv_released'));
       };
+      const wait = j.releaseWait && j.releaseWait.v === n ? j.releaseWait : null;
+      const waitParts = [];
+      if (wait) {
+        const pc = el('p', { class: 'rv-pc', hidden: true });
+        if (!wait.held && !wait.skipped) {
+          withService((w) => {
+            if (!w) return;
+            pc.textContent = t(w.off ? 'rv_pc_off' : 'rv_pc_on');
+            pc.className = 'rv-pc' + (w.off ? ' warn-line' : '');
+            pc.hidden = false;
+          });
+        }
+        const said = wait.held ? t('rv_wait_held_' + (wait.held.why === 'failed' ? 'failed' : 'norecipe'), { n, error: wait.held.error || '-' })
+          : wait.skipped ? t('rv_wait_skipped', { n, k: wait.skipped }) : t('rv_wait_fixes', { n, k: wait.n });
+        const act = (label, cls, run) => el('button', { class: cls, type: 'button', text: label, onclick: async (e) => {
+          const b = e.currentTarget;
+          msg.replaceChildren();
+          b.disabled = true;
+          try { await run(); } catch (err) { msg.replaceChildren(errorBox(err)); b.disabled = false; }
+        } });
+        waitParts.push(el('p', { class: wait.held || wait.skipped ? 'rv-wait mk-held' : 'rv-wait mk-due', role: 'status', text: said }), pc,
+          el('div', { class: 'send-row' },
+            wait.held || wait.skipped ? act(t(wait.held ? 'rv_drop_release' : 'rv_as_is', { n }), 'btn', () => release(true)) : null,
+            act(t('rv_cancel_wait'), 'btn btn-quiet', async () => {
+              const next = await api.cancelRelease(j.id, n);
+              redraw(next);
+              say(t('rv_wait_cancelled', { n }));
+            })));
+      }
       const releaseBtn = el('button', { class: 'btn', type: 'button', text: t('rv_release', { n }), onclick: async () => {
         msg.replaceChildren();
         const words = unsent();
@@ -4718,11 +4807,11 @@
       const skip = skipButton(j, n, redraw, 'btn btn-quiet', unsent, () => concernDrafts.delete(d.key));
       parts.push(el('p', null, tn('rv_wait', { n })),
         inCheck ? null : el('p', null, el('a', { href: '#/job/' + j.id + '/v/' + n + '/check', text: t('rv_view', { n }) })),
-        el('div', { class: 'send-row' },
+        ...(wait ? waitParts : [el('div', { class: 'send-row' },
           releaseBtn,
           skip[0]),
         releaseAsk,
-        skip[1],
+        skip[1]]),
         concerns,
         el('div', { class: 'field rv-back' },
           el('label', { for: 'sendback-note', text: t('rv_change') }),
@@ -4778,7 +4867,8 @@
     const note = (a.kind === 'sentback' || a.kind === 'closed') && a.note ? el('bdi', { class: 'pre log-note', text: a.note }) : a.note;
     // A version the PC sent on a project without the reviewer check, and legend marks that undid some, have lines
     // of their own.
-    const key = a.kind === 'fixesheld' ? 'a_fixesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
+    const key = a.kind === 'fixesheld' ? 'a_fixesheld_' + (a.check ? 'check_' : '') + (a.why === 'failed' ? 'failed' : 'norecipe')
+      : a.kind === 'fixes' && a.t ? (a.c ? 'a_fixes_tc' : 'a_fixes_t')
       : a.kind === 'fixes' && a.c ? 'a_fixes_c' : a.kind === 'fixesdone' && a.m ? 'a_fixesdone_m'
       : a.kind === 'linesheld' ? 'a_linesheld_' + (a.why === 'failed' ? 'failed' : 'norecipe')
       : a.kind === 'lines' && a.c ? 'a_lines_c' : a.kind === 'linesdone' && a.h ? (a.m ? 'a_linesdone_hm' : 'a_linesdone_h')
@@ -4788,7 +4878,7 @@
       : a.kind === 'held' && !a.n ? 'a_held_files'
       : a.kind === 'replies' && a.c ? 'a_replies_c' : a.kind === 'queriesnew' && a.m ? 'a_queriesnew_m'
       : a.kind === 'sent' && (a.later || []).includes('drawings') ? 'a_sent_later' : 'a_' + a.kind;
-    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, h: a.h, note, hours: a.hours });
+    const out = tn(key, { by: a.by ? ltr(a.by) : '', to: a.to ? ltr(a.to) : '', v: a.v, n: a.kind === 'sentback' ? (a.concerns || []).length : a.n, m: a.m, c: a.c, r: a.r, h: a.h, t: a.t, note, hours: a.hours });
     if (a.date && a.date !== dayOf(a.at)) out.push(el('span', { class: 'muted' }, ' (', t('date_given', { date: fmtDay(a.date) }), ')'));
     return out;
   }
@@ -6002,8 +6092,27 @@
     const stage = el('div', { class: 'pg-stage' }, img, pinLayer);
     const status = el('p', { class: 'muted pg-status', role: 'status' });
     const view = el('div', { class: 'pg-view', tabindex: '0', role: 'region', dir: 'ltr', 'aria-label': t('vw_drawings') }, stage, status);
+    // Pages ticked as checked (o.ticks, the check view's storage key), shown in the page list and counted.
+    const ticked = new Set();
+    if (o.ticks) { try { JSON.parse(localStorage.getItem(o.ticks) || '[]').forEach((n) => ticked.add(String(n))); } catch (e) { /* storage blocked or spoilt */ } }
+    const optText = (p, i) => (i + 1) + '. ' + (p.label || p.name) + (ticked.has(p.name) ? ' ' + t('ck_ticked_mark') : '');
     const pick = el('select', { id: 'pg-pick' },
-      pages.map((p, i) => el('option', { value: String(i), text: (i + 1) + '. ' + (p.label || p.name) })));
+      pages.map((p, i) => el('option', { value: String(i), text: optText(p, i) })));
+    const tickBox = o.ticks ? el('input', { type: 'checkbox', id: 'pg-tick' }) : null;
+    const tickSum = o.ticks ? el('span', { class: 'pg-tick-sum muted' }) : null;
+    const tickRow = o.ticks ? el('div', { class: 'pg-tick' }, el('label', { class: 'pg-tick-l', for: 'pg-tick' }, tickBox, el('span', { text: t('ck_tick') })), tickSum) : null;
+    function paintTicks() {
+      if (!o.ticks) return;
+      tickBox.checked = ticked.has(pages[at].name);
+      tickSum.textContent = t('ck_ticked', { k: pages.filter((p) => ticked.has(p.name)).length, n: pages.length });
+      Array.from(pick.options).forEach((op, i) => { op.textContent = optText(pages[i], i); });
+    }
+    if (tickBox) tickBox.addEventListener('change', () => {
+      if (tickBox.checked) ticked.add(pages[at].name); else ticked.delete(pages[at].name);
+      try { localStorage.setItem(o.ticks, JSON.stringify(Array.from(ticked))); } catch (e) { /* storage blocked: kept for this visit */ }
+      paintTicks();
+      say(tickSum.textContent);
+    });
     const label = el('span', { class: 'pg-count' });
     // On screen the page picker names the drawing; on paper, where the picker is left out, this does.
     const pgName = el('span', { class: 'pg-name', dir: 'auto' });
@@ -6322,6 +6431,7 @@
       if (ctool) ctool.pageChanged(i, pages[i]);
       if (mtool) mtool.pageChanged(i, pages[i]);
       if (sheets) sheets.pageChanged(i);
+      paintTicks();
       drawPins();
       status.textContent = t(leftOn ? 'lv_making' : 'vw_loading_page');
       img.classList.add('loading');
@@ -6360,6 +6470,7 @@
         label, pgName,
         el('div', { class: 'pg-zoom', role: 'toolbar', 'aria-label': t('vw_tools') }, zoomOut, level, zoomIn, fitPage, fitWidth, turnBtn, fullBtn, pdfSlot),
         ctool || mtool || leftBtn ? el('div', { class: 'pg-ct' }, leftBtn, mtool ? mtool.button : null, ctool ? ctool.button : null) : null),
+      tickRow,
       focusLine,
       sheets ? sheets.node : null,
       mtool ? mtool.strip : null,
@@ -6420,7 +6531,7 @@
     }
     if (!live()) return;
     setTitle(job.project + ' V' + v);
-    mount(checkPage(checkView(job, data)));
+    mount(checkPage(checkView(job, data, () => { if (live()) renderCheckView(id, v); })));
   }
 
   function checkPage(...content) {
@@ -6429,18 +6540,23 @@
       el('main', { id: 'main', class: 'ck', tabindex: '-1' }, content));
   }
 
-  function checkView(j, d) {
+  // again: opens the check view afresh, once the takeoff PC has sent the version again with the fixes to its marks.
+  function checkView(j, d, again) {
     const id = j.id;
     const o = {
       key: id + '|' + d.v, project: j.project, id, data: d, onFull: toggleCheckFull,
       counts: d.counts ? () => api.getCounts(id, d.v) : null,
       page: (name) => api.readBlob({ id, v: d.v, part: 'page', name }),
       file: (part, name) => fetcher(id + '|' + d.v + '|' + part + '|' + name, (p, s) => api.readBlob({ id, v: d.v, part, name }, p, s)),
-      leftover: d.fixes && d.fixes.has && window.TakeoffLeftover ? () => api.getMarks(id, d.v) : null
+      leftover: d.fixes && d.fixes.has && window.TakeoffLeftover ? () => api.getMarks(id, d.v) : null,
+      // The marks, to fix on the spot during the check (reviewers only; others see them without fixing).
+      marks: d.fixes && d.fixes.has ? { id, v: d.v, fixes: d.fixes, onApplied: () => { if (again) again(); } } : null
     };
     const hasBoq = !!(d.boq && d.boq.sheets && d.boq.sheets.length);
     const hasPages = !!(d.pages && d.pages.length);
     const reviewing = !!user.reviewer && j.status === 'checking' && d.v === j.versions.length;
+    // The reviewer ticks the pages checked; kept in this browser for the reviewer, the project and the version.
+    if (reviewing && hasPages) o.ticks = 'cc-ticks|' + (user.email || '') + '|' + id + '|' + d.v;
     // A concern started on the drawing shows the review panel, where the concerns are listed with the note.
     if (reviewing) o.concerns = { draft: concernDraft(id, 'back', d.v), onStart: () => { if (checkFold) fold(false); if (checkSide !== 'review') show('review'); } };
     const sides = [];
@@ -6473,8 +6589,9 @@
       if (k === 'legend') return legendPanel(id, null);
       if (k === 'queries') return queriesPanel(id, null);
       if (k === 'files') return filesPanel(o, d);
-      // Released or sent back, the version has left the check: the project page shows what happened.
-      return reviewerBlock(j, () => { location.hash = '#/job/' + id; }, true);
+      // Released or sent back, the version has left the check: the project page shows what happened. A release that
+      // waits for the fixes to the marks, or one cancelled, keeps it here.
+      return reviewerBlock(j, (next) => { if (next && next.status === 'checking' && next.versions.length === d.v && again) again(); else location.hash = '#/job/' + id; }, true);
     }
     function show(k) {
       checkSide = k;
